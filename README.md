@@ -1,6 +1,14 @@
 # BATON
 
-새 프로젝트나 새 PC에서는 사용할 프로젝트를 연 AI에 [SETUP.md](SETUP.md)를 전달한다. wheel을 일반 가상환경에 설치했다면 아래 명령으로 설치 위치를 확인한다. `pip install --target DIR` 설치에서는 `DIR/share/baton/SETUP.md`를 연다. 사용자별 설치에서는 같은 Python의 `python -m pip show -f baton-ai`가 표시하는 Location과 SETUP.md 상대 경로를 함께 확인한다.
+## 새 PC에서 시작하기
+
+1. BATON을 클론하고 Claude Code, Codex, Antigravity 중 사용할 AI에서 저장소 폴더를 연다.
+2. **“설치해줘”**라고 요청한다. AI가 [SETUP.md](SETUP.md)를 읽고 도구 선택, 설치 승인, 로그인, 스킬 선택을 순서대로 안내한다. BATON만 설치하고 프로젝트 연결은 나중에 할 수 있다. 저장소를 읽을 수 없는 채팅에서는 SETUP.md의 복사용 프롬프트를 사용한다.
+3. Orca를 설치한다면 첫 작업을 만들기 전에 **작업 폴더를 둘 드라이브**를 선택한다. C: 공간이 부족하면 여유 있는 별도 드라이브를 권장한다. 설정 방법은 [Orca 작업 폴더의 디스크 선택](SETUP.md#orca-작업-폴더의-디스크-선택)을 참고한다.
+
+개발 정책을 처음 정하려면 **“이 프로젝트에 BATON 연결해줘”**라고 요청한다. 이미 연결한 프로젝트에서는 **“이 프로젝트 재개해줘”**로 기존 설정을 이어간다.
+
+wheel을 일반 가상환경에 설치했다면 아래 명령으로 설치 위치를 확인한다. `pip install --target DIR` 설치에서는 `DIR/share/baton/SETUP.md`를 연다. 사용자별 설치에서는 같은 Python의 `python -m pip show -f baton-ai`가 표시하는 Location과 SETUP.md 상대 경로를 함께 확인한다.
 
 ```shell
 python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_path('data')) / 'share/baton/SETUP.md')"

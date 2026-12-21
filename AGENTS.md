@@ -1,5 +1,9 @@
 # BATON — Agent rules (Codex, Claude Code, Antigravity 공통)
 
+## 설치 요청
+
+이 저장소를 연 사용자가 “설치해줘”, “BATON 설치해줘”, “새 PC 환경 잡아줘”처럼 첫 설치나 환경 구성을 요청하면, 설치 명령을 실행하기 전에 저장소 루트의 [SETUP.md](SETUP.md)를 열고 A(최초 설치)를 따른다. 프로젝트 연결을 선택한 경우에만 B(프로젝트 연결)에서 정책을 다룬다. 사용자가 기존 프로젝트 재개나 PC 이동을 요청하면 C에서 설정을 재사용한다. 프롬프트를 다시 붙여넣으라고 요구하지 않는다. 특정 도구나 BATON 개발 환경만 지정했다면 그 범위의 절차를 따른다. 승인과 권한의 경계는 아래 규칙과 SETUP.md를 함께 적용한다.
+
 BATON(`baton-ai`, 패키지 `baton`, CLI `baton`)은 Provider-independent AI agent harness다.
 Pass the task. Keep the progress. 재개 시 [docs/HANDOFF.md](docs/HANDOFF.md)의
 `BATON_RESUME_START/END` 사이 요약만 먼저 읽고, 관련 Task·Spec·코드를 필요한 범위로 확장한다.
