@@ -19,17 +19,69 @@ def table_after(document, header):
     return rows
 
 
+def heading_anchors(document):
+    headings = re.findall(r"^#{1,6} +(.+)$", document, re.MULTILINE)
+    return {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-") for heading in headings}
+
+
 class SetupDocsTests(unittest.TestCase):
     def test_checkout_entry_and_policy_navigation(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("[SETUP.md](SETUP.md)", readme)
+        setup = (ROOT / "SETUP.md").read_text(encoding="utf-8")
+        self.assertIn("[SETUP.md](SETUP.md)", (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("@AGENTS.md", (ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines())
+        self.assertIn("## 새 PC 설치 프롬프트", setup)
+        disk_heading = "Orca 작업 폴더의 디스크 선택"
+        disk_anchor = disk_heading.lower().replace(" ", "-")
+        self.assertIn(f"](SETUP.md#{disk_anchor})", readme)
+        self.assertIn(f"### {disk_heading}", setup.splitlines())
         documents = {ROOT / "SETUP.md", ROOT / "docs/setup-policies.md"}
         for document in documents:
-            targets = re.findall(r"\]\(([^)]+)\)", document.read_text(encoding="utf-8"))
-            local = {(document.parent / ref).resolve() for ref in targets if not urlsplit(ref).scheme}
-            self.assertTrue((documents - {document}).issubset(local))
-            for target in local:
+            links = re.findall(r"\]\(([^)]+)\)", document.read_text(encoding="utf-8"))
+            local = set()
+            for url in map(urlsplit, links):
+                if url.scheme:
+                    continue
+                target = (document.parent / url.path).resolve() if url.path else document
                 self.assertTrue(target.is_file(), target)
+                local.add(target)
+                if url.fragment:
+                    self.assertIn(url.fragment, heading_anchors(target.read_text(encoding="utf-8")))
+            self.assertTrue((documents - {document}).issubset(local))
+
+    def test_first_install_can_end_before_project_policy_selection(self):
+        setup = (ROOT / "SETUP.md").read_text(encoding="utf-8")
+        before_resume, resume = setup.split("\n## C. 기존 프로젝트 재개 및 PC 이동\n", 1)
+        before_project, project = before_resume.split("\n## B. 프로젝트 시작 및 BATON 연결\n", 1)
+        entry, install = before_project.split("\n## A. 최초 설치 및 환경 구성\n", 1)
+        prompt = entry.split("```text\n", 1)[1].split("\n```", 1)[0]
+        route_table = entry.split("\n| 요청 | 시작 위치 |\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(re.findall(r"\]\(#([^)]+)\)", route_table), [
+            "a-최초-설치-및-환경-구성", "b-프로젝트-시작-및-baton-연결", "c-기존-프로젝트-재개-및-pc-이동",
+        ])
+        self.assertIn("BATON만 설치", prompt)
+        self.assertIn("python -m baton --help", prompt)
+        self.assertIn("프로젝트 파일이나 정책을 바꾸거나 새 worktree를 만들지 마", prompt)
+        self.assertIn("나중에 연결한다고 답하면 설치를 완료하고 끝내 줘", prompt)
+        self.assertIn("지금 연결한다고 답한 경우에만 SETUP.md의 프로젝트 연결 단계로 넘어가 줘", prompt)
+        self.assertIn("작업 폴더를 둘 드라이브와 경로를 내가 선택하게 해 줘", prompt)
+        self.assertIn("지금 연결 / 나중에 연결", install)
+        self.assertIn("나중에 연결을 고르면 설치 결과로 끝낸다", install)
+        self.assertIn("프로젝트 기능이 있어야 필요 여부를 판단할 도구와 설정은 B로 넘긴다", install)
+        self.assertIn("프로젝트 연결 후 worktree를 처음 만들 때 확인한다", install)
+        self.assertNotIn("](docs/setup-policies.md)", install)
+        options = re.findall(r"^\d+\. (.+?) — ", setup, re.MULTILINE)
+        self.assertEqual(options, ["자율 개발", "기본 개발", "경량 SDD", "관리형 SDD", "정식 SDD", "상세 설정"])
+        for option in options:
+            self.assertRegex(project, rf"(?m)^\d+\. {option} — ")
+        self.assertIn("다섯 값을 보여 주고 승인받은 값만 기록한다", project)
+        self.assertIn("승인된 다섯 정책값과 정본 경로", project)
+        self.assertIn("같은 선택을 다시 적용하면 diff 0", project)
+        self.assertIn("저장된 설정과 작업 상태를 재사용한다", resume)
+        self.assertIn("`HANDOFF` 재개 요약, 관련 Task를 먼저 읽고", resume)
+        self.assertIn("정책 변경 필요를 확인했거나 사용자가 재설정을 요청한 경우에만", resume)
+        self.assertIn("Orca 작업 폴더의 디스크 선택", install)
 
     def test_preset_table_preserves_the_five_independent_choices(self):
         policies = (ROOT / "docs/setup-policies.md").read_text(encoding="utf-8")
