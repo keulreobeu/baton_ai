@@ -228,6 +228,8 @@ python -X utf8 -m unittest discover -s tests -t .
 | V2 영향 검증 | 작업 단위 저장 전이나 검토 수정 후 | 영향받는 모듈의 테스트와 Task 시작 기준의 `check_sdd.py --base`를 실행한다. |
 | V3 최종 검증 | 완료 또는 병합할 L2/L3 후보에서 | 정확한 후보의 `verify_environment.py` 전체 오프라인 검사, 필수 독립 검토, 원격 CI를 확인한다. |
 
+**V4 shadow**는 기능이나 PR의 통합 후보를 기존 V3·독립 검토 증거와 대조하는 읽기 전용 관측이다. 검증을 새로 실행하거나 승인·병합 상태를 바꾸지 않는다. [V4 shadow 계약](docs/specs/CI-VERIFY-SHADOW-001.md)
+
 | 워커에게 전달 | 워커가 반환 |
 | --- | --- |
 | Task, 시작 커밋, 담당 범위, 수락 기준, 적용 정책, 증거 경로 | 변경 내용, 검증 결과, 후보 SHA, 미해결 항목, 다음 행동 |
