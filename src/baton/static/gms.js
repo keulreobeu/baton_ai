@@ -78,14 +78,15 @@
     placeholder.value = "";
     placeholder.textContent = "GMS 키를 직접 선택하세요";
     gmsSelect.append(placeholder);
-    for (const key of state.credentials) {
+    const gmsKeys = state.credentials.filter((key) => key.provider_id === "gms");
+    for (const key of gmsKeys) {
       const option = document.createElement("option");
       option.value = key.id;
       option.textContent = `${key.alias} · ${key.folder_name}`;
       gmsSelect.append(option);
     }
     const selected = previous || gmsBudget.policy.credential_id || "";
-    gmsSelect.value = state.credentials.some((key) => key.id === selected) ? selected : "";
+    gmsSelect.value = gmsKeys.some((key) => key.id === selected) ? selected : "";
     gmsSelect.disabled = gmsPending || !state.secure_storage_ready;
     gmsButton.disabled = gmsPending || !state.secure_storage_ready || !gmsSelect.value ||
       !gmsBudget.policy.enabled || gmsSelect.value !== gmsBudget.policy.credential_id;
@@ -134,7 +135,7 @@
 
   document.getElementById("gms-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (gmsPending || !gmsSelect.value) return;
+    if (gmsButton.disabled) return;
     const credentialId = gmsSelect.value;
     const revision = gmsRevision;
     gmsPending = true;
@@ -206,7 +207,7 @@
   document.getElementById("gms-work-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (gmsPending) return;
-    if (gmsSelect.value !== gmsBudget.policy.credential_id) {
+    if (!gmsSelect.value || gmsSelect.value !== gmsBudget.policy.credential_id) {
       showMessage("작업에 사용할 키를 선택하고 그 키의 한도를 먼저 저장하세요.", "error-text"); return;
     }
     clearQuote();

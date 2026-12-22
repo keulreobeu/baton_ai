@@ -5,6 +5,8 @@
   const folderList = document.getElementById("folder-list");
   const credentialList = document.getElementById("credential-list");
   const folderSelect = document.getElementById("credential-folder");
+  const providerSelect = document.getElementById("credential-provider");
+  const editProvider = document.getElementById("edit-provider");
   const keyInput = document.getElementById("api-key");
   const saveButton = document.getElementById("save-key");
   const dialog = document.getElementById("edit-dialog");
@@ -64,6 +66,7 @@
       const row = document.createElement("tr");
       appendTextCell(row, credential.alias, "alias-cell");
       appendTextCell(row, credential.folder_name);
+      appendTextCell(row, credential.provider_name || credential.provider_id || "미지정");
       appendTextCell(row, credential.masked, "masked-cell");
       const actions = document.createElement("td");
       actions.className = "actions-cell";
@@ -144,6 +147,9 @@
       editFolder.append(option);
     }
     editFolder.value = credential.folder_id;
+    document.getElementById("keep-provider").textContent =
+      `현재 제공자 유지 · ${credential.provider_name || credential.provider_id || "미지정"}`;
+    editProvider.value = "";
     document.getElementById("edit-alias").value = credential.alias;
     document.getElementById("edit-api-key").value = "";
     dialog.showModal();
@@ -173,6 +179,7 @@
     const secret = keyInput.value;
     const payload = {
       folder_id: folderSelect.value,
+      provider_id: providerSelect.value,
       alias: document.getElementById("credential-alias").value,
       api_key: secret,
     };
@@ -180,6 +187,7 @@
     try {
       await request("/api/credentials", { method: "POST", body: JSON.stringify(payload) });
       document.getElementById("credential-alias").value = "";
+      providerSelect.value = "generic";
       await refresh();
       showMessage("API 키를 암호화해 저장했습니다. 외부 API는 호출하지 않았습니다.", "success-text");
     } catch (error) {
@@ -195,6 +203,7 @@
     const secretInput = document.getElementById("edit-api-key");
     const secret = secretInput.value;
     const payload = { folder_id: folderId, alias };
+    if (editProvider.value) payload.provider_id = editProvider.value;
     if (secret) payload.api_key = secret;
     secretInput.value = "";
     try {
@@ -203,7 +212,7 @@
       });
       dialog.close();
       await refresh();
-      showMessage("별칭·폴더와 보관함 정보를 변경했습니다.", "success-text");
+      showMessage("API 키 정보를 변경했습니다.", "success-text");
     } catch (error) {
       showMessage(error.message, "error-text");
     }

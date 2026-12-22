@@ -14,7 +14,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("the gms extra is not installed") from None
 
-from baton.credential_vault import CredentialVault, CredentialValidationError
+from baton.credential_vault import CredentialNotFound, CredentialVault, CredentialValidationError
 from baton.gms_budget import GMSBudgetError, GMSBudgetManager, GMSClient, KEY_INFO_ENDPOINT, COUNT_ENDPOINT, _expiry, KST
 from baton.gms import ENDPOINT
 from baton.gms_models import cost_cents, select_model, reservation_cents
@@ -199,7 +199,7 @@ class GMSBudgetTests(unittest.TestCase):
         self.vault = CredentialVault(Path(self.temp.name) / "vault.sqlite3", MemoryKeyStore())
         self.secret = "synthetic-gms-budget-secret"
         folder = self.vault.create_folder("GMS")["id"]
-        self.key_id = self.vault.add_credential(folder_id=folder, alias="시험", api_key=self.secret)["id"]
+        self.key_id = self.vault.add_credential(folder_id=folder, provider_id="gms", alias="시험", api_key=self.secret)["id"]
         self.client = FakeClient()
         self.manager = GMSBudgetManager(self.vault, client=self.client)
         self.policy = {"credential_id": self.key_id, "enabled": True, "reserve_credits": 5000,
@@ -208,6 +208,260 @@ class GMSBudgetTests(unittest.TestCase):
         self.manager.save_policy(self.policy)
     def quote(self):
         return self.manager.quote(task_id="TASK-GMS-BUDGET-001", objective="Write boundary tests.", context="def add(a,b): return a+b")
+    def test_wrong_provider_blocks_policy_and_balance(self):
+        before = self.manager.state()
+        for provider in ("generic", "kakao_local"):
+            self.vault.update_credential(self.key_id, provider_id=provider)
+            with self.subTest(provider=provider), patch.object(self.client, "balance") as balance:
+                for enabled in (False, True):
+                    with self.assertRaises(GMSBudgetError):
+                        self.manager.save_policy({**self.policy, "enabled": enabled})
+                with self.assertRaises(CredentialNotFound):
+                    self.manager.balance(self.key_id)
+                balance.assert_not_called()
+                self.assertEqual(self.manager.state(), before)
+
+    def test_stale_policy_and_pending_quote_recheck_provider(self):
+        quote = self.quote()
+        self.vault.update_credential(self.key_id, provider_id="generic")
+        restarted = GMSBudgetManager(self.vault, client=self.client)
+        self.client.requests.clear()
+        with patch.object(self.client, "balance") as balance:
+            with self.assertRaises(CredentialNotFound):
+                restarted.quote(task_id="TASK-GMS-001", objective="Test stale policy.")
+            with self.assertRaises(CredentialNotFound):
+                restarted.check(self.key_id, confirmed=True)
+            with self.assertRaises(CredentialNotFound):
+                self.manager.execute(quote["quote_id"], confirmed=True)
+            balance.assert_not_called()
+        self.assertEqual(self.client.requests, [])
+        self.assertFalse(restarted.set_enabled(False)["policy"]["enabled"])
+        with self.assertRaises(GMSBudgetError):
+            restarted.set_enabled(True)
+
+    def change_key_after(self, method, **changes):
+        original = getattr(self.client, method)
+
+        def callback(*args):
+            try:
+                return original(*args)
+            finally:
+                self.vault.update_credential(self.key_id, **changes)
+
+        return patch.object(self.client, method, side_effect=callback)
+
+    def test_balance_change_blocks_count_and_generation_before_reservation(self):
+        for changes in ({"provider_id": "generic"}, {"api_key": "synthetic-rotated-key"}):
+            with self.subTest(field=next(iter(changes))):
+                quote = self.quote()
+                before = self.manager.state()
+                self.client.requests.clear()
+                with self.change_key_after("balance", **changes) as balance:
+                    with self.assertRaises(GMSBudgetError):
+                        self.quote()
+                    self.vault.update_credential(self.key_id, provider_id="gms", api_key=self.secret)
+                    with self.assertRaises(GMSBudgetError):
+                        self.manager.execute(quote["quote_id"], confirmed=True)
+                    self.assertEqual(balance.call_count, 2)
+                self.assertEqual(self.client.requests, [])
+                self.assertEqual(self.manager.state(), before)
+                self.vault.update_credential(self.key_id, provider_id="gms", api_key=self.secret)
+
+    def test_quote_rejects_policy_revision_changed_during_either_balance(self):
+        other = GMSBudgetManager(self.vault, client=self.client)
+        balance = self.client.balance
+        for after_count in (False, True):
+            def replace_policy(key):
+                if bool(self.client.requests) == after_count:
+                    other.save_policy(self.policy)
+                return balance(key)
+
+            with self.subTest(after_count=after_count), patch.object(self.client, "balance", side_effect=replace_policy):
+                with self.assertRaises(GMSBudgetError):
+                    self.quote()
+                self.assertEqual(len(self.client.requests), int(after_count))
+                self.assertEqual(self.manager._quotes, {})
+                self.assertEqual(self.manager.state()["active_calls"], 0)
+
+    def test_policy_change_inside_vault_read_blocks_first_balance_and_reserved_dispatch(self):
+        other = GMSBudgetManager(self.vault, client=self.client)
+        read = self.vault.get_secret
+        for generation in (False, True):
+            for reserved in (False, True):
+                for disable in (False, True):
+                    with self.subTest(generation=generation, reserved=reserved, disable=disable):
+                        self.manager.save_policy(self.policy)
+                        quote = self.quote() if generation else None
+                        self.client.requests.clear()
+                        before = self.manager.state()
+
+                        def change_during_read(*args, **kwargs):
+                            key = read(*args, **kwargs)
+                            if bool(other.state()["active_calls"]) == reserved:
+                                if disable:
+                                    other.set_enabled(False)
+                                else:
+                                    other.save_policy({**self.policy, "max_input_tokens": 1})
+                            return key
+
+                        with patch.object(self.vault, "get_secret", side_effect=change_during_read), patch.object(
+                                self.client, "balance", wraps=self.client.balance) as balance:
+                            with self.assertRaises(GMSBudgetError):
+                                if generation:
+                                    self.manager.execute(quote["quote_id"], confirmed=True)
+                                else:
+                                    self.quote()
+                            self.assertEqual(balance.call_count, int(reserved))
+                        self.assertEqual(self.client.requests, [])
+                        state = self.manager.state()
+                        self.assertEqual(state["active_calls"], 0)
+                        self.assertEqual(state["accounted_credits"], before["accounted_credits"])
+                        self.assertEqual(state["accounted_tokens"], before["accounted_tokens"])
+                        self.assertEqual(state["call_count"], before["call_count"] + int(reserved))
+                        if reserved:
+                            self.assertEqual(state["calls"][0]["state"], "cancelled")
+
+    def test_disable_during_count_skips_automatic_balance_but_allows_explicit_balance(self):
+        count = self.client.count
+
+        def disable(*args):
+            self.manager.set_enabled(False)
+            return count(*args)
+
+        with patch.object(self.client, "count", side_effect=disable), patch.object(
+                self.client, "balance", wraps=self.client.balance) as balance:
+            with self.assertRaises(GMSBudgetError):
+                self.quote()
+            self.assertEqual(balance.call_count, 1)
+            self.manager.balance(self.key_id)
+            self.assertEqual(balance.call_count, 2)
+        state = self.manager.state()
+        self.assertEqual(state["calls"][0]["state"], "uncertain")
+        self.assertEqual(state["held_credits"], 20)
+
+    def test_policy_change_after_generation_skips_automatic_balance_even_on_error(self):
+        other = GMSBudgetManager(self.vault, client=self.client)
+        request = self.client.request
+        read = self.vault.get_secret
+        for failure in (False, True):
+            for during_read in (False, True):
+                with self.subTest(failure=failure, during_read=during_read):
+                    # Four independent sends retain their cumulative maximum holds.
+                    self.manager.save_policy({**self.policy, "max_total_credits": 1000})
+                    quote = self.quote()
+                    before = self.manager.state()
+                    sent = self.client.generated
+                    self.client.error = failure
+
+                    def disable(*args):
+                        if not during_read:
+                            other.set_enabled(False)
+                        return request(*args)
+
+                    def tighten_after_send(*args, **kwargs):
+                        key = read(*args, **kwargs)
+                        if during_read and self.client.generated > sent:
+                            other.save_policy({**self.policy, "max_input_tokens": 1})
+                        return key
+
+                    with patch.object(self.client, "request", side_effect=disable), patch.object(
+                            self.vault, "get_secret", side_effect=tighten_after_send), patch.object(
+                            self.client, "balance", wraps=self.client.balance) as balance:
+                        result = self.manager.execute(quote["quote_id"], confirmed=True)
+                        self.assertEqual(balance.call_count, 1)
+                    self.assertEqual(self.client.generated, sent + 1)
+                    self.assertEqual(result["status"], "uncertain" if failure else "balance_unverified")
+                    self.assertIsNone(result["balance"])
+                    self.assertEqual(result["state"]["held_credits"], before["held_credits"] + 202)
+                    self.assertEqual(result["state"]["accounted_tokens"],
+                                     before["accounted_tokens"] + (2100 if failure else 120))
+
+    def test_violation_after_policy_change_disables_without_restoring_stale_limits(self):
+        other = GMSBudgetManager(self.vault, client=self.client)
+        quote = self.quote()
+        request = self.client.request
+        self.client.output = quote["max_output_tokens"] + 1
+
+        def tighten(*args):
+            other.save_policy({**self.policy, "max_input_tokens": 1})
+            return request(*args)
+
+        with patch.object(self.client, "request", side_effect=tighten), patch.object(
+                self.client, "balance", wraps=self.client.balance) as balance:
+            result = self.manager.execute(quote["quote_id"], confirmed=True)
+            self.assertEqual(balance.call_count, 1)
+        self.assertEqual(result["status"], "limit_violation")
+        self.assertFalse(result["state"]["policy"]["enabled"])
+        self.assertEqual(result["state"]["policy"]["max_input_tokens"], 1)
+
+    def test_provider_change_during_reservation_cancels_unsent_calls(self):
+        record = self.manager._record_model
+
+        def reclassify(*args):
+            record(*args)
+            self.vault.update_credential(self.key_id, provider_id="generic")
+
+        for generation in (False, True):
+            with self.subTest(generation=generation):
+                quote = self.quote() if generation else None
+                self.client.requests.clear()
+                with patch.object(self.manager, "_record_model", side_effect=reclassify):
+                    with self.assertRaises(GMSBudgetError):
+                        if generation:
+                            self.manager.execute(quote["quote_id"], confirmed=True)
+                        else:
+                            self.quote()
+                state = self.manager.state()
+                self.assertEqual(self.client.requests, [])
+                self.assertEqual(state["calls"][0]["state"], "cancelled")
+                self.assertEqual(state["accounted_credits"], 0)
+                self.assertEqual(state["accounted_tokens"], 0)
+                self.assertEqual(state["active_calls"], 0)
+                self.vault.update_credential(self.key_id, provider_id="gms")
+
+    def test_key_rotation_during_count_settlement_keeps_charge_without_quote(self):
+        self.client.count_charge = 5
+        balance = self.client.balance
+
+        def rotate_after_count(key):
+            if self.client.requests:
+                self.vault.update_credential(self.key_id, api_key="synthetic-rotated-key")
+            return balance(key)
+
+        with patch.object(self.client, "balance", side_effect=rotate_after_count):
+            with self.assertRaises(GMSBudgetError):
+                self.quote()
+        self.assertEqual(self.manager.state()["accounted_credits"], 5)
+        self.assertEqual(self.manager.state()["held_credits"], 0)
+        self.assertEqual(self.manager._quotes, {})
+
+    def test_reclassification_during_count_keeps_fee_without_balance_retry(self):
+        with self.change_key_after("count", provider_id="generic"), patch.object(
+                self.client, "balance", wraps=self.client.balance) as balance:
+            with self.assertRaises(GMSBudgetError):
+                self.quote()
+            self.assertEqual(balance.call_count, 1)
+        state = self.manager.state()
+        self.assertEqual(state["calls"][0]["state"], "uncertain")
+        self.assertEqual(state["held_credits"], 20)
+        self.assertEqual(state["active_calls"], 0)
+
+    def test_changed_key_skips_generation_settlement_and_error_balance(self):
+        for failure, status in ((False, "balance_unverified"), (True, "uncertain")):
+            with self.subTest(failure=failure):
+                quote = self.quote()
+                self.client.error = failure
+                changes = {"provider_id": "generic"} if failure else {"api_key": "synthetic-rotated-key"}
+                with self.change_key_after("request", **changes), patch.object(
+                        self.client, "balance", wraps=self.client.balance) as balance:
+                    result = self.manager.execute(quote["quote_id"], confirmed=True)
+                    self.assertEqual(balance.call_count, 1)
+                self.assertEqual(result["status"], status)
+                self.assertIsNone(result["balance"])
+                self.assertEqual(result["state"]["held_credits"], 404 if failure else 202)
+                self.assertEqual(result["state"]["accounted_tokens"], 2220 if failure else 120)
+                self.vault.update_credential(self.key_id, provider_id="gms", api_key=self.secret)
+
     def test_policy_quote_and_actual_usage_settlement(self):
         quote = self.quote()
         self.assertEqual(quote["estimated_credits"], 102)
@@ -421,7 +675,7 @@ class GMSBudgetHTTPTests(unittest.TestCase):
         self.vault = CredentialVault(Path(self.temp.name)/"vault.sqlite3", MemoryKeyStore())
         folder = self.vault.create_folder("GMS")["id"]
         self.secret = "synthetic-budget-http-key"
-        self.key_id = self.vault.add_credential(folder_id=folder, alias="GMS", api_key=self.secret)["id"]
+        self.key_id = self.vault.add_credential(folder_id=folder, provider_id="gms", alias="GMS", api_key=self.secret)["id"]
         self.server = create_credential_server(self.vault, port=0)
         self.client = FakeClient(); self.server.gms_budget.client = self.client
         self.thread = Thread(target=self.server.serve_forever, kwargs={"poll_interval":.01}, daemon=True)

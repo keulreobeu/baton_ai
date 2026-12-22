@@ -16,7 +16,7 @@ except ImportError:
     raise unittest.SkipTest("the gms extra is not installed") from None
 
 from baton.credential_server import create_credential_server
-from baton.credential_vault import CredentialValidationError, CredentialVault, SecureStorageUnavailable
+from baton.credential_vault import CredentialNotFound, CredentialValidationError, CredentialVault, SecureStorageUnavailable
 from baton.gms import ENDPOINT, MODEL, MAX_RESPONSE_BYTES, GMSProbe, _NoRedirect, estimate_usage
 
 
@@ -47,7 +47,8 @@ class GMSConnectionTests(unittest.TestCase):
         self.vault = CredentialVault(Path(self.temp.name) / "vault.sqlite3", self.key_store)
         self.folder_id = self.vault.create_folder("모델 API")["id"]
         self.secret = "synthetic-gms-key-first"
-        self.key_id = self.vault.add_credential(folder_id=self.folder_id, alias="GMS 시험", api_key=self.secret)["id"]
+        self.key_id = self.vault.add_credential(folder_id=self.folder_id, provider_id="gms",
+                                                alias="GMS 시험", api_key=self.secret)["id"]
         self.probe = GMSProbe(self.vault)
         patcher = patch("baton.gms.build_opener")
         self.opener_factory = patcher.start()
@@ -61,6 +62,13 @@ class GMSConnectionTests(unittest.TestCase):
 
     def check(self):
         return self.probe.check(self.key_id, confirmed=True)
+
+    def test_probe_rejects_other_providers_before_transport(self):
+        for provider in ("generic", "kakao_local"):
+            self.vault.update_credential(self.key_id, provider_id=provider)
+            with self.subTest(provider=provider), self.assertRaises(CredentialNotFound):
+                self.probe.check(self.key_id, confirmed=True)
+        self.opener.open.assert_not_called()
 
     def test_fixed_request_and_key_rotation(self):
         result = self.check()
@@ -225,7 +233,7 @@ class GMSHTTPTests(unittest.TestCase):
 
     def test_http_probe_is_bounded_even_with_extra_fields(self):
         secret = "synthetic-http-secret"
-        key_id = self.vault.add_credential(folder_id=self.folder_id, alias="시험", api_key=secret)["id"]
+        key_id = self.vault.add_credential(folder_id=self.folder_id, provider_id="gms", alias="시험", api_key=secret)["id"]
         from tests.test_gms_budget import FakeClient
         client = FakeClient()
         self.server.gms_budget.client = client

@@ -13,3 +13,7 @@ GMS uses paid API keys, so BATON keeps it out of the default path. `cryptography
 Two gates stay separate. `--enable-gms` is an explicit decision per command, and the `/gms` switch is durable operator state. Requiring both means neither a stale switch nor a mistyped flag alone can send a request.
 
 The subscription-only rule still governs model calls for Claude and Codex. GMS is its one named exception, and agents do not make real GMS calls for testing or verification.
+
+## Eng Review Amendments
+
+GMS credentials require an explicit provider assignment. A folder, alias or previously saved policy cannot establish the intended recipient of a secret. Keep legacy entries intact and require an operator to classify them before GMS use. Check the provider when reading each secret, including reads under previously saved policies.

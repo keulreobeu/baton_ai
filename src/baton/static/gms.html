@@ -44,13 +44,13 @@
     <section class="panel gms-panel" aria-labelledby="gms-heading">
       <p class="eyebrow">GMS · GPT-6.1-SOL</p>
       <h2 id="gms-heading">GMS 연결 확인</h2>
-      <p>기본 API 관리 페이지에서 등록한 키 중 GMS에 쓸 키를 선택하세요. 키가 바뀌면 그 페이지의 ‘수정’에서 교체하고 다시 확인하세요.</p>
+      <p>제공자가 GMS인 키만 표시됩니다. 기존 키는 자동으로 전환되지 않습니다. GMS에서 발급받은 키라면 <a href="/">기본 API 관리</a>에서 ‘수정’을 열고 제공자를 GMS로 변경해 저장하세요. 이 페이지로 돌아와 키를 선택하고 한도를 확인하세요.</p>
       <form id="gms-form" class="form-grid">
         <label for="gms-credential">GMS에 사용할 키</label>
         <select id="gms-credential" required></select>
         <button id="gms-balance" class="button button-secondary full-width" type="button">잔여 크레딧 조회</button>
         <p class="field-hint">잔액은 GMS key-info에서 조회합니다. 연결 시험도 아래에 저장한 토큰·비용 한도를 적용합니다.</p>
-        <button id="gms-check" class="button button-primary full-width" type="submit">한도 안에서 연결 시험 · 유료</button>
+        <button id="gms-check" class="button button-primary full-width" type="submit" disabled>한도 안에서 연결 시험 · 유료</button>
       </form>
       <p id="gms-balance-result" class="message" role="status" aria-live="polite">잔액을 조회하지 않았습니다.</p>
       <p id="gms-result" class="message" role="status" aria-live="polite">아직 확인하지 않았습니다.</p>
