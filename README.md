@@ -1,5 +1,7 @@
 # BATON
 
+BATON은 **AI나 PC를 바꿔도 작업을 이어갈 수 있게** 작업 범위, 검증 결과, 다음 행동을 기록하는 개발 도구다. Claude Code, Codex, Antigravity 등 팀원이 쓰는 AI가 달라도 같은 저장소의 기준으로 작업할 수 있다.
+
 ## 빠르게 LLM으로 시작하기
 
 BATON을 클론하고 Claude Code, Codex, Antigravity 등 파일과 터미널에 접근할 수 있는 AI에서 저장소 폴더를 연다. **“설치해줘”**라고 말하면 AI가 [SETUP.md](SETUP.md)를 읽고 도구 선택, 설치 승인, 직접 로그인, 스킬 선택을 안내한다. BATON만 설치하고 프로젝트 연결은 나중에 할 수 있다.
@@ -20,27 +22,19 @@ wheel을 일반 가상환경에 설치했다면 아래 명령으로 설치 위�
 python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_path('data')) / 'share/baton/SETUP.md')"
 ```
 
-이 컴퓨터의 개발 환경: [설치·활성화·검증 상태](docs/environment-20261106.md). 하네스 전용 checkout에서 `scripts/setup-environment.ps1` → `. ./scripts/enter-environment.ps1`을 사용한다.
+## 팀 프로젝트에서 쓸 수 있는 기능
 
-2026-11-06 작업 재개: [브랜치·분리 현황](docs/workspace-recovery-20261106.md) · [Codex/Claude 스킬](docs/development-skills.md).
-
-
-**Pass the task. Keep the progress.** AI가 바뀌어도 작업은 이어진다.
-
-Provider-independent AI agent harness. 현재는 Jipdam `outputs/budongi_mvp_temp/src/jipdam_harness`를
-**복사**해 `baton` 패키지로 분리한 단계다. Jipdam 원본은 그대로 두며 물리적 분리는 검증 후 진행한다.
-
-| 구성 | 현재 모듈 |
-|---|---|
-| BATON Core | `managed.py`, `managed_cli.py`, `orchestrator.py`, `contracts.py`, `state.py` |
-| BATON Relay (인계·복구) | `git_lifecycle.py`, `git_cli.py`, `isolation.py`, `autocommit.py` |
-| BATON Guardian (검증) | `orchestrator.verify`, `wiki*.py` |
-| BATON Scheduler | `quota_window.py`, `quota_window_cli.py` — P0 quota 창 고정(07:00·12:05 KST) |
-| BATON Observer | `observability.py`, `metrics_cli.py` |
+| 기능 | 팀에서 얻는 이점 |
+| --- | --- |
+| 작업 등록과 워커 분담 | 구현 범위와 수락 기준을 먼저 정한다. 독립적인 작업은 별도 작업 폴더에 맡겨 두 워커가 같은 파일을 동시에 수정하는 일을 줄인다. |
+| 검증과 Git 후보 추적 | 어떤 후보 커밋을 검토하고 테스트했는지 남긴다. 다른 변경을 섞거나 예전 검사 결과를 그대로 적용하는 일을 줄인다. |
+| 세션·PC 간 인계 | 새 채팅에서 목표, 변경 상태, 다음 행동부터 시작할 수 있다. 필요한 경우 검토한 변경 파일을 다른 PC에서 복원할 수 있다. |
+| 프로젝트 공유 메모리 | 팀이 내린 결정과 확인한 사항을 작업 폴더 사이에서 재사용한다. |
+| 사용량 창 확인과 로컬 API 보관소 | 구독 CLI의 슬롯별 상태를 확인하고, 필요한 경우 API 키를 로컬 관리 화면에서 따로 관리한다. |
 
 ## 실행
 
-BATON 저장소 루트에서 한 번 설치한다.
+Python 3.11 이상이 필요하다. 개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
 
 ```powershell
 python -m venv .venv
@@ -52,18 +46,46 @@ python -m pip install -e .
 
 ```powershell
 baton --help
-python -m baton git --help
+baton routing show
 ```
 
 설치 없이 실행하려면 `$env:PYTHONPATH`에 BATON 저장소의 `src` 절대 경로를 지정한다.
 
 ## 멀티에이전트 흐름 (FLOW-001)
 
-BATON이 작업·의존성·완료를 판정하고 Orca 코디네이터가 실행과 알림을 맡는다.
-local 실행은 Orca 없이 동작한다. Orca 실제 연결·모델 동작은 별도 준비 게이트이며
-fake 테스트 통과나 doctor의 guide 탐지만으로 실제 지원을 선언하지 않는다.
+사용자는 AI 채팅에서 목표를 정하고 작업 범위를 승인한다. 채팅을 여는 호스트가 코디네이터 세션을 관리하고, 각 코디네이터가 담당 Task와 워커를 조율한다. BATON은 작업 범위·의존성·완료 기준을 확인한다. Orca를 선택한 감독형 실행에서는 Orca가 워커 실행과 알림을 맡는다.
+
+```mermaid
+flowchart TD
+    accTitle: AI 채팅부터 코디네이터, 워커, 검증까지
+    accDescr: 채팅 세션에서 독립 작업을 맡은 코디네이터가 워커를 조율한다. 워커 결과는 작업 시점에 따라 V1, V2 또는 V3 검증으로 이어진다.
+    H["기존 Task · 인계 카드와 현재 Git 상태"] --> S["AI 채팅 세션 · 목표와 승인 범위 확인"]
+    S --> C1["코디네이터 A · 담당 Task와 수락 기준"]
+    S --> C2["코디네이터 B · 독립 Task가 있는 경우"]
+    C1 --> W1["워커 A · 승인된 작업 범위"]
+    C2 --> W2["워커 B · 별도 작업 폴더"]
+    W1 --> D["워커 결과 · 변경·검사 결과·후보 SHA"]
+    W2 --> D
+    D -. 편집 중 .-> V1["V1 · 변경 파일과 관련 검사"]
+    D -. 체크포인트 .-> V2["V2 · 영향 범위 회귀와 SDD"]
+    D == 완료 또는 병합 후보 ==> V3["V3 · 전체 검사·독립 검토·CI"]
+    classDef v1 fill:#e8f3ff,stroke:#285f9c,color:#142d46;
+    classDef v2 fill:#fff1d6,stroke:#9b6200,color:#432b05;
+    classDef v3 fill:#e4f5e9,stroke:#287042,color:#133821;
+    class V1 v1;
+    class V2 v2;
+    class V3 v3;
+```
+
+위는 독립 Task 두 개를 나눈 예시다. 코디네이터 한 명도 충돌하지 않는 작업을 별도 워커에 배정할 수 있다. 실선은 작업 전달, 점선은 편집·체크포인트 검사, 굵은 선은 최종 검증이다. 같은 채팅에서 이어갈 때는 기존 Task와 마지막 검증을 확인하고, 새 채팅에서는 사용자가 인계 카드와 기준 SHA를 전달한다. [단계별 검사와 증거](#검증-사다리와-worker-입출력-ci-opt-001) · [새 채팅이나 PC에서 재개](#다른-채팅이나-pc로-작업-인계하기)
+
+각 AI가 자체 하위 에이전트를 띄우는 방법과 BATON이 감독하는 작업 배정은 별도다. 같은 AI의 기본 워커나 BATON의 지원되는 로컬 경로는 Orca 없이 쓸 수 있다. BATON 0.1.0이 감독하는 Claude Code·Antigravity 배정에는 Orca가 필요하다. 연결 상태와 실제 워커 실행은 각각 확인한다.
+
 [계약](docs/specs/FLOW-001.md), [구현 계획](docs/plans/multi-agent-flow.md),
 [검증](docs/validation/multi-agent-flow.md), [스킬](skills/baton-flow/SKILL.md)을 참고한다.
+
+<details>
+<summary>BATON과 Orca를 연결하는 CLI 예시 및 제약</summary>
 
 ```powershell
 baton runtime doctor
@@ -110,6 +132,8 @@ dispatch ID 없이 시작이 실패했고 Orca에서 작업자가 없음을 확�
 명시적 대상에 설치한다. `claude/antigravity`도 선택할 수 있지만 실제 host 실행 검증은 별개다.
 wheel에는 `share/baton/scripts`, `share/baton/skills`의 같은 상대 배치로 포함된다.
 
+</details>
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며
@@ -125,73 +149,68 @@ baton memory mcp --print-config claude   # 설정 예시만 출력, 등록은 �
 
 [계약](docs/specs/MEMORY-001.md), [검증](docs/validation/memory.md).
 
-## P0 Quota Window Scheduler
+## P0 사용량 창 확인
 
-매일 07:00·12:05 KST에 Claude·Codex에 최소 요청을 1회씩 보내 5시간 사용량 창의 리셋 시각(약 12:00·17:05)을 고정한다.
-설계: [docs/designs/baton-p0-quota-window.md](docs/designs/baton-p0-quota-window.md), Task: [docs/tasks/p0-quota-window.md](docs/tasks/p0-quota-window.md).
+Claude Code와 Codex 구독 CLI의 슬롯별 결과와 사용량 창의 **추정 시각 및 신뢰도**를 기록한다. 실제 갱신 시각은 공급자에 따라 달라질 수 있다.
+
+현재 슬롯은 **07:00·12:05 KST**다. Windows 작업 스케줄러의 실행 시간은 사용자가 정할 수 있지만, BATON 내부 슬롯과 허용 범위는 고정되어 있다. 스케줄러만 다른 시간으로 옮기면 범위를 벗어난 실행은 건너뛴다. `baton quota-window install-task`는 등록에 사용할 내용을 출력한다. 등록과 실제 요청 실행은 사용자가 별도로 결정한다.
+
+처음에는 새 PowerShell에서 임시 `BATON_HOME`으로 확인한다. 기본 설정은 `enabled=false`, `dry_run=true`다.
 
 ```powershell
-baton quota-window status                       # 원장·창 추정(신뢰도)·설정
-baton quota-window run --trigger 0700           # 판정만(기본 enabled=false, dry_run=true)
-baton quota-window config --enabled true --dry-run false   # 실핑 허용(사용자 결정)
-baton quota-window run --trigger 0700 --apply   # 실핑 경로
-baton quota-window retry --trigger 0700 --provider codex   # 확실히 미전송(FAILED)만 1회
-baton quota-window install-task                 # 작업 스케줄러 등록 PowerShell을 출력만 함
+$env:BATON_HOME = Join-Path $env:TEMP ('baton-quota-check-' + [guid]::NewGuid())
+baton quota-window status
+baton quota-window run --trigger 0700
 ```
 
-원장은 사용자 단위(`BATON_HOME` 또는 `%LOCALAPPDATA%\baton`)다. 구독 로그인만 허용하며 API 과금 경로(환경변수·설정 파일)가 보이면 핑하지 않는다.
-작업 스케줄러에서 실행하려면 `python -m pip install -e <baton_ai>`로 설치해 `python -m baton`이 어디서든 import되게 한다.
+임시 환경의 실제 CLI 확인에서 두 공급자 모두 `DISABLED`를 반환했다. P0 40개와 API 보관소·GMS 108개를 합쳐 오프라인 테스트 148개가 통과했다. 실제 핑과 API 요청, 스케줄러 등록, 전원 동작은 시험 범위에 포함하지 않았다. [사용량 창 설계](docs/designs/baton-p0-quota-window.md) · [P0 Task](docs/tasks/p0-quota-window.md)
 
-## GMS
+## 다른 채팅이나 PC로 작업 인계하기
 
-GMS는 확장 기능이다. 신규 Task 기본 `fallback_provider`는 `none`이며, `--enable-gms`를 줄 때만 GMS provider가 등록된다.
+**새 채팅**에는 인계 카드를 만든다. 카드에는 현재 목표, 기준 커밋, 검증 결과, 남은 일과 승인 범위를 담는다. `handoff.json`에 `{"kind":"RESUME","relation":"CONTINUE","receiver":"assigned-worker"}`를 넣고 다음 명령을 실행한다. 생성된 Markdown 카드와 기준 SHA를 새 채팅에 전달한다.
 
-## 테스트
+```powershell
+baton handoff prepare --task TASK-ID --request handoff.json
+```
 
-가상환경을 활성화한 상태에서 BATON 저장소 루트에서 실행한다.
+**다른 PC**에서 커밋된 상태를 이어가려면 같은 저장소에서 게시된 브랜치와 정확한 SHA를 확인한다. 커밋 전 작업 파일도 옮겨야 하면 다음 순서로 진행한다.
+
+1. 원래 PC에서 `baton handoff backup --task TASK-ID`로 체크포인트를 만든다.
+2. 승인받은 Git 담당자가 체크포인트를 게시하고 원격 SHA를 확인한다.
+3. 새 PC의 같은 저장소에서 체크포인트와 SHA를 지정해 복원한다. 복원된 Task는 일시정지 상태로 시작하므로 내용을 검토한 뒤 재개한다.
+
+이전 채팅, API 키, 원장, 원본 로그는 인계 대상에서 제외된다. 복원 확인과 제품 테스트는 별도다. [백업·게시·복원 명령](docs/harness/HANDOFF.md) · [인계 카드 스킬](skills/baton-flow/SKILL.md#receive-and-verify)
+
+## 로컬 API 보관소와 선택형 GMS
+
+API 보관소는 구독 로그인과 별도 기능이다. 기본 BATON 설치에는 API 키가 필요하지 않다. 키 보관소를 쓰려면 checkout 가상환경에서 선택 의존성을 설치하고 로컬 관리 화면을 연다.
+
+```powershell
+python -m pip install -e ".[gms]"
+baton credentials
+```
+
+기본 주소는 `http://127.0.0.1:8786`이다. 키는 이 PC의 암호화된 보관함에 기록되며 운영체제 자격 증명 저장소를 사용한다. PC를 바꿀 때는 새 PC에서 필요한 키를 직접 등록한다.
+
+| 화면 | 할 수 있는 일 |
+| --- | --- |
+| API 보관소 `/` | 폴더와 API 키 등록·수정·삭제 |
+| GMS 설정 `/gms` | 저장된 키 선택, 사용 한도 설정, 사용 여부 전환 |
+
+GMS는 기본 꺼짐이다. 사용자가 키와 한도를 설정하고 `/gms`와 `--enable-gms`를 모두 켠 뒤 로컬 서버가 실행 중일 때만 사용할 수 있다. 결과가 불확실한 요청은 자동 재전송을 막는다. 잔액·연결 확인은 외부 호출이 될 수 있으므로 필요한 사람이 직접 진행한다. [보관소와 GMS 계약](docs/specs/GMS-001.md) · [검증 범위](docs/validation/gms-credentials.md)
+
+## 앞으로 추가할 기능
+
+- **로컬 웹 라운지**에서 프로젝트를 고르고, 처음 열 채팅 세션을 설정하는 흐름을 계획하고 있다. 이미 연결한 프로젝트는 기존 정책을 재사용하도록 설계했다. [라운지와 프로젝트 연결 설계](docs/designs/setup-install-project-link.md)
+- **조건부 종료**는 P0 후속 설계다. 작업과 예약 상태를 확인하고 종료 여부를 판단하는 기능으로, 현재 사용량 창 확인과는 다른 작업이다. [현재 Task](docs/tasks/current.md)
+
+## 오프라인 테스트
 
 ```powershell
 python -X utf8 -m unittest discover -s tests -t .
 ```
 
-Windows에서 전체 테스트는 15분 안팎 걸린다. 작업 중 빠르게 확인할 때는 병렬 실행기를 쓴다. 16코어 기준 약 3분이다. SDD 검사를 하지 않고 검증 증거로도 쓸 수 없으니, 마무리 검증은 `scripts/verify_environment.py`로 한다.
-
-```powershell
-python -X utf8 scripts/run_tests_fast.py
-```
-
-## WIP 백업과 입력 검사
-
-미완성 작업은 `baton handoff backup --task TASK-ID`로 보존한다. [사용법](docs/harness/HANDOFF.md)
-모델 호출 없는 결정적 검사는 `baton input-check --request PATH`로 실행한다. [사용법](docs/harness/INPUT_CHECK.md)
-
-## API 키와 GMS 관리
-
-```powershell
-baton credentials
-```
-
-브라우저에서 로컬 관리 페이지(`http://127.0.0.1:8786`)가 열린다. 키는 이 컴퓨터의 암호화된 보관함에 저장되며, 암호화 키는 운영체제 자격 증명 저장소가 보관한다.
-
-| 페이지 | 경로 | 내용 |
-|---|---|---|
-| 기본 API 관리 | `/` | 폴더와 API 키 등록·수정·삭제 |
-| GMS 관리 | `/gms` | GMS on/off, 키 선택, 사용 한도, 잔액·연결 확인 |
-
-GMS는 선택 기능이며 기본값은 꺼짐이다. 꺼져 있으면 작업에서 직접 지정했든 fallback이든 BATON이 GMS로 아무것도 보내지 않는다. 켜려면 GMS 키와 사용 한도를 먼저 저장해야 한다. BATON 작업이 GMS를 쓰려면 `/gms`에서 켜고, `baton credentials` 서버를 띄운 채 `--enable-gms`로 실행해야 한다. 키 관리와 GMS에는 `python -m pip install -e ".[gms]"`로 설치하는 `cryptography`가 필요하다.
-
-GMS 호출 결과가 불확실한 작업은 이중 과금을 막기 위해 일반 `resume`·`retry`가 거부된다. `/gms`에서 원장을 확인한 뒤 `baton resume --task <id> --recover-running`으로 재개한다.
-
-기존 Jipdam 보관함은 한 번만 복사해 온다. 원본은 지우지 않고, 키 ID를 유지하며, GMS는 꺼진 상태로 들어온다. BATON 보관함에 이미 데이터가 있으면 중단한다.
-
-```powershell
-baton credentials-import
-```
-
-## 아직 Jipdam에 묶인 부분
-
-- wiki 경로·일부 기존 관측 메타데이터는 아직 집담 레이아웃을 사용한다. 실행 context/import 경로는 FLOW-001에서 설정으로 분리했다.
-- Jipdam 앱의 데이터 수집과 자체 키 관리 화면은 아직 Jipdam 보관함을 쓴다. BATON 보관함으로의 전환은 후속 작업이다.
+전체 테스트 시간은 PC와 Git 작업 환경에 따라 달라진다. 작업 중에는 `python -X utf8 scripts/run_tests_fast.py`로 빠른 피드백을 얻고, 마무리 검증은 `scripts/verify_environment.py`로 수행한다. 모델을 호출하지 않고 입력을 확인하려면 `baton input-check --request PATH`를 사용한다. [입력 검사 사용법](docs/harness/INPUT_CHECK.md)
 
 ## BATON 개발 SDD
 
@@ -202,6 +221,85 @@ baton credentials-import
 연결 프로젝트의 AGENTS/SDD/Skill은 프로젝트가 소유한다.
 
 ### 검증 사다리와 Worker 입출력 (CI-OPT-001)
+
+| 단계 | 언제 | 확인 범위 |
+| --- | --- | --- |
+| V1 빠른 확인 | 워커가 편집하거나 디버깅할 때 | 직접 바뀐 파일과 실행 가능한 영향 테스트를 확인한다. 그래프가 일부만 보이면 확인한 범위를 기록한다. |
+| V2 영향 검증 | 작업 단위 저장 전이나 검토 수정 후 | 영향받는 모듈의 테스트와 Task 시작 기준의 `check_sdd.py --base`를 실행한다. |
+| V3 최종 검증 | 완료 또는 병합할 L2/L3 후보에서 | 정확한 후보의 `verify_environment.py` 전체 오프라인 검사, 필수 독립 검토, 원격 CI를 확인한다. |
+
+| 워커에게 전달 | 워커가 반환 |
+| --- | --- |
+| Task, 시작 커밋, 담당 범위, 수락 기준, 적용 정책, 증거 경로 | 변경 내용, 검증 결과, 후보 SHA, 미해결 항목, 다음 행동 |
+
+작업 시점과 위험에 맞춰 단계를 선택한다. V1·V2를 마쳐도 Task 상태는 완료로 바뀌지 않는다. 확인하지 못한 범위도 기록한다. 표와 아래 그래프는 BATON 저장소의 기본 검증 절차를 보여 준다. 연결한 프로젝트에는 그 프로젝트에서 승인한 정책을 적용한다.
+
+검사하는 자료, 남기는 증거, 통과와 보류의 차이는 아래에서 단계별로 펼쳐볼 수 있다.
+
+<details name="baton-validation-diagrams">
+<summary>V1 · 편집 중 어떤 변경을 바로 검사하나요?</summary>
+
+```mermaid
+flowchart TD
+    accTitle: V1 편집 중 빠른 확인
+    accDescr: 직접 변경한 파일과 관련 테스트를 검사하고 실행 여부와 결과를 기록한다.
+    I["Task 시작 커밋부터 현재까지의 변경"] --> A["직접 변경 파일 검사 · Python 구문, 문서 UTF-8, 삭제 확인"]
+    I -. 영향 범위 확인 가능 .-> B["변경과 관련된 테스트"]
+    A --> R["실행한 검사·결과·미확인 범위를 기록"]
+    B --> R
+    R -->|실패| F["수정 후 다시 검사"]
+    R -->|검사 0건| N["NOT_RUN 기록"]
+    R -->|검사 통과| P["편집 피드백으로 사용"]
+```
+
+관리형 Task에서 `baton validate --task TASK-ID --stage in_progress`로 실행할 수 있다. 검사 가능한 변경 파일은 영향 그래프를 읽지 못해도 직접 검사한다. 구문이나 문서 인코딩 검사 결과는 수락 기준을 입증하는 테스트 결과와 구분한다.
+
+</details>
+
+<details name="baton-validation-diagrams">
+<summary>V2 · 체크포인트에서 어디까지 다시 검사하나요?</summary>
+
+```mermaid
+flowchart TD
+    accTitle: V2 작업 체크포인트 영향 검증
+    accDescr: 영향 모듈 테스트와 SDD 검사를 실행한 뒤 결과와 미확인 범위를 기록한다.
+    I["작업 체크포인트 · Task 시작 커밋과 현재 변경"] --> A["영향받는 모듈 테스트와 필수 회귀"]
+    I --> B["check_sdd.py --base · 문서·참조·변경 범위"]
+    A --> R["테스트 범위와 결과 기록"]
+    B --> R
+    R -. 로컬 영향 범위 일부만 확인 .-> P["미확인 범위 기록 · 추가 검사 필요"]
+    R -->|실패| F["수정 후 다시 검사"]
+    R -->|체크포인트 검사 통과| S["작업 단위 저장 판단"]
+```
+
+관리형 Task에서는 `baton validate --task TASK-ID --stage checkpoint`를 사용한다. 로컬 중간 단계에서는 실행한 검사와 미확인 범위를 함께 남긴다. 범위 밖 실패나 최종 판정에 해당하면 V3로 확인한다.
+
+</details>
+
+<details name="baton-validation-diagrams">
+<summary>V3 · 최종 후보와 통합 결과를 어떻게 확인하나요?</summary>
+
+```mermaid
+flowchart TD
+    accTitle: V3 후보와 통합 결과 최종 검증
+    accDescr: 후보의 전체 오프라인 검사와 독립 검토, PR 병합 예상 결과의 GitHub CI, 최종 승인 기록을 확인한다.
+    I["검토할 후보 SHA · 기준 커밋과 수락 기준"] --> A["verify_environment.py · SDD 정적 검사 후 전체 오프라인 테스트"]
+    I --> B["별도 리뷰어 · 같은 후보 SHA의 변경과 수락 기준 확인"]
+    I --> C["PR 병합 예상 결과 · 필수 Windows CI 3.11과 3.12"]
+    A --> G{"후보와 통합 범위의 증거·승인이 충족됐나요?"}
+    B --> G
+    C --> G
+    G -->|충족| P["완료 또는 병합 판단"]
+    G -->|실패 또는 지적| F["수정하고 새 후보의 증거 확인"]
+    G -. 미실행·증거 누락·승인 대기 .-> N["보류"]
+```
+
+관리형 Task는 후보 SHA·기준 커밋·변경 목록·검사 정의를 고정한다. 독립 리뷰 결과가 같은 후보의 변경을 검토했는지, 수락 기준마다 실제 테스트가 실행됐는지, 필수 검사에 실패나 건너뜀이 있는지 대조한다. 통합 결과는 기준 커밋과 포함된 후보들로 만든 tree와 대조하고 구성 Task별로 재검사한다. 증거를 확인한 뒤 작성자와 분리된 승인을 기록한다.
+
+</details>
+
+<details>
+<summary>BATON 저장소 검증 계약과 예외</summary>
 
 PR 없는 branch push는 CI를 실행하지 않는다. CI는 PR의 `opened`/`synchronize`/`reopened`/`ready_for_review` 이벤트와
 `main` push에서 실행한다. 충돌이 있는 PR은 merge ref가 없어 PR CI가 실행되지 않으며, 충돌 해결 전에는 검증된 것으로 보지 않는다.
@@ -216,7 +314,7 @@ T3c workflow는 draft에 V2를 요청하고 ready/main에는 V3를 요청한다.
 `ci:full` 라벨은 다음 지원 PR 이벤트에서 V3로 올리며 라벨 변경 이벤트는 추가하지 않는다.
 `workflow_dispatch`는 필수 base(commit/ref)와 tier=full만 받아 현재 checkout HEAD와 입력/해결 base를 기록하고 Windows 전체 2 matrix를 실행한다. dispatch는 ref+run ID별 그룹이며 취소하지 않는다.
 always gate는 event 사실과 계획/필수 범위/Windows 고정 2 matrix 및 needs.offline.result의 matrix aggregate success를 요구한다. Actions needs는 개별 child 결과를 직접 제공하지 않으므로 child별 성공을 별도로 조회했다고 주장하지 않는다.
-옛 draft 재실행은 당시 event payload를 사용하며 현재 ready 상태의 V3 증거가 아니다. 원격 실행/독립 검토/최종 V3는 pending이다.
+옛 draft 재실행은 당시 event payload를 사용하며 현재 ready 상태의 V3 증거가 아니다. 원격 실행, 독립 검토, 최종 V3 결과는 후보마다 확인한다.
 
 Worker 입력은 Task·base·소유 scope·AC·정책·증거 경로로 제한하고, 결과는 기능/계약 변화·검증·후보 SHA·미해결·다음 행동으로 요약한다.
 raw transcript를 재전달하지 않고 가까운 수정·리뷰 지적은 묶어서 반영한다. 관측 기록은 기존 계측(MetricsStore·Task 증거)으로 남기며
@@ -224,3 +322,5 @@ raw transcript를 재전달하지 않고 가까운 수정·리뷰 지적은 묶�
 상세는 [개발 계약](docs/sdd.md)의 검증 사다리 절.
 
 Windows 우선 안정화(2026-11-13 사용자 결정): 현재 CI는 windows-latest × Python 3.11/3.12 두 검증 조합이며 plan/gate도 Windows다. Linux/Ubuntu 검증은 후속 확장이고 로컬 Git 가속용 Ubuntu/WSL은 띄우지 않는다. 필수 Windows 검사의 nonzero/no-skip 규칙은 유지한다.
+
+</details>
