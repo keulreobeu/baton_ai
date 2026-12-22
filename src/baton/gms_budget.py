@@ -15,7 +15,7 @@ from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
-from .credential_vault import CredentialValidationError, CredentialVault
+from .credential_vault import GMS_PROVIDER_ID, CredentialNotFound, CredentialValidationError, CredentialVault
 from .gms import ENDPOINT, MODEL, _NoRedirect
 from .gms_models import select_model, cost_cents, reservation_cents
 
@@ -187,9 +187,9 @@ class GMSBudgetManager:
                 raise GMSBudgetError('예산 기준은 cumulative 또는 reserve_only여야 합니다.')
             if policy['budget_mode'] == 'reserve_only' and _credits(policy['reserve_credits']) < 100000:
                 raise GMSBudgetError('잔액 보존 모드는 최소 1,000크레딧을 남겨야 합니다.')
-            ids = {item["id"] for item in self.vault.list_state()["credentials"]}
-            if policy["credential_id"] not in ids:
-                raise GMSBudgetError("보관함에서 사용할 GMS 키를 선택해 주세요.")
+            if not any(item["id"] == policy["credential_id"] and item.get("provider_id") == GMS_PROVIDER_ID
+                       for item in self.vault.list_state()["credentials"]):
+                raise GMSBudgetError("보관함에서 제공자가 GMS로 지정된 키를 선택해 주세요.")
             for name in ("reserve_credits", "max_total_credits", "max_call_credits", "max_count_credits"):
                 _credits(policy[name])
             for name in ("max_total_tokens", "max_input_tokens"):
@@ -220,14 +220,49 @@ class GMSBudgetManager:
             return self.save_policy({**policy, "enabled": True})
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            body = json.loads(connection.execute("SELECT body FROM policy WHERE id=1").fetchone()[0])
-            connection.execute("UPDATE policy SET revision=revision+1,body=? WHERE id=1",
-                               (json.dumps({**body, "enabled": False}),))
+            self._disable_current_policy(connection)
         self._quotes.clear()
         return self.state()
 
+    @staticmethod
+    def _disable_current_policy(connection):
+        # A violation may settle after a different manager tightened the limits.
+        body = json.loads(connection.execute("SELECT body FROM policy WHERE id=1").fetchone()[0])
+        connection.execute("UPDATE policy SET revision=revision+1,body=? WHERE id=1",
+                           (json.dumps({**body, "enabled": False}),))
+
     def balance(self, credential_id: object) -> dict:
-        return self.client.balance(self.vault.get_secret(credential_id))
+        return self.client.balance(self.vault.get_secret(credential_id, expected_provider_id=GMS_PROVIDER_ID))
+
+    def _revalidate_key(self, policy: dict, expected: str) -> str:
+        try:
+            current = self.vault.get_secret(policy["credential_id"], expected_provider_id=GMS_PROVIDER_ID)
+        except CredentialNotFound:
+            raise GMSBudgetError("GMS 키를 다시 선택하고 새 견적을 요청해 주세요.") from None
+        if current != expected:
+            raise GMSBudgetError("키가 바뀌었습니다. 새 견적을 요청해 주세요.")
+        return current
+
+    def _authorized_key(self, state: dict, expected: str) -> str:
+        # Vault access may block while another manager disables or edits the
+        # policy. Read the committed policy last, immediately before sending.
+        key = self._revalidate_key(state["policy"], expected)
+        with self._connect() as connection:
+            revision, body = connection.execute("SELECT revision,body FROM policy WHERE id=1").fetchone()
+        if revision != state["revision"] or json.loads(body).get("enabled") is not True:
+            raise GMSBudgetError("GMS가 꺼졌거나 정책이 바뀌었습니다. 설정을 확인하고 새 견적을 요청해 주세요.")
+        return key
+
+    def _dispatch_key(self, state: dict, expected: str, identifier: str) -> str:
+        # The reservation must be committed before dispatch. A failed final check
+        # here means nothing was sent, unlike a failure inside the client.
+        try:
+            return self._authorized_key(state, expected)
+        except Exception:
+            with self._connect() as connection:
+                connection.execute("UPDATE calls SET state='cancelled',cost_cents=0,tokens=0,"
+                                   "input_tokens=0,output_tokens=0 WHERE id=? AND state='reserved'", (identifier,))
+            raise
 
     def _policy(self):
         state = self.state()
@@ -257,18 +292,18 @@ class GMSBudgetManager:
             raise GMSBudgetError("전체 사용 토큰 한도를 넘었습니다.")
         return cost
 
-    def _count_with_budget(self, key: str, policy: dict, balance: dict, payload: dict, task_id: str):
+    def _count_with_budget(self, key: str, policy: dict, balance: dict, payload: dict, task_id: str, state: dict):
         """GMS may bill its count proxy. Reserve before it, then reconcile the balance delta."""
         fee = _credits(policy["max_count_credits"])
         if fee <= 0:
             raise GMSBudgetError("사전 입력 카운트 비용 상한을 설정해 주세요.")
-        state = self.state()
         available = int((_provider_credits(balance["remain_credit"]) * 100).to_integral_value(rounding=ROUND_FLOOR))
         cumulative = policy.get('budget_mode','cumulative') == 'cumulative'
         if ((cumulative and (fee > _credits(policy["max_call_credits"]) or fee + round(state["accounted_credits"] * 100) > _credits(policy["max_total_credits"])))
                 or fee + _credits(policy["reserve_credits"]) + round(state["held_credits"] * 100) > available):
             raise GMSBudgetError("카운트 조회 비용도 예산/보존 한도를 초과해 요청하지 않았습니다.")
         identifier = str(uuid.uuid4())
+        self._revalidate_key(policy, key)
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             revision, body = connection.execute("SELECT revision,body FROM policy WHERE id=1").fetchone()
@@ -281,17 +316,17 @@ class GMSBudgetManager:
             connection.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?)", (identifier, task_id, datetime.now(KST).isoformat(),
                 "reserved", fee, 0, 0, 0, "count:" + hashlib.sha256(payload["input"].encode()).hexdigest()))
             self._record_model(connection, identifier, payload["model"])
+        key = self._dispatch_key(state, key, identifier)
         try:
             inputs = self.client.count(key, payload)
-            after = self.client.balance(key)
+            after = self.client.balance(self._authorized_key(state, key))
             delta = max(Decimal(0), _provider_credits(after["used_credit"]) - _provider_credits(balance["used_credit"]))
             actual = int((delta * 100).to_integral_value(rounding=ROUND_CEILING))
             violation = actual > fee
             with self._connect() as connection:
                 connection.execute("UPDATE calls SET state=?,cost_cents=? WHERE id=?", ("violation" if violation else "settled", actual, identifier))
                 if violation:
-                    policy["enabled"] = False
-                    connection.execute("UPDATE policy SET revision=revision+1,body=? WHERE id=1", (json.dumps(policy),))
+                    self._disable_current_policy(connection)
             if violation:
                 raise GMSBudgetError("카운트 요청 전후 계정 차감이 상한보다 커 실행을 중지했습니다. 팀의 다른 사용/요율을 확인하세요.")
             return inputs, after, actual
@@ -328,7 +363,7 @@ class GMSBudgetManager:
                 "\nObjective and acceptance criteria:\n" + objective + "\nSelected context:\n" + context)
             if len(text.encode()) > MAX_INPUT_BYTES:
                 raise GMSBudgetError("코드 문맥이 너무 큽니다. 필요한 부분만 선택해 주세요.")
-            key = self.vault.get_secret(policy["credential_id"])
+            key = self.vault.get_secret(policy["credential_id"], expected_provider_id=GMS_PROVIDER_ID)
             if key in text or SECRET_PATTERN.search(text):
                 raise GMSBudgetError("문맥에 비밀값으로 보이는 내용이 있어 전송하지 않았습니다.")
             outputs = min(64, policy["max_output_tokens"]) if probe else policy["max_output_tokens"]
@@ -337,22 +372,25 @@ class GMSBudgetManager:
             expected = min(policy["expected_output_tokens"], outputs) if expected_output_tokens is None else _integer(
                 expected_output_tokens, "예상 출력 토큰", 0, outputs)
             payload = {"model": model, "input": text, "store": False, "max_output_tokens": outputs, "truncation": "disabled"}
-            balance = self.client.balance(key)
+            balance = self.client.balance(self._authorized_key(state, key))
             if balance["expired"]:
                 raise GMSBudgetError("GMS 키가 만료되어 입력 계산과 생성을 하지 않았습니다.")
             # Reject a known impossible output reservation before paying to count input.
             minimum = self._gate(policy, balance, 0, outputs, _credits(policy["max_count_credits"]), model)
             if policy.get('budget_mode','cumulative') == 'cumulative' and minimum + _credits(policy["max_count_credits"]) + round(state['accounted_credits'] * 100) > _credits(policy['max_total_credits']):
                 raise GMSBudgetError("출력 예약·카운트 비용이 남은 전체 한도를 넘어서 조회하지 않았습니다.")
-            inputs, balance, count_fee = self._count_with_budget(key, policy, balance, payload, task_id)
+            inputs, balance, count_fee = self._count_with_budget(key, policy, balance, payload, task_id, state)
+            self._revalidate_key(policy, key)
             maximum = self._gate(policy, balance, inputs, outputs, count_fee, model)
-            state = self.state()
+            updated = self.state()
+            if updated["revision"] != state["revision"]:
+                raise GMSBudgetError("카운트 중 정책이 바뀌었습니다. 새 견적을 요청해 주세요.")
             identifier = str(uuid.uuid4())
             self._quotes = {k: v for k, v in self._quotes.items() if v["expires"] > time.time()}
             if len(self._quotes) >= 64:
                 raise GMSBudgetError("대기 중인 견적이 너무 많습니다. 잠시 후 다시 요청해 주세요.")
             self._quotes[identifier] = {"payload": payload, "task_id": task_id, "revision": state["revision"],
-                                        "call_count": state["call_count"], "inputs": inputs, "count_fee": count_fee,
+                                        "call_count": updated["call_count"], "inputs": inputs, "count_fee": count_fee,
                                         "key_hash": _fingerprint(key),
                                         "expires": time.time() + QUOTE_SECONDS}
             return {"quote_id": identifier, "task_id": task_id, **selection, "input_tokens": inputs,
@@ -375,16 +413,17 @@ class GMSBudgetManager:
             if quote is None or quote["expires"] < time.time():
                 raise GMSBudgetError("견적이 만료됐거나 이미 사용됐습니다.")
             policy, state = self._policy()
-            key = self.vault.get_secret(policy["credential_id"])
+            key = self.vault.get_secret(policy["credential_id"], expected_provider_id=GMS_PROVIDER_ID)
             if state["revision"] != quote["revision"] or _fingerprint(key) != quote["key_hash"]:
                 raise GMSBudgetError("키 또는 정책이 바뀌었습니다. 새 견적을 요청해 주세요.")
             payload = quote["payload"]
-            balance = self.client.balance(key)
+            balance = self.client.balance(self._authorized_key(state, key))
             if balance["expired"]:
                 raise GMSBudgetError("GMS 키가 만료되어 생성하지 않았습니다.")
             inputs = quote["inputs"]  # Frozen input/model counted before this generation; no duplicate count charge.
             cost = self._gate(policy, balance, inputs, payload["max_output_tokens"], quote["count_fee"], payload["model"])
             # One controller owns all generation; transaction persists the reservation before sending.
+            self._revalidate_key(policy, key)
             with self._connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 revision = connection.execute("SELECT revision FROM policy WHERE id=1").fetchone()[0]
@@ -397,7 +436,8 @@ class GMSBudgetManager:
                     inputs + payload["max_output_tokens"], inputs, payload["max_output_tokens"],
                     hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()))
                 self._record_model(connection, quote_id, payload["model"])
-            del self._quotes[quote_id]
+            self._quotes.pop(quote_id, None)
+            key = self._dispatch_key(state, key, quote_id)
             try:
                 result = self.client.request(key, ENDPOINT, payload)
                 usage = result.get("usage")
@@ -409,7 +449,7 @@ class GMSBudgetManager:
                 observed = None
                 after_generation = None
                 try:
-                    after_generation = self.client.balance(key)
+                    after_generation = self.client.balance(self._authorized_key(state, key))
                     delta = max(Decimal(0), _provider_credits(after_generation["used_credit"]) - _provider_credits(balance["used_credit"]))
                     observed = int((delta * 100).to_integral_value(rounding=ROUND_CEILING))
                 except Exception:
@@ -424,8 +464,7 @@ class GMSBudgetManager:
                                        (settlement, accounted_cost, actual_input + actual_output,
                                         actual_input, actual_output, quote_id))
                     if violation:
-                        policy["enabled"] = False
-                        connection.execute("UPDATE policy SET revision=revision+1,body=? WHERE id=1", (json.dumps(policy),))
+                        self._disable_current_policy(connection)
                 texts = []
                 for item in result.get("output", []) if isinstance(result.get("output"), list) else []:
                     if isinstance(item, dict) and item.get("type") == "message" and isinstance(item.get("content"), list):
@@ -453,7 +492,7 @@ class GMSBudgetManager:
                           "usage": None, "estimated_credits": None, "text": "", "state": self.state()}
             if "balance" not in answer:
                 try:
-                    answer["balance"] = self.client.balance(key)
+                    answer["balance"] = self.client.balance(self._authorized_key(state, key))
                 except Exception:
                     answer["balance"] = None
             return answer

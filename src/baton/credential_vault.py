@@ -22,8 +22,10 @@ MASTER_KEY_BYTES = 32
 NONCE_BYTES = 12
 FORMAT_VERSION = 1
 MAX_SECRET_BYTES = 4096
+GMS_PROVIDER_ID = "gms"
 PROVIDERS = {
     "generic": "별칭으로 관리",
+    GMS_PROVIDER_ID: "GMS",
     "molit_rental": "국토교통부 아파트 전월세 실거래가",
     "molit_trade": "국토교통부 아파트 매매 실거래가",
     "molit_trade_detail": "국토교통부 아파트 매매 실거래가 상세",

@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
 
     def seeded(self, vault):
         folder = vault.create_folder("GMS")
-        return vault.add_credential(folder_id=folder["id"], alias="gms", api_key=SECRET)["id"]
+        return vault.add_credential(folder_id=folder["id"], provider_id="gms", alias="gms", api_key=SECRET)["id"]
 
 
 class SwitchTests(Base):
@@ -223,6 +223,18 @@ class ImportTests(Base):
     def run_import(self):
         return import_jipdam(source=self.old.path, target=self.target,
                              source_keys=self.old_keys, target_keys=self.new_keys)
+
+    def test_import_keeps_legacy_generic_key_until_explicit_reclassification(self):
+        self.old.update_credential(self.credential, provider_id="generic")
+        self.run_import()
+        vault = CredentialVault(self.target, self.new_keys)
+        budget = GMSBudgetManager(vault)
+        with self.assertRaises(GMSBudgetError):
+            budget.set_enabled(True)
+        self.assertEqual(vault.get_secret(self.credential, expected_provider_id="generic"), SECRET)
+        vault.update_credential(self.credential, provider_id="gms")
+        self.assertEqual(vault.get_secret(self.credential, expected_provider_id="gms"), SECRET)
+        self.assertTrue(budget.set_enabled(True)["policy"]["enabled"])
 
     def test_keys_keep_their_ids_and_decrypt_in_baton(self):
         result = self.run_import()

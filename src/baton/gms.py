@@ -9,7 +9,7 @@ from threading import Lock
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from .credential_vault import CredentialValidationError, CredentialVault
+from .credential_vault import GMS_PROVIDER_ID, CredentialValidationError, CredentialVault
 
 
 ENDPOINT = "https://gms.ssafy.io/gmsapi/api.openai.com/v1/responses"
@@ -141,6 +141,6 @@ class GMSProbe:
         if not self._lock.acquire(blocking=False):
             return _result("busy", "연결 확인이 진행 중입니다. 완료될 때까지 기다려 주세요.")
         try:
-            return _probe(self.vault.get_secret(credential_id))
+            return _probe(self.vault.get_secret(credential_id, expected_provider_id=GMS_PROVIDER_ID))
         finally:
             self._lock.release()
