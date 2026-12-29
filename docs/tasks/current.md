@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## API 보관함 일원화
+
+[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
+
 ## 교체 규격
 
 [TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI(`7c920c3`)를 통과해 PR 35로 병합했다. AI 자동 선택은 아래 Task에서 이어 간다.

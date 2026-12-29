@@ -28,6 +28,7 @@ class FakeOrca:
         self.lose_reply, self.stop_unknown = False, True
         self.report = {}
         self.stops = []
+        self.prompts = []
 
     def doctor(self): return {"available": True}
 
@@ -39,7 +40,7 @@ class FakeOrca:
         return "repo::" + str(path)
 
     def start(self, config, task, prompt, workspace):
-        self.starts += 1
+        self.starts += 1; self.prompts.append(prompt)
         did = "dispatch-" + str(self.starts)
         self.workers[did] = {"dispatch_id": did, "orca_task_id": "orca-task-" + str(self.starts), "run_id": config["run_id"],
                              "workspace_id": workspace, "owner_dispatch_id": did, "ownership_state": "owned",
@@ -882,6 +883,8 @@ status = "available"
         self.assertFalse((self.root / ".local_runtime/harness-managed").exists())
 
     def test_orca_author_independent_review_integration_and_completion(self):
+        registry = patch("baton.credential_registry.registered", return_value={"status": "ok", "total": 1, "keys": [{"alias": "map"}]})
+        registry.start(); self.addCleanup(registry.stop)
         from baton.evidence import record
         self.orca(); client = FakeOrca(self.root)
         row = dispatch(self.store, "ORCA", client)
@@ -890,6 +893,7 @@ status = "available"
         self.candidate("ORCA")
         client.report = {"candidate_sha": self.candidate_sha, "base_sha": self.base, "verdict": "FAIL", "findings": ["a reproducible issue"]}
         dispatch(self.store, "ORCA", client, review=True); client.settle("dispatch-2")
+        self.assertEqual(["Registered API keys" in prompt for prompt in client.prompts], [True, False])  # VAULT-001: authors only
         ingest(self.store, "ORCA", self.receipt("dispatch-2", role="reviewer", verdict="PASS"), client)
         with self.assertRaisesRegex(HarnessError, "review_dispatch_proof_required"):
             record(self.store, "ORCA", self.proof("review", task_id="ORCA", reviewer_worker="orca:dispatch-2"))

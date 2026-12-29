@@ -56,6 +56,8 @@ TOOLS = [
                      "properties": {"topic": _string}}},
     {"name": "memory_export", "description": "Markdown summary of active entries.",
      "inputSchema": {"type": "object", "additionalProperties": False, "properties": {"topic": _string}}},
+    {"name": "credentials_list", "description": "Names of the API keys the user registered in the BATON vault. Values are never available.",
+     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}},
 ]
 _ALLOWED = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in TOOLS}
 _SCHEMAS = {tool["name"]: tool["inputSchema"]["properties"] for tool in TOOLS}
@@ -126,6 +128,9 @@ def call_tool(store, name, arguments, *, author, session):
         return {"claim": store.renew(a["topic"], ttl_seconds=a.get("ttl_seconds"), **who)}
     if name == "memory_release":
         return {"release": store.release(a["topic"], **who)}
+    if name == "credentials_list":
+        from .credential_registry import registered
+        return registered()
     return {"markdown": store.export(topic=a.get("topic"))}
 
 

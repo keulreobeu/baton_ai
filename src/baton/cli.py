@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 from .contracts import HarnessError, encode
-from .gateway import DisabledGMSProvider, Gateway, MockProvider, Request
+from .gateway import Gateway, MockProvider, Request
 from .state import Store
 
 
@@ -36,7 +36,7 @@ def main(argv=None, *, workspace=None):
         if name == "resume":
             s.add_argument("--recover-running", action="store_true", help="Operator confirms old worker is dead; invalidate old lease")
     s = sub.add_parser("events"); s.add_argument("--after", type=int, default=0)
-    s = sub.add_parser("budget"); s.add_argument("--provider", choices=("mock", "gms"), default="mock")
+    s = sub.add_parser("budget"); s.add_argument("--provider", choices=("mock",), default="mock")
     s = sub.add_parser("mock-call"); s.add_argument("--request", required=True)
     args = p.parse_args(argv)
     try:
@@ -45,8 +45,8 @@ def main(argv=None, *, workspace=None):
             raise HarnessError("state_directory_must_be_local_runtime")
         store = Store(directory / "runs.db", workspace)
         if args.command == "doctor":
-            result = {"schema_version": 1, "state_db": str(store.path), "provider": "mock_only", "live_gms": "disabled",
-                      "gms_allocation": "unverified", "native_agent_execution": "host_owned",
+            result = {"schema_version": 1, "state_db": str(store.path), "provider": "mock_only",
+                      "native_agent_execution": "host_owned",
                       "hosts": {"codex": "manual_or_native_handoff", "cli": "manual_handoff",
                                 "claude": "manual_handoff_native_not_run", "antigravity": "manual_handoff_native_not_run"}}
         elif args.command == "new-task":
@@ -63,7 +63,7 @@ def main(argv=None, *, workspace=None):
         elif args.command == "resume":
             result = store.resume(args.task, recover_running=args.recover_running)
         elif args.command == "budget":
-            result = DisabledGMSProvider().capabilities() if args.provider == "gms" else Gateway(store, MockProvider()).budget()
+            result = Gateway(store, MockProvider()).budget()
         elif args.command == "mock-call":
             result = Gateway(store, MockProvider()).complete(Request(**read_json(args.request)))
         else:

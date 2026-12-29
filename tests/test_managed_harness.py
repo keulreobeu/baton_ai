@@ -1275,51 +1275,31 @@ class ManagedHarnessTests(unittest.TestCase):
         result = Orchestrator(self.store, {"codex": Provider(dirty), "mock": MockProvider()}).run("TASK-DIRTY")
         self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
 
-    def test_gms_is_opt_in_and_default_fallback_is_none(self):
+    def test_the_default_fallback_is_none_and_unknown_providers_are_refused(self):
         body = deepcopy(self.body); body["task_id"] = "TASK-DEFAULTS"; body["execution"] = {}
         self.assertEqual(self.store.create(body)["task"]["execution"]["fallback_provider"], "none")
-        gms = Provider(lambda *args: ExecutionResult("success"))
-        # An existing task that still names gms keeps that value, but GMS is never called when disabled.
-        body = deepcopy(self.body); body["task_id"] = "TASK-GMS-FALLBACK"
-        body["execution"].update(preferred_provider="codex", fallback_provider="gms", allow_fallback=True)
-        self.store.create(body)
+        body = deepcopy(self.body); body["task_id"] = "TASK-NONE-FALLBACK"
+        body["execution"].update(preferred_provider="codex", fallback_provider="none", allow_fallback=True); self.store.create(body)
         quota = Provider(lambda *args: ExecutionResult("error", "quota"))
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-GMS-FALLBACK")
-        self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
-        self.assertEqual(self.store.get("TASK-GMS-FALLBACK")["task"]["execution"]["fallback_provider"], "gms")
-        body["task_id"] = "TASK-NONE-FALLBACK"; body["execution"]["fallback_provider"] = "none"; self.store.create(body)
         result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-NONE-FALLBACK")
         self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
-        body["task_id"] = "TASK-GMS-PREFERRED"; body["execution"].update(preferred_provider="gms", allow_fallback=False)
-        self.store.create(body)
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-GMS-PREFERRED")
-        self.assertEqual((result["state"], result["result"]["reason"]), ("BLOCKED", "provider_disabled"))
-        self.assertEqual(gms.calls, 0)
-        for bad in ({"preferred_provider": "none"}, {"fallback_provider": "bogus"}):
+        for bad in ({"preferred_provider": "none"}, {"fallback_provider": "bogus"}, {"preferred_provider": "gms"}, {"fallback_provider": "gms"}):
             body = deepcopy(self.body); body["task_id"] = "TASK-BAD-PROVIDER"; body["execution"].update(bad)
             with self.assertRaisesRegex(HarnessError, "unsupported_provider"):
                 self.store.create(body)
 
-    def test_enable_gms_flag_registers_the_extension(self):
-        state = ".local_runtime/harness-managed/gms-flag"
-        for argv, present in ((["--state-dir", state, "providers"], False), (["--state-dir", state, "--enable-gms", "providers"], True)):
-            with patch("baton.execution.GMSProvider.availability", return_value={"provider": "gms", "available": False}), \
-                    redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(main(argv, workspace=self.root), 0)
-            self.assertEqual("gms" in json.loads(out.getvalue()), present)
-
     def test_skipped_disabled_fallback_has_its_own_reason(self):
         body = deepcopy(self.body); body["task_id"] = "TASK-FALLBACK-OFF"
-        body["execution"].update(preferred_provider="codex", fallback_provider="gms", allow_fallback=True)
+        body["execution"].update(preferred_provider="codex", fallback_provider="mock", allow_fallback=True)
         self.store.create(body)
         quota = Provider(lambda *args: ExecutionResult("error", "quota"))
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-FALLBACK-OFF")
+        result = Orchestrator(self.store, {"codex": quota}).run("TASK-FALLBACK-OFF")
         self.assertEqual((result["state"], result["result"]["reason"]), ("WAITING_FOR_PROVIDER", "fallback_provider_disabled"))
 
     def test_draft_apply_revalidate_and_tamper_gate(self):
-        provider = Provider(lambda *args: ExecutionResult("draft", summary="review this proposed change"))
-        result = self.runner(provider).run("TASK-ONE")
-        self.assertEqual(result["state"], "WAITING_FOR_APPROVAL")
+        # Only Tasks saved before VAULT-001 hold this state; they stay usable.
+        self.runner().run("TASK-ONE")
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET state='WAITING_FOR_APPROVAL' WHERE id='TASK-ONE'")
         with self.assertRaises(HarnessError): self.store.approve("TASK-ONE", "operator")
         result = self.runner().verify("TASK-ONE")
         self.assertEqual(result["state"], "REVIEW_REQUIRED")

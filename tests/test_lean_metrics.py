@@ -129,13 +129,13 @@ class LeanMetricsTests(unittest.TestCase):
         path = self.fixture.root / ".local_runtime/review.json"
         path.write_text(json.dumps(self.review_request(ids["run_id"])), encoding="utf-8")
         out = io.StringIO()
-        with patch("baton.execution.GMSProvider.execute") as gms, patch("baton.execution.CodexCLIProvider.execute") as codex, redirect_stdout(out):
+        with patch("baton.execution.CodexCLIProvider.execute") as codex, redirect_stdout(out):
             # Windows TEMP may use an 8.3 alias; the CLI anchors absolute paths
             # at the canonical workspace and deliberately rejects other roots.
             code = main(["--state-dir", ".local_runtime/metrics", "metrics", "review", "--request", str(path.resolve())], workspace=self.fixture.root)
         self.assertEqual(code, 0, out.getvalue())
         self.assertFalse(json.loads(out.getvalue())["approval_granted"])
-        gms.assert_not_called(); codex.assert_not_called()
+        codex.assert_not_called()
 
     def test_prior_four_failed_fixture_rows_and_tokens_are_immutable(self):
         self.fixture.suite()
