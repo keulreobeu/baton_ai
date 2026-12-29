@@ -93,8 +93,9 @@ def prepare_worktree(store, task):
         if base and task["task"]["execution"].get("assurance") and git(target, "rev-parse", "HEAD").strip() != base:
             # An approval that was interrupted or refused after its commit (POLICY-001 AC-09): the files
             # and the branch stay, only this worktree goes back to its base, so that it can be checked again.
-            if "Harness-Receipt: " in git(target, "show", "-s", "--format=%B", "HEAD") and git(target, "rev-parse", "HEAD^").strip() == base:
-                git(target, "update-ref", "--no-deref", "HEAD", base); git(target, "reset", "--quiet")
+            from .autocommit import own_commit
+            if own_commit(target, "HEAD", task["id"], base, task["result"].get("changed_files")):
+                git(target, "read-tree", base); git(target, "update-ref", "--no-deref", "HEAD", base)  # repeatable when stopped between the two
         return target
     target = store.directory / "worktrees" / task["id"]
     target.parent.mkdir(exist_ok=True)

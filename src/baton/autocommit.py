@@ -76,6 +76,15 @@ def _command(root, args, env=None):
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
+def _receipt(task_id, base, files): return digest({"task": task_id, "base": base, "files": files})
+
+
+def own_commit(root, name, task_id, base, files):
+    """Whether `name` is the commit BATON made of exactly these files of this Task."""
+    return ("Harness-Receipt: " + _receipt(task_id, base, files) in git(root, "show", "-s", "--format=%B", name).splitlines()
+            and git(root, "rev-parse", name + "^").strip() == base)
+
+
 def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     """Commit an exact validated manifest on a codex branch with a clean user index.
 
@@ -88,7 +97,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         raise HarnessError("autocommit_requires_validation")
     if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
     check_scope(task, expected); names = eligible_paths(expected)
-    receipt = digest({"task": task_id, "base": base, "files": expected})
+    receipt = _receipt(task_id, base, expected)
     trailer = "Harness-Receipt: " + receipt
     head = git(root, "rev-parse", "HEAD").strip()
     if head != base:
@@ -118,7 +127,14 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
             try: git(root, "var", "GIT_COMMITTER_IDENT"); git(root, "var", "GIT_AUTHOR_IDENT")
             except HarnessError: raise HarnessError("git_identity_missing") from None
         branch = "codex/harness-" + task_id.lower()
-        if direct and git(root, "for-each-ref", "refs/heads/" + branch).strip(): branch += "-" + receipt[:8]
+        first, number = branch, 1
+        while direct and git(root, "for-each-ref", "refs/heads/" + branch).strip():
+            if own_commit(root, branch, task_id, base, expected):  # an approval that stopped after its commit
+                sha = git(root, "rev-parse", branch).strip()
+                git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch); _sync_entries(root, names)
+                if snapshot(root): raise HarnessError("changes_since_validation")  # its content, not only its message
+                return {"commit_sha": sha, "commit_receipt": receipt, "branch": branch, "reused": True}
+            branch = first + "-" + receipt[:8] + ("-" + str(number) if number > 1 else ""); number += 1
         git(root, "switch", "-c", branch)
     if not branch.startswith("codex/"): raise HarnessError("autocommit_requires_codex_branch")
     scratch.mkdir(parents=True, exist_ok=True)

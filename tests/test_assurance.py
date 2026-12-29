@@ -142,7 +142,7 @@ class AssuranceTests(AutoReviewTests):
         git(self.root, "merge", "--squash", branch); (self.root / "more.md").write_text("x", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "both")
         self.assertEqual(self.store.unmerged(self.store.get(waiting)), [])
         first, branch, waiting = pair("amended.txt")
-        git(self.root, "commit", "--amend", "--allow-empty", "-m", "other base"); (self.root / "more.md").write_text("y", encoding="utf-8"); git(self.root, "commit", "-am", "more")
+        (self.root / "more.md").write_text("amended", encoding="utf-8"); git(self.root, "commit", "-a", "--amend", "-m", "other base"); (self.root / "more.md").write_text("y", encoding="utf-8"); git(self.root, "commit", "-am", "more")
         git(self.root, "cherry-pick", branch); (self.root / "tests/amended.txt").write_text("later", encoding="utf-8"); git(self.root, "commit", "-am", "later")
         self.assertEqual(self.store.unmerged(self.store.get(waiting)), [])
         other = self.fast()
@@ -168,6 +168,16 @@ class AssuranceTests(AutoReviewTests):
         (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand\n", encoding="utf-8")
         self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
         done = self.answered(task); self.assertEqual(git(self.root, "show", done["commit"]["branch"] + ":tests/new.txt"), "by hand\n")
+        # However often it stops, the same files stay on one branch and can be approved.
+        task = self.fast(); tree = self.store.get(task)["worktree"]
+        for _ in range(3):
+            with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
+            self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertEqual(git(tree, "diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.answered(task)["commit"]["branch"], "codex/harness-" + task.lower()); self.assertEqual(git(tree, "status", "--porcelain"), "")
+        self.assertEqual(len(git(self.root, "for-each-ref", "refs/heads/codex/harness-" + task.lower() + "*").splitlines()), 1)
+        # Somebody else's commit is never undone.
+        task = self.fast(); tree = self.store.get(task)["worktree"]; git(tree, "add", "."); git(tree, "commit", "-m", "mine", "-m", "Harness-Receipt: other")
+        head = git(tree, "rev-parse", "HEAD"); self.assertEqual(self.again(task)[1]["reason"], "worktree_head_changed"); self.assertEqual(git(tree, "rev-parse", "HEAD"), head)
         # A pause that is requested but not yet carried out also stops the approval, before any commit.
         task = self.fast()
         with self.store.tx() as c: c.execute("UPDATE managed_tasks SET control='pause' WHERE id=?", (task,))
