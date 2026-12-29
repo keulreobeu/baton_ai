@@ -20,9 +20,9 @@ import uuid
 
 from .contracts import SECRET, HarnessError
 from .handoff import scan_content
+from .providers import listed
 
 KINDS = ("decision", "fact", "rule", "progress", "note")
-AUTHORS = ("codex", "claude", "antigravity", "user")
 TRUST = "untrusted_memory"
 BODY_LIMIT = 4096
 REASON_LIMIT = 500
@@ -53,6 +53,10 @@ PROSE_WORD = 15
 ASSIGNMENT = re.compile(
     r"(?:token|passwd|password|pwd|credential|secret|api[_-]?key)s?"
     r"[\"']?\s*(=|:)\s*(\"[^\"]*\"|'[^']*'|\S+)", re.I)
+
+
+def authors() -> tuple[str, ...]:
+    return (*listed(), "user")
 
 
 class MemoryRefused(HarnessError):
@@ -134,6 +138,12 @@ def project_key(root) -> str:
     return project_info(root)[0]
 
 
+def read_only_uri(path) -> str:
+    """The SQLite address of an existing database that no statement may change."""
+    uri = path.as_uri()  # a network path has a host, which SQLite accepts only behind an empty one
+    return ("file:////" + uri[len("file://"):] if not uri.startswith("file:///") else uri) + "?mode=ro"
+
+
 def _existing_ancestors(path):
     """Existing ancestors of the literal path and of the real path behind its nearest existing
     ancestor, so a junction or symlink anywhere in BATON_HOME cannot hide a repository parent."""
@@ -213,20 +223,21 @@ def _reading(method):
 
 
 class MemoryStore:
-    def __init__(self, root, *, home=None, env=None, clock=None, busy_timeout=5.0):
+    def __init__(self, root, *, home=None, env=None, clock=None, busy_timeout=5.0, read_only=False):
         self.clock = clock or utc_now
-        self.busy_timeout = float(busy_timeout)
+        self.busy_timeout, self.read_only = float(busy_timeout), read_only
         key, legacy_key, protected = project_info(root)  # before anything is created on disk
         base = Path(os.path.abspath(home if home is not None else baton_home(env)))
         self.directory = base / "memory"
         self.path = self.directory / (key + ".sqlite3")
         if any(_identity(item) in protected for item in _existing_ancestors(self.directory)):
             raise HarnessError("memory_storage_inside_repository")
-        base.mkdir(parents=True, exist_ok=True)
+        if not read_only: base.mkdir(parents=True, exist_ok=True)
         info = _lstat(self.directory)
+        if read_only and info is None: raise HarnessError("memory_not_found")
         if info is not None and (_is_link(info) or not stat.S_ISDIR(info.st_mode)):
             raise HarnessError("memory_storage_escape")
-        self.directory.mkdir(exist_ok=True)
+        if not read_only: self.directory.mkdir(exist_ok=True)
         self._expected_directory = self.directory.resolve()
         self._directory_identity = _identity(self.directory)
         self._alternate_path = self.directory / (legacy_key + ".sqlite3")
@@ -234,6 +245,9 @@ class MemoryStore:
         if _lstat(self.path) is None and _lstat(self._alternate_path) is not None:
             self.path, self._alternate_path = self._alternate_path, self.path
         self._verify_storage()
+        if read_only:
+            if _lstat(self.path) is None: raise HarnessError("memory_not_found")
+            return
         if not self._initialised():
             with self._write() as c:
                 c.execute("CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY, topic TEXT NOT NULL, kind TEXT NOT NULL,"
@@ -276,7 +290,8 @@ class MemoryStore:
 
     def _connect(self):
         self._verify_storage()
-        connection = sqlite3.connect(self.path, timeout=self.busy_timeout, isolation_level=None)
+        target = read_only_uri(self._expected_directory / self.path.name) if self.read_only else self.path
+        connection = sqlite3.connect(target, timeout=self.busy_timeout, isolation_level=None, uri=self.read_only)
         connection.row_factory = sqlite3.Row
         connection.execute(f"PRAGMA busy_timeout = {int(self.busy_timeout * 1000)}")
         return connection
@@ -336,6 +351,7 @@ class MemoryStore:
             return False
 
     def _write(self):
+        if self.read_only: raise HarnessError("memory_read_only")
         return self._Tx(self)
 
     def _read(self):
@@ -352,7 +368,7 @@ class MemoryStore:
     @staticmethod
     def _holder(author, session, *, required=False):
         """Claim identity. Without an explicit session a writer never counts as a claim holder."""
-        _choice(author, AUTHORS, "memory_invalid_author")
+        _choice(author, authors(), "memory_invalid_author")
         if session is None:
             if required:
                 raise HarnessError("memory_session_required")
@@ -582,6 +598,13 @@ class MemoryStore:
             return [self._entry(r) for r in rows]
         finally:
             c.close()
+
+    @_reading
+    def active(self):
+        """Every active entry: a ranked search needs them all, not one page of list()."""
+        c = self._read()
+        try: return [self._entry(r) for r in c.execute("SELECT * FROM entries WHERE status='active' ORDER BY id")]
+        finally: c.close()
 
     @_reading
     def claims(self):

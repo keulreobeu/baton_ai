@@ -91,9 +91,10 @@ class AutoCommitTests(unittest.TestCase):
                 "acceptance_criteria": ["unit test"], "validation": [{"argv": ["python", "-m", "unittest", "discover", "-s", "src"], "acs": ["unit test"]}], "execution": {"preferred_provider": "mock"}}
         store.create(body); store.auto_commit_setting(True)
         class Edit:
-            def execute(self, task, context, cwd, stop):
-                (cwd / "src/a.py").write_text("value = 3\n", newline="\n")
-                (cwd / "src/test_a.py").write_text("import unittest\nclass A(unittest.TestCase):\n def test_a(self): pass\n", newline="\n")
+            external_calls = False
+            def execute(self, request, stop):
+                (request.cwd / "src/a.py").write_text("value = 3\n", newline="\n")
+                (request.cwd / "src/test_a.py").write_text("import unittest\nclass A(unittest.TestCase):\n def test_a(self): pass\n", newline="\n")
                 return ExecutionResult()
         row = Orchestrator(store, {"mock": Edit()}).run("TASK-AUTO")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")

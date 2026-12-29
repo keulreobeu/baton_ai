@@ -495,5 +495,8 @@ def _documented(store, row):
     documentation = row["result"].get("wiki")
     if documentation and documentation.get("blocking"):
         from .wiki import Wiki
-        if Wiki(store.root).decision(documentation["event_id"]).get("blocking"):
+        from .wiki_cli import assess
+        # Without an event the wiki folder itself was refused: the question is asked again now.
+        decision = Wiki(store.root).decision(documentation["event_id"]) if documentation.get("event_id") else assess(store, row["id"], row["result"])
+        if decision.get("blocking"):
             raise HarnessError("wiki_review_required_before_completion")

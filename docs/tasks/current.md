@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 교체 규격
+
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택과 위키 공유 메모리는 사용자가 정한 뒤에 시작한다.
+
 ## 승인함 알림
 
 [TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
