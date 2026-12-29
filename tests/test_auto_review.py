@@ -157,6 +157,7 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                      f"```json\n{PASS}\n```\n```json\n{CHANGES}\n```"):
             with self.subTest(text=text[:60]): self.assertIsNone(parse_verdict(text))
         self.assertIsNone(parse_verdict(f"I cannot approve. A pass would look like this:\n```json\n{PASS}\n```\nbut do not use it."))
+        self.assertIsNone(parse_verdict(f"```json\n{PASS}\n```\nActually this is broken, do not approve:\n```python\nx()\n```"))
         self.assertIsNone(parse_verdict(CHANGES[:-1] + ', "verdict": "PASS", "findings": []}'))
         self.assertEqual(parse_verdict(PASS), ("PASS", [])); self.assertEqual(parse_verdict(f"```json\n{PASS}\n```"), ("PASS", []))
         self.assertEqual(parse_verdict(f"Here it is.\n```json\n{CHANGES}\n```\n"), ("CHANGES_REQUESTED", [FINDING]))
@@ -207,7 +208,9 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         self.assertEqual(reason(head + "+\0"), "review_material_not_text")
         self.assertEqual(reason(head, 2), "review_material_incomplete")
         self.assertEqual(reason(head + "+-----BEGIN RSA PRIVATE KEY-----\n+more"), "review_material_redacted")
-        self.assertIsNone(reason(head + '+password = "abc"\n+more\n'))
+        for masked in ('+password = "abc"\n', "+password:\n+BACKDOOR()\n", "+secret=__import__('os').system\n"):
+            self.assertEqual(reason(head + masked), "review_material_redacted")
+        self.assertIsNone(reason(head + '+if line.endswith("PRIVATE KEY-----"): pass  # \ufffd\n'))
         self.assertEqual(review_prompt({**task, "objective": "-----BEGIN RSA PRIVATE KEY-----"}, {"x": "h"}, head, [])[2], "review_material_redacted")
         with patch.object(auto_review, "MAX_DIFF_BYTES", 5):
             _, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
@@ -228,6 +231,13 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
             (cwd / "tests/z.py").write_text("BACKDOOR=1\n", encoding="utf-8")
         def binary(cwd): (cwd / "tests/z.bin").write_bytes(b"\0\xff\1")
         for action, reason in ((key, "review_material_redacted"), (binary, "review_material_not_text"), (lambda cwd: None, "no_changes_to_review")):
+            _, result, _ = self.go(claude=self.author(action), codex=self.scripted("codex", PASS))
+            self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"]), ("stopped", reason))
+        def legacy(cwd): (cwd / "tests/z.txt").write_bytes("한글".encode("cp949"))
+        def ident(cwd):
+            (cwd / "tests/.gitattributes").write_text("*.py ident\n", encoding="utf-8")
+            (cwd / "tests/z.py").write_text("x = '$Id: BACKDOOR $'\n", encoding="utf-8")
+        for action, reason in ((legacy, "review_material_not_text"), (ident, "review_material_incomplete")):
             _, result, _ = self.go(claude=self.author(action), codex=self.scripted("codex", PASS))
             self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"]), ("stopped", reason))
         def attributes(cwd):
@@ -273,6 +283,13 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         runner.verify(body["task_id"])
         row = self.store.get(body["task_id"])
         self.assertEqual((row["state"], row["result"]["auto_review"]["status"]), ("FAILED", "stale"))
+        # A verification that stops on scope before it checks anything.
+        body = self.review_body(); self.store.create(body)
+        runner = Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)}); runner.run(body["task_id"])
+        (Path(self.store.get(body["task_id"])["worktree"]) / "outside.txt").write_text("x", encoding="utf-8")
+        runner.verify(body["task_id"])
+        row = self.store.get(body["task_id"])
+        self.assertEqual((row["state"], row["result"]["auto_review"]["status"]), ("BLOCKED", "stale"))
         # A pause right after the PASS was stored, then an author run that fails.
         body = self.review_body(max_attempts=3); self.store.create(body)
         real = self.store.update
@@ -291,6 +308,20 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         record = {"status": "passed", "manifest_hash": auto_review.manifest_hash({"a": "h"}, "base1")}
         self.assertIsNone(auto_review.outdated(record, {"a": "h"}, "base1"))
         self.assertEqual(auto_review.outdated(record, {"a": "h"}, "base2")["status"], "stale")
+
+    def test_a_failed_verify_keeps_open_findings(self):
+        body = self.review_body(); self.store.create(body)
+        claude = self.scripted("claude"); write = claude.execute; calls = []
+        def execute(*args):
+            calls.append(1); return write(*args) if len(calls) == 1 else ExecutionResult("error", "unknown")
+        claude.execute = execute
+        runner = Orchestrator(self.store, {"claude": claude, "codex": self.scripted("codex", CHANGES)}); runner.run(body["task_id"])
+        before = self.store.get(body["task_id"])["result"]["auto_review"]
+        self.assertEqual(before["status"], "changes_requested")
+        (Path(self.store.get(body["task_id"])["worktree"]) / "tests/test_bad.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+        runner.verify(body["task_id"])
+        row = self.store.get(body["task_id"])
+        self.assertEqual((row["state"], row["result"]["auto_review"]), ("FAILED", before))
 
     def test_a_later_validation_of_other_files_makes_the_review_stale(self):
         runner = Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)})

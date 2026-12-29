@@ -2778,6 +2778,10 @@
             },
             {
               "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_failed_verify_keeps_open_findings"
+            },
+            {
+              "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_cancel_during_the_review_wins"
             }
           ]

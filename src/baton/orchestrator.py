@@ -660,8 +660,9 @@ class Orchestrator:
                     touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
             except (HarnessError, OSError) as exc:
                 if isinstance(exc, HarnessError) and str(exc) not in COPY_ERRORS: raise
-                note("review_copy_unavailable")
-                return settle("stopped", "review_copy_unavailable", entry)
+                reason = str(exc) if str(exc).startswith("review_material_") else "review_copy_unavailable"
+                note(reason)
+                return settle("stopped", reason, entry)
             if touched:
                 note("changed_files")
                 return settle("stopped", "reviewer_changed_files", entry)
@@ -1069,12 +1070,17 @@ class Orchestrator:
         started = time.monotonic()
         try:
             tree = prepare_worktree(self.store, row)
-            before = snapshot(tree); check_scope(task, before)
+            from .auto_review import outdated
+            def mark(files):
+                # REVIEW-001: before any check that can stop here. Open findings stay for the unfinished fix, as in finish().
+                review = row["result"].get("auto_review")
+                stale = outdated(review, files, row["result"].get("base_commit"))
+                return {"auto_review": stale} if stale and review["status"] != "changes_requested" else {}
+            before = snapshot(tree)
             # 4th review R402: a new validation replaces the previous result even when it
             # ends by an error or an interruption.
-            from .auto_review import outdated
-            stale = outdated(row["result"].get("auto_review"), before, row["result"].get("base_commit"))
-            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **({"auto_review": stale} if stale else {})})
+            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **mark(before)})
+            check_scope(task, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
             checks = self.validate(task, tree, stop, stage=stage,
@@ -1083,7 +1089,9 @@ class Orchestrator:
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
                                    **settled_validation(checks, stopped=True))
-            changes = snapshot(tree); check_scope(task, changes)
+            changes = snapshot(tree)
+            if mark(changes): self.store.update(task_id, lease, "VALIDATING", result=mark(changes))
+            check_scope(task, changes)
             if git(tree, "rev-parse", "HEAD").strip() != row["result"].get("base_commit"):
                 raise HarnessError("worktree_head_changed")
             if changes != before:
