@@ -350,7 +350,7 @@ class Documents(Shared):
 
     def test_a_page_holds_on_a_checkout_with_other_line_endings(self):
         page = self.publish(); path = self.root / "docs/login.md"
-        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n")); self.assertNotEqual(sha(path), source_hash(path))
+        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")); self.assertNotEqual(sha(path), source_hash(path))
         self.assertEqual([entry["id"] for entry, _ in WikiKnowledge(self.root).entries()], [page])
         path.write_bytes(path.read_bytes() + b"more"); self.assertEqual(WikiKnowledge(self.root).entries(), [])
 
