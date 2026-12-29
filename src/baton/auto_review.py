@@ -217,7 +217,7 @@ def fix_note(record):
             "what is real, inside the allowed paths:\n" + json.dumps(record["findings"], ensure_ascii=False))
 
 
-COPY_ERRORS = {"review_copy_unavailable", "review_material_incomplete", "review_material_not_text", "git_operation_failed", "git_unavailable", "worker_busy"}
+COPY_ERRORS = {"review_copy_unavailable", "review_material_incomplete", "review_material_not_text", "git_operation_failed", "git_unavailable", "worker_busy", "ambiguous_file_name"}
 
 
 def manifest_hash(manifest, base):

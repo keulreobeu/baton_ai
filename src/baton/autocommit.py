@@ -60,13 +60,9 @@ def scan_content(content, name=""):
         raise HarnessError("secret_in_commit")
 
 
-def _sync_entries(root, names):
-    for name in names:
-        entry = git(root, "ls-tree", "HEAD", "--", name).strip()
-        if entry:
-            meta = entry.split("\t", 1)[0].split()
-            git(root, "update-index", "--add", "--cacheinfo", meta[0], meta[2], name)
-        else: git(root, "update-index", "--force-remove", "--", name)
+def _sync_entries(root):
+    """The index becomes the new HEAD; every caller has checked that it holds nothing else."""
+    git(root, "read-tree", "HEAD")
 
 
 def _command(root, args, env=None):
@@ -106,7 +102,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
             if git(root, "diff", "--cached", "--name-only").strip():
                 if git(root, "diff", "--cached", "--name-only", base).strip():
                     raise HarnessError("autocommit_index_recovery_required")
-                _sync_entries(root, names)
+                _sync_entries(root)
             return {"commit_sha": head, "commit_receipt": receipt, "branch": git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(), "reused": True}
         raise HarnessError("worktree_head_changed")
     if not names: return {"commit_sha": None, "commit_receipt": receipt, "reason": "no_changes"}
@@ -132,7 +128,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         while direct and git(root, "for-each-ref", "refs/heads/" + branch).strip():
             if own_commit(root, branch, task_id, base, expected):  # an approval that stopped after its commit
                 sha = git(root, "rev-parse", branch).strip()
-                git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch); _sync_entries(root, names)
+                git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch); _sync_entries(root)
                 if snapshot(root): raise HarnessError("changes_since_validation")  # its content, not only its message
                 return {"commit_sha": sha, "commit_receipt": receipt, "branch": branch, "reused": True}
             branch = first + "-" + receipt[:8] + ("-" + str(number) if number > 1 else ""); number += 1
@@ -157,7 +153,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     current_index = hashlib.sha256(index_path.read_bytes()).hexdigest() if index_path.exists() else None
     synced = current_index == initial_index
     if synced:
-        _sync_entries(root, names)
+        _sync_entries(root)
     return {"commit_sha": sha, "commit_receipt": receipt, "branch": branch, "reused": False, "index_synced": synced}
 
 

@@ -132,7 +132,11 @@ def _changed_names(root, base, git_runner):
 
 def git_names(root, base="HEAD"):
     """{key in `snapshot`: the name as Git spells it}. Windows keys are lower case, Git's names are not."""
-    return {canonical_path(Path(root), name): name for name in _changed_names(root, base, git)}
+    names = {}
+    for name in _changed_names(root, base, git):
+        if names.setdefault(canonical_path(Path(root), name), name) != name:  # a link, or two spellings of one file
+            raise HarnessError("ambiguous_file_name")
+    return names
 
 
 def snapshot(root, base="HEAD", *, git_runner=git):
