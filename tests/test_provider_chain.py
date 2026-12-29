@@ -19,8 +19,7 @@ from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
 from baton.observability import normalize_usage
 from baton.orchestrator import Orchestrator
-from baton.subscription import (ANTIGRAVITY_STRIP_ENV, BILLING_ENV, STRIP_ENV, billing_findings, login_status,
-                                policy_findings, preflight)
+from baton.subscription import CLAUDE, CODEX, billing_findings, login_status, policy_findings, preflight, strip_env
 
 FAKE = r'''import json, os, sys
 from pathlib import Path
@@ -72,7 +71,7 @@ class Base(unittest.TestCase):
         self.temp = Path(temp.name).resolve()
         self.home = self.temp / "home"; self.home.mkdir()
         self.root = self.temp / "repo"; self.root.mkdir()
-        clean = {k: v for k, v in os.environ.items() if k not in ANTIGRAVITY_STRIP_ENV
+        clean = {k: v for k, v in os.environ.items() if k not in strip_env("antigravity")
                  and k not in {"CLAUDE_CONFIG_DIR", "CODEX_HOME"}}
         clean.update(HOME=str(self.home), USERPROFILE=str(self.home))
         patcher = patch.dict(os.environ, clean, clear=True); patcher.start(); self.addCleanup(patcher.stop)
@@ -297,8 +296,8 @@ class SubscriptionTests(Base):
         self.assertEqual(len(self.calls(runs=False)), 3)
 
     def test_api_keys_and_base_urls_block_before_any_process(self):
-        for provider in ("claude", "codex"):
-            for name in BILLING_ENV[provider]:
+        for provider, checks in (("claude", CLAUDE), ("codex", CODEX)):
+            for name in checks.billing_env:
                 with self.subTest(name=name), patch.dict(os.environ, {name: ""}):
                     self.assertEqual(self.kind(provider), ("billing", name))
         for provider, value in (("claude", {"apiKeyHelper": "x"}), ("claude", {"env": {"ANTHROPIC_BASE_URL": "x"}}),
@@ -372,7 +371,7 @@ class SubscriptionTests(Base):
         found = billing_findings("claude", env=env, user_home=self.home)
         self.assertEqual(found, ["ANTHROPIC_API_KEY", "settings.env.ANTHROPIC_AUTH_TOKEN", "settings.apiKeyHelper"])
         self.assertEqual(policy_findings("codex", env=env, user_home=self.home), [])
-        self.assertTrue(set(STRIP_ENV) < set(ANTIGRAVITY_STRIP_ENV))
+        self.assertTrue(set(strip_env()) < set(strip_env("antigravity")))
         self.assertEqual(preflight("claude", lambda: self.fail("must not start"), None, env=env, user_home=self.home)[0], "billing")
 
 

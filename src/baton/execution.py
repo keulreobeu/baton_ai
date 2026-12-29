@@ -334,7 +334,16 @@ def _usage(value) -> dict | None:
     return safe or None
 
 
+def codex_usage(raw):
+    """Codex counts cached tokens inside its input."""
+    total, cached, written = raw.get("input_tokens"), raw.get("cached_input_tokens"), raw.get("cache_write_input_tokens")
+    return {"input_total": total, "cache_read": cached, "cache_write": written,
+            "input_uncached": None if None in (total, cached) else total - cached - (written or 0)}
+
+
 class CodexCLIProvider:
+    title = "Codex"
+
     def __init__(self, binary: str = "codex", model: str | None = None):
         self.binary, self.model = binary, model
 
@@ -353,18 +362,19 @@ class CodexCLIProvider:
         return [str(binary)]
 
     def availability(self) -> dict:
+        from .subscription import strip_env
         try:
-            rc, _, _, stopped = run_process([*self._command(), "--help"], Path.cwd(), None, 10, lambda: None)
+            rc, _, _, stopped = run_process([*self._command(), "--help"], Path.cwd(), None, 10, lambda: None, env_remove=strip_env("codex"))
             return {"provider": "codex", "available": rc == 0 and not stopped,
                     "authentication": "unverified", "model": self.model}
         except OSError:
             return {"provider": "codex", "available": False, "reason": "not_installed"}
 
     def preflight(self, cwd: Path, should_stop: StopCheck):
-        from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
+        from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, preflight, strip_env
         return preflight("codex", self._command,
                          lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
-                                                  env_remove=STRIP_ENV), project=cwd)
+                                                  env_remove=strip_env("codex")), project=cwd)
 
     def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
         cwd, sandbox = request.cwd, request.sandbox
@@ -373,17 +383,17 @@ class CodexCLIProvider:
         try:
             command = self._command()
             from .observability import CodexUsageCollector
-            from .subscription import STRIP_ENV
+            from .subscription import strip_env
             model, effort = request.model or self.model, request.effort
             options = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
-            version_code, version_text, _, version_stop = run_process([*command, "--version"], cwd, None, 10, should_stop)
+            version_code, version_text, _, version_stop = run_process([*command, "--version"], cwd, None, 10, should_stop, env_remove=strip_env("codex"))
             match = re.fullmatch(r"codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*", version_text) if version_code == 0 and not version_stop else None
             collector = CodexUsageCollector(match[1] if match else None, request.usage_sink)
             session = request.session_id
             if session:
                 if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session):
                     return ExecutionResult("error", "permission", summary="Invalid resume session identifier.")
-                code, help_text, _, _ = run_process([*command, "exec", "resume", "--help"], cwd, None, 10, should_stop)
+                code, help_text, _, _ = run_process([*command, "exec", "resume", "--help"], cwd, None, 10, should_stop, env_remove=strip_env("codex"))
                 if code != 0 or "--json" not in help_text:
                     return ExecutionResult("error", "unknown", summary="Installed Codex does not support safe JSON resume.")
                 # Resume lacks --sandbox/--cd in supported releases. Root config and cwd
@@ -398,7 +408,7 @@ class CodexCLIProvider:
                 argv.append("-")
             prompt = run_prompt(request.objective, request.context, request.objective_mode)
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, request.timeout_seconds, should_stop,
-                                                  env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem,
+                                                  env_remove=strip_env("codex"), on_stdout_line=collector.line, on_stream_error=collector.problem,
                                                   linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
             missing = isinstance(exc, FileNotFoundError) and request.listed

@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from baton import auto_review
-from baton.auto_review import eligible, parse_verdict, review_prompt
+from baton.auto_review import CLIReview, REVIEWERS, eligible, parse_verdict, prompt_problem, review_material, reviewers
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
 from baton.isolation import git
@@ -17,6 +17,14 @@ from tests import test_provider_chain as chain_tests
 PASS = json.dumps({"verdict": "PASS", "findings": []})
 FINDING = {"file": "tests/new.txt", "line": 1, "problem": "empty input is not handled"}
 CHANGES = json.dumps({"verdict": "CHANGES_REQUESTED", "findings": [FINDING]})
+
+
+def review_prompt(task, manifest, diff, checks):
+    """(objective, context, None) as the default reviewer asks it, or the reason why it is not asked."""
+    material, missing = review_material(task, manifest, diff, checks); asked = []
+    if missing: return None, None, missing
+    CLIReview().review(material, lambda *parts: asked.append(parts))
+    return (*asked[0], None) if not prompt_problem(*asked[0]) else (None, None, prompt_problem(*asked[0]))
 
 
 class Scripted:
@@ -59,6 +67,34 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
     def leftovers(self):
         folder = self.store.directory / "reviews"
         return list(folder.iterdir()) if folder.is_dir() else []
+
+    def test_the_core_keeps_its_rules_whatever_a_reviewer_returns(self):
+        """SWAP-001 AC-05, AC-06: a reviewer sees only the material and the `ask` function."""
+        class Tool:
+            external_calls = False
+            def __init__(self, names, act): self.names, self.act, self.seen = names, act, []
+            def uses(self, entry): return self.names or ()
+            def review(self, material, ask): self.seen.append(material); return self.act(ask)
+        asked = lambda ask: ask("o", "c")
+        limit = ExecutionResult("error", "quota")
+        cases = [(("codex",), lambda ask: (asked(ask), ("PASS", []))[1], PASS, "passed", None, "PASS"),
+                 (("codex",), lambda ask: (asked(ask), ("CHANGES_REQUESTED", []))[1], PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),
+                 (("codex",), lambda ask: "PASS", PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),
+                 (("codex",), lambda ask: ("PASS", []), PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),  # no AI ran
+                 (("codex",), lambda ask: (asked(ask), ("PASS", []))[1], ExecutionResult("error", "timeout"), "stopped", "review_failed:timeout", "timeout"),
+                 (("codex",), lambda ask: (asked(ask), asked(ask), ("PASS", []))[2], limit, "stopped", "no_independent_reviewer", "quota"),
+                 ((), lambda ask: self.fail("ran"), PASS, "stopped", "no_independent_reviewer", "reviewer_not_independent"),
+                 (("codex", "claude"), lambda ask: self.fail("ran"), PASS, "stopped", "no_independent_reviewer", "reviewer_not_independent")]
+        for n, (names, act, answer, status, reason, outcome) in enumerate(cases):
+            tool = Tool(names, act); body = self.review_body(); body["task_id"] = f"T-TOOL-{n}"
+            with self.subTest(n=n), patch.dict(REVIEWERS, cli=tool):
+                review = self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", answer))[1]["auto_review"]
+                self.assertEqual((review["status"], review["reason"], review["history"][-1]["outcome"]), (status, reason, outcome))
+                for material in tool.seen: self.assertNotIn("claude", repr(material).replace("claude 1", ""))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_reviewer_that_calls_out_by_itself_is_not_listed(self):
+        with self.assertRaisesRegex(HarnessError, "reviewer_external_calls_forbidden"): reviewers(other=object())
 
     def test_pass_is_recorded_and_still_waits_for_a_person(self):
         state, result, task = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))

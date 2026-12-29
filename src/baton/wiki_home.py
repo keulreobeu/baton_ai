@@ -1,15 +1,14 @@
 """Where the one BATON wiki of a repository lives and what may serve as its evidence (WIKIMEM-001 REQ-02)."""
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
+from .adapter_settings import project
 from .contracts import HarnessError, canonical_path
 from .memory import _git_bytes
 from .wiki_contracts import EVIDENCE_ROOTS, WIKI_DIR
 
-SETTINGS = "tooling/baton-adapters.json"
 DEFAULT_DIR = "docs/wiki"
 PRIVATE_PARTS = {"data", "raw", "logs", "runtime", "credentials", ".local_runtime", ".git"}
 
@@ -23,20 +22,8 @@ def original_folder(root) -> tuple[Path, bool]:
         return Path(top).resolve(), False
     first = _git_bytes(root, "worktree", "list", "--porcelain", "-z").split(b"\0\0", 1)[0].split(b"\0")
     home = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
-    if not first[0].startswith(b"worktree ") or b"bare" in first or not home.is_dir(): raise HarnessError("wiki_home_unavailable")
+    if not first[0].startswith(b"worktree ") or b"bare" in first or not (home / ".git").exists(): raise HarnessError("wiki_home_unavailable")
     return home.resolve(), True
-
-
-def _settings(root) -> dict:
-    path = Path(root) / SETTINGS
-    if not path.exists() and not path.is_symlink(): return {}
-    try:
-        if path.is_symlink() or path.stat().st_size > 16_000: raise ValueError
-        value = json.loads(path.read_text(encoding="utf-8-sig"))
-        if not isinstance(value, dict) or set(value) - {"wiki_dir", "evidence_roots"}: raise ValueError
-    except (OSError, ValueError):
-        raise HarnessError("invalid_adapter_settings") from None
-    return value
 
 
 def _folder(root, name) -> str:
@@ -49,7 +36,7 @@ def _folder(root, name) -> str:
 def wiki_folder(root) -> tuple[str, tuple[str, ...]]:
     """(wiki folder, names that may hold evidence), read from the original folder only."""
     from .runtime import project_paths
-    root, settings = Path(root), _settings(root)
+    root, settings = Path(root), project(root)
     written = lambda name: any((root / name).rglob("*.md")) if (root / name).is_dir() else False
     folder = settings.get("wiki_dir")
     if folder is None:

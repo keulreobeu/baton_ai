@@ -22,8 +22,8 @@ from .contracts import HarnessError, canonical_path, digest, encode, identifier,
 from .execution import RunRequest, redact, run_process, run_prompt
 from .isolation import check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
-from .providers import REFUSED, check_provider
-from .subscription import ANTIGRAVITY_STRIP_ENV
+from .providers import PROVIDERS, REFUSED, check_provider
+from .subscription import strip_env
 
 CAUSES = ("hypothesis", "implementation", "resources", "measurement")
 MAX_TEXT, MAX_LOG, SHOWN_NODES = 600, 3000, 12
@@ -359,7 +359,7 @@ class _Run:
         entry = self.charter[role]; provider = self.providers.get(entry["provider"])
         self.check()
         if provider is None: raise _Stop("paused", "provider_unavailable")
-        checked = check_provider(provider, cwd, self.stop)
+        checked = check_provider(entry["provider"], provider, cwd, self.stop, self.store.root)
         self.check()
         if checked.refused: raise _Stop("paused", REFUSED[checked.refused])
         from .observability import count_usage
@@ -423,7 +423,7 @@ class _Run:
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
         code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
                                               self.seconds(settings["timeout_seconds"]), self.stop,
-                                              env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=ANTIGRAVITY_STRIP_ENV)
+                                              env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
         self.check()
         log = (out + "\n" + err).strip()
         for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random

@@ -10,6 +10,7 @@ from .cli import read_json
 from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
 from .orchestrator import Orchestrator
+from .providers import PROVIDERS
 
 
 def _credentials(args):
@@ -80,10 +81,11 @@ def main(argv=None, *, workspace=None):
     quota_parser(sub)
     from .memory_cli import parser as memory_parser
     memory_parser(sub)
+    from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki and the R&D history together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
     s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
-    s.add_argument("--source", action="append", choices=("memory", "wiki", "rd"), help="Only this source; may be repeated")
+    s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
     for name in ("status", "tasks"):
         s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
     for name in ("new-task", "create"):
@@ -101,7 +103,7 @@ def main(argv=None, *, workspace=None):
         s = sub.add_parser(name); s.add_argument("--task", required=True)
         if name == "approve": s.add_argument("--reviewer", required=True)
         if name == "provider":
-            s.add_argument("--name", choices=("codex", "claude", "antigravity", "gms", "mock"), required=True)
+            s.add_argument("--name", choices=tuple(PROVIDERS), required=True)
             s.add_argument("--model", help="Replacement Orca author model for this provider.")
             s.add_argument("--effort", help="Optional effort for the replacement model.")
         if name == "priority": s.add_argument("--value", choices=("high", "normal", "low"), required=True)
@@ -193,8 +195,8 @@ def main(argv=None, *, workspace=None):
             print(encode(metrics_run(args, directory, root=root)))
             return 0
         if args.command == "knowledge":
-            from .knowledge import SOURCES, search
-            result = search(root, args.query, limit=args.limit, sources=args.source or SOURCES, directory=directory)
+            from .knowledge import search
+            result = search(root, args.query, limit=args.limit, sources=args.source or None, directory=directory)
             print(encode(result))
             return 3 if result["failed"] else 0
         store = ManagedStore(directory, root)

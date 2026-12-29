@@ -20,9 +20,9 @@ import uuid
 
 from .contracts import SECRET, HarnessError
 from .handoff import scan_content
+from .providers import listed
 
 KINDS = ("decision", "fact", "rule", "progress", "note")
-AUTHORS = ("codex", "claude", "antigravity", "user")
 TRUST = "untrusted_memory"
 BODY_LIMIT = 4096
 REASON_LIMIT = 500
@@ -53,6 +53,10 @@ PROSE_WORD = 15
 ASSIGNMENT = re.compile(
     r"(?:token|passwd|password|pwd|credential|secret|api[_-]?key)s?"
     r"[\"']?\s*(=|:)\s*(\"[^\"]*\"|'[^']*'|\S+)", re.I)
+
+
+def authors() -> tuple[str, ...]:
+    return (*listed(), "user")
 
 
 class MemoryRefused(HarnessError):
@@ -364,7 +368,7 @@ class MemoryStore:
     @staticmethod
     def _holder(author, session, *, required=False):
         """Claim identity. Without an explicit session a writer never counts as a claim holder."""
-        _choice(author, AUTHORS, "memory_invalid_author")
+        _choice(author, authors(), "memory_invalid_author")
         if session is None:
             if required:
                 raise HarnessError("memory_session_required")

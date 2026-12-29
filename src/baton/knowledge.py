@@ -201,10 +201,12 @@ class RDKnowledge(_Source):
 KNOWLEDGE = {"memory": MemoryKnowledge, "wiki": WikiKnowledge, "rd": RDKnowledge}
 
 
-def search(root, query, *, limit=10, sources=SOURCES, home=None, directory=None):
+def search(root, query, *, limit=10, sources=None, home=None, directory=None):
     """Results of all sources together; one that fails is named and does not hide the others."""
     rank(query, [], limit)  # a wrong question is the caller's error, not a failure of every source
+    from .adapter_settings import knowledge_sources
     results, failed, excluded = [], [], {}
+    if sources is None: sources = knowledge_sources(root, home)
     for name in dict.fromkeys(sources):
         if name not in KNOWLEDGE: raise HarnessError("unknown_knowledge_source")
         source = KNOWLEDGE[name](Path(root), home=home, directory=directory)

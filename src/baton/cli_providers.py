@@ -15,7 +15,7 @@ import uuid
 from .auto_review import READ_ONLY
 from .execution import (LINGER_SECONDS, ExecutionResult, RunRequest, StopCheck, _usage, classify_run, redact, run_process, run_prompt)
 from .quota_wait import parse_reset
-from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
+from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, preflight, strip_env
 
 FILE_ONLY = ("Edit files with your file tools only. Do not run shell commands, tests or git; "
              "the harness runs the declared validation after you finish.")
@@ -23,7 +23,6 @@ FILE_ONLY = ("Edit files with your file tools only. Do not run shell commands, t
 
 class _CLIProvider:
     name = binary = title = ""
-    strip_env: tuple[str, ...] = STRIP_ENV
     shim: tuple[str, ...] = ()  # native program or Node script behind an npm .cmd shim
 
     def _command(self) -> list[str]:
@@ -46,7 +45,7 @@ class _CLIProvider:
     def availability(self) -> dict:
         try:
             rc, _, _, stopped = run_process([*self._command(), "--version"], Path.cwd(), None, 10, lambda: None,
-                                            env_remove=self.strip_env)
+                                            env_remove=strip_env(self.name))
             return {"provider": self.name, "available": rc == 0 and not stopped, "authentication": "unverified"}
         except OSError:
             return {"provider": self.name, "available": False, "reason": "not_installed"}
@@ -54,7 +53,7 @@ class _CLIProvider:
     def preflight(self, cwd: Path, should_stop: StopCheck):
         return preflight(self.name, self._command,
                          lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
-                                                  env_remove=self.strip_env), project=cwd)
+                                                  env_remove=strip_env(self.name)), project=cwd)
 
     def _argv(self, request, sandbox):
         raise NotImplementedError
@@ -67,7 +66,7 @@ class _CLIProvider:
         raise NotImplementedError
 
     def _outcome(self, payload) -> tuple[bool, str, str]:
-        """(succeeded, text, the error the CLI itself reported) of the final payload."""
+        """(succeeded, text, the error the CLI itself reported) of the final payload, which is empty without one."""
         raise NotImplementedError
 
     def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
@@ -88,7 +87,7 @@ class _CLIProvider:
             prompt = run_prompt(request.objective, request.context, request.objective_mode) + "\n\n" + (READ_ONLY if request.review else FILE_ONLY)
             rc, _, stderr, stop = run_process([*self._command(), *self._argv(request, sandbox)], request.cwd, self._input(prompt),
                                               request.timeout_seconds, should_stop,
-                                              env_remove=self.strip_env, on_stdout_line=line,
+                                              env_remove=strip_env(self.name), on_stdout_line=line,
                                               on_stream_error=problems.append, linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
             missing = isinstance(exc, FileNotFoundError)
@@ -158,7 +157,6 @@ class AntigravityCLIProvider(_CLIProvider):
     name = "antigravity"
     binary = "agy"
     title = "Antigravity"
-    strip_env = ANTIGRAVITY_STRIP_ENV
 
     def _argv(self, request, sandbox):
         # The prompt goes through stdin: Windows limits a command line to 32K characters.
@@ -182,3 +180,18 @@ class AntigravityCLIProvider(_CLIProvider):
         # Exit 0 also covers cancelled and waiting turns; only SUCCESS is a finished one.
         succeeded = payload.get("status") == "SUCCESS" and not error
         return succeeded, text, error if payload.get("status") == "ERROR" else ""
+
+
+# How each CLI's token counts read (SWAP-001 AC-01). The totals and their checks are observability's.
+def claude_usage(raw):
+    read = {"input_uncached": raw.get("input_tokens"), "cache_read": raw.get("cache_read_input_tokens"),
+            "cache_write": raw.get("cache_creation_input_tokens")}
+    return {**read, "input_total": None if None in read.values() else sum(read.values())}
+
+
+def antigravity_usage(raw):
+    # agy 1.6.4 reported more cache reads than input in a real run: they are counted beside the
+    # input, and its total_tokens leaves them out. Thinking is part of output.
+    fresh, cached = raw.get("input_tokens"), raw.get("cache_read_tokens")
+    return {"input_uncached": fresh, "cache_read": cached, "reasoning_output": raw.get("thinking_tokens"),
+            "input_total": None if None in (fresh, cached) else fresh + cached}

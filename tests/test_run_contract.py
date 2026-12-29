@@ -11,6 +11,7 @@ from baton.cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
 from baton.contracts import HarnessError
 from baton.execution import CodexCLIProvider, ExecutionResult, GMSProvider, RunRequest
 from baton.providers import PROVIDERS, ProviderSpec, check_provider, create_providers, registry
+from baton.subscription import CLAUDE
 
 BASE_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_UNIX_SOCKET", "CLAUDE_CODE_API_BASE_URL",
             "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
@@ -137,18 +138,19 @@ class CheckedRuns(unittest.TestCase):
         class Bare:
             def execute(self, request, stop): raise AssertionError("ran")
         with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("bare", Bare))
-        with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): check_provider(Bare(), Path("."), lambda: None)
-        with self.assertRaisesRegex(HarnessError, "duplicate_provider"): registry(ProviderSpec("a", Adapter), ProviderSpec("a", Adapter))
+        with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): check_provider("bare", Bare(), Path("."), lambda: None, Path("."))
+        with self.assertRaisesRegex(HarnessError, "duplicate_provider"): registry(ProviderSpec("a", Adapter, subscription=CLAUDE), ProviderSpec("a", Adapter, subscription=CLAUDE))
+        with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("no login check", Adapter))
         self.assertEqual([name for name, spec in PROVIDERS.items() if getattr(spec.adapter, "external_calls", True) is False], ["mock"])
 
     def test_a_run_needs_one_passed_check_of_the_same_folder(self):
         here, other = Path("a"), Path("b")
         for kind, shown in (("billing", "billing"), ("policy", "policy"), ("auth", "auth"), ("something new", "unverified")):
-            provider = Adapter((kind, "x")); checked = check_provider(provider, here, lambda: None)
+            provider = Adapter((kind, "x")); checked = check_provider("x", provider, here, lambda: None, Path("."))
             self.assertEqual(checked.refused, shown)
             with self.assertRaisesRegex(HarnessError, "provider_check_required"): checked.run(RunRequest(cwd=here))
             self.assertEqual(provider.ran, [])
-        provider = Adapter(); checked = check_provider(provider, here, lambda: None)
+        provider = Adapter(); checked = check_provider("x", provider, here, lambda: None, Path("."))
         with self.assertRaisesRegex(HarnessError, "provider_check_required"): checked.run(RunRequest(cwd=other))
         checked.run(RunRequest(cwd=here))
         with self.assertRaisesRegex(HarnessError, "provider_check_required"): checked.run(RunRequest(cwd=here))
@@ -156,13 +158,13 @@ class CheckedRuns(unittest.TestCase):
 
     def test_an_error_outside_the_list_becomes_unknown(self):
         for error, shown in (("quota", "quota"), ("uncertain", "uncertain"), ("pause", "pause"), ("quota_maybe", "unknown"), (None, None)):
-            checked = check_provider(Adapter(outcome=ExecutionResult("error", error)), Path("."), lambda: None)
+            checked = check_provider("x", Adapter(outcome=ExecutionResult("error", error)), Path("."), lambda: None, Path("."))
             self.assertEqual(checked.run(RunRequest(cwd=Path("."))).error, shown)
 
     def test_the_same_providers_as_before_and_gms_only_with_its_flag(self):
-        self.assertEqual(list(create_providers()), ["claude", "antigravity", "codex", "mock"])
+        self.assertEqual(list(create_providers()), ["codex", "claude", "antigravity", "mock"])
         given = create_providers(codex_bin="other", enable_gms=True, gms_port=9, scratch=Path("s"))
-        self.assertEqual((list(given)[-1], given["gms"].port, given["gms"].scratch, given["codex"].binary), ("gms", 9, Path("s"), "other"))
+        self.assertEqual((list(given)[3], given["gms"].port, given["gms"].scratch, given["codex"].binary), ("gms", 9, Path("s"), "other"))
         self.assertEqual(create_providers(codex_bin=None)["codex"].binary, "codex")
 
     def test_the_gms_check_reads_only_the_local_switch(self):

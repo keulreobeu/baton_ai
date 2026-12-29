@@ -2,7 +2,7 @@
 
 ## 교체 규격
 
-[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행 규격과 등록표(S1), 읽기 전용 지식 검색(S4)을 구현했고 Windows CI를 기다린다. S2 이후는 사용자가 정한 뒤에 시작한다.
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택과 위키 공유 메모리는 사용자가 정한 뒤에 시작한다.
 
 ## 세 공급자 직접 실행과 순차 전환
 
