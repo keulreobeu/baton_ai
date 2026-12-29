@@ -13,7 +13,7 @@ $environmentPipArgs = @()
 if ($Offline) { $environmentPipArgs += '--no-index' }
 & $environmentPython -m pip install @environmentPipArgs 'setuptools>=68' wheel
 if ($LASTEXITCODE -ne 0) { throw 'Could not install build dependencies.' }
-& $environmentPython -m pip install @environmentPipArgs --no-build-isolation -e "${environmentRepo}[gms]"
+& $environmentPython -m pip install @environmentPipArgs --no-build-isolation -e "${environmentRepo}[credentials]"
 if ($LASTEXITCODE -ne 0) { throw 'Could not install this BATON checkout.' }
 & $environmentPython -m pip check
 if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed.' }

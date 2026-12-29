@@ -11,10 +11,10 @@ from urllib.request import Request, urlopen
 try:
     import cryptography  # noqa: F401
 except ImportError:
-    raise unittest.SkipTest("the gms extra is not installed") from None
+    raise unittest.SkipTest("the credentials extra is not installed") from None
 
 from baton.credential_server import create_credential_server
-from baton.credential_vault import CredentialVault, SecureStorageUnavailable
+from baton.credential_vault import PROVIDERS, CredentialVault, SecureStorageUnavailable
 
 
 class MemoryKeyStore:
@@ -90,9 +90,20 @@ class CredentialServerTests(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         status, page, headers = self._request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn("기본 API 관리".encode(), page)
+        self.assertIn("API 관리".encode(), page)
         self.assertIn("default-src 'self'", headers["Content-Security-Policy"])
         self.assertEqual(headers["X-Frame-Options"], "DENY")
+
+    def test_one_page_offers_every_provider_and_no_gms_page_remains(self) -> None:
+        _, page, _ = self._request("GET", "/")
+        _, script, _ = self._request("GET", "/static/credentials.js")
+        self.assertNotIn(b"gms", (page + script).lower())
+        state = json.loads(self._request("GET", "/api/state")[1])
+        self.assertEqual({p["id"]: p["name"] for p in state["providers"]}, PROVIDERS)
+        for path in ("/gms", "/static/gms.js", "/api/gms/state"):
+            self.assertEqual(self._request("GET", path)[0], 404, path)
+        for path in ("check", "balance", "enabled", "policy", "quote", "execute", "estimate"):
+            self.assertEqual(self._mutating_request("POST", "/api/gms/" + path, {"enabled": True})[0], 404, path)
 
     def test_alias_only_http_registration_and_folder_move(self) -> None:
         source = self.vault.create_folder("기존 폴더")["id"]

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from baton.cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
 from baton.contracts import HarnessError
-from baton.execution import CodexCLIProvider, ExecutionResult, GMSProvider, RunRequest
+from baton.execution import CodexCLIProvider, ExecutionResult, RunRequest
 from baton.providers import PROVIDERS, ProviderSpec, check_provider, create_providers, registry
 from baton.subscription import CLAUDE
 
@@ -141,7 +141,6 @@ class CheckedRuns(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): check_provider("bare", Bare(), Path("."), lambda: None, Path("."))
         with self.assertRaisesRegex(HarnessError, "duplicate_provider"): registry(ProviderSpec("a", Adapter, subscription=CLAUDE), ProviderSpec("a", Adapter, subscription=CLAUDE))
         with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("no login check", Adapter))
-        with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("switch only", Adapter, opt_in="enable_gms"))
         self.assertEqual([name for name, spec in PROVIDERS.items() if getattr(spec.adapter, "external_calls", True) is False], ["mock"])
 
     def test_a_run_needs_one_passed_check_of_the_same_folder(self):
@@ -162,20 +161,12 @@ class CheckedRuns(unittest.TestCase):
             checked = check_provider("x", Adapter(outcome=ExecutionResult("error", error)), Path("."), lambda: None, Path("."))
             self.assertEqual(checked.run(RunRequest(cwd=Path("."))).error, shown)
 
-    def test_the_same_providers_as_before_and_gms_only_with_its_flag(self):
-        self.assertEqual(list(create_providers()), ["codex", "claude", "antigravity", "mock"])
-        given = create_providers(codex_bin="other", enable_gms=True, gms_port=9, scratch=Path("s"))
-        self.assertEqual((list(given)[3], given["gms"].port, given["gms"].scratch, given["codex"].binary), ("gms", 9, Path("s"), "other"))
-        self.assertEqual(create_providers(codex_bin=None)["codex"].binary, "codex")
 
-    def test_the_gms_check_reads_only_the_local_switch(self):
-        on, off = {"available": True}, {"available": False, "reason": "gms_disabled"}
-        for state, extra, expected in ((off, None, ("unavailable", "gms_disabled")), (on, ImportError, ("unavailable", "gms_extra_required")),
-                                       (on, None, (None, "local_switch_on"))):
-            with patch.object(GMSProvider, "availability", return_value=state), patch("baton.execution._load_gms", side_effect=extra), \
-                    patch("baton.execution.run_process") as process:
-                self.assertEqual(GMSProvider().preflight(Path("."), lambda: None), expected)
-            process.assert_not_called()
+    def test_the_same_providers_as_before_and_no_paid_one(self):
+        self.assertEqual(list(create_providers()), ["codex", "claude", "antigravity", "mock"])
+        self.assertEqual((create_providers(codex_bin="other")["codex"].binary, create_providers(codex_bin=None)["codex"].binary), ("other", "codex"))
+        for name, spec in PROVIDERS.items():
+            self.assertEqual(spec.subscription is None, name == "mock", name)
 
 
 if __name__ == "__main__":

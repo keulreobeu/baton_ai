@@ -249,7 +249,7 @@ Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATO
 topic `claim`은 "작업 중" 표시이고 30분 뒤 만료된다. 내용은 참고 데이터이며 승인·실행 허가가 아니다.
 
 ```powershell
-baton memory add --author claude --topic gms --kind decision --body "요청 없으면 GMS를 켜지 않는다"
+baton memory add --author claude --topic api-keys --kind decision --body "키 값은 환경 변수로만 받는다"
 baton memory list
 baton memory claim --author codex --topic flow
 baton memory mcp --print-config claude   # 설정 예시만 출력, 등록은 사용자가 직접
@@ -289,25 +289,20 @@ baton handoff prepare --task TASK-ID --request handoff.json
 
 이전 채팅, API 키, 원장, 원본 로그는 인계 대상에서 제외된다. 복원 확인과 제품 테스트는 별도다. [백업·게시·복원 명령](docs/harness/HANDOFF.md) · [인계 카드 스킬](skills/baton-flow/SKILL.md#receive-and-verify)
 
-## 로컬 API 보관소와 선택형 GMS
+## 로컬 API 보관소
 
 API 보관소는 구독 로그인과 별도 기능이다. 기본 BATON 설치에는 API 키가 필요하지 않다. 키 보관소를 쓰려면 checkout 가상환경에서 선택 의존성을 설치하고 로컬 관리 화면을 연다.
 
 ```powershell
-python -m pip install -e ".[gms]"
+python -m pip install -e ".[credentials]"
 baton credentials
 ```
 
-기본 주소는 `http://127.0.0.1:8786`이다. 키는 이 PC의 암호화된 보관함에 기록되며 운영체제 자격 증명 저장소를 사용한다. PC를 바꿀 때는 새 PC에서 필요한 키를 직접 등록한다.
+기본 주소는 `http://127.0.0.1:8786`이다. 폴더와 API 키를 등록·수정·삭제하고 키마다 제공자를 고른다. 키는 이 PC의 암호화된 보관함에 기록되며 운영체제 자격 증명 저장소를 사용한다. PC를 바꿀 때는 새 PC에서 필요한 키를 직접 등록한다.
 
-| 화면 | 할 수 있는 일 |
-| --- | --- |
-| API 보관소 `/` | 폴더와 API 키 등록·수정·삭제, 키별 공급자 지정 |
-| GMS 설정 `/gms` | 저장된 키 선택, 사용 한도 설정, 사용 여부 전환 |
+키를 등록하면 에이전트도 그 사실을 안다. Task를 맡은 작성자에게는 별칭, 제공자, 폴더 이름이 전달되고, 다른 에이전트는 `baton credentials-list`나 공유 메모리 MCP의 `credentials_list`로 같은 목록을 본다. 키 값은 알리지 않는다. 별칭과 폴더 이름은 AI 회사로 전송될 수 있으니 비밀 내용을 적지 않는다. 코드에서 키가 필요하면 사용자가 환경 변수로 넣는다.
 
-GMS에서 사용할 키는 보관소에서 공급자를 **GMS**로 지정한다. 기존 키는 그대로 보관된다. 이전에 별칭으로만 관리한 GMS 키는 발급처를 확인한 뒤 해당 항목을 편집해 공급자를 바꾼다. 키를 보관하기만 할 때는 실행 설정이 필요 없다.
-
-GMS는 기본 꺼짐이다. 사용자가 키와 한도를 설정하고 `/gms`와 `--enable-gms`를 모두 켠 뒤 로컬 서버가 실행 중일 때만 사용할 수 있다. 결과가 불확실한 요청은 자동 재전송을 막는다. 잔액·연결 확인은 외부 호출이 될 수 있으므로 필요한 사람이 직접 진행한다. [보관소와 GMS 계약](docs/specs/GMS-001.md) · [검증 범위](docs/validation/gms-credentials.md)
+보관한 키로 모델을 부르지 않는다. 예전 GMS 유료 실행과 `/gms` 화면, `--enable-gms`는 없어졌고, 저장한 GMS 키와 사용 기록 파일은 그대로 남아 있다. [보관함 계약](docs/specs/VAULT-001.md) · [검증 범위](docs/validation/vault-unify.md)
 
 ## 앞으로 추가할 기능
 

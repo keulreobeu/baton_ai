@@ -1,4 +1,4 @@
-"""Explicit dependency planner. GMS LUNA draft reviewed locally; no model calls here."""
+"""Explicit dependency planner. No model calls here."""
 def build_plan(tasks: list[dict]) -> list[str]:
     if not isinstance(tasks, list) or any(not isinstance(t, dict) for t in tasks):
         raise ValueError("tasks")
