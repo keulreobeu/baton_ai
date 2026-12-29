@@ -160,6 +160,7 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 "review_providers": [{"provider": "codex"}, {"provider": "antigravity"}]
 ```
 
+변경에 비밀값처럼 보이는 글자(`password: str` 포함), 바이너리, LFS 파일이 있거나 80KB를 넘으면 검토하지 않고 사람에게 넘긴다.
 지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
 완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
 

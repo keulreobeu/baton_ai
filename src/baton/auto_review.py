@@ -142,7 +142,7 @@ def review_prompt(task, manifest, diff, checks):
     if len(objective) + len(context) > MAX_PROMPT_CHARS:
         return None, None, "review_material_too_large"
     # The adapters mask credential-shaped text, and a mask can swallow code. Nothing may be masked in a review.
-    if redact(diff) != diff or not codex_prompt({"objective": objective}, context).endswith(context):
+    if redact(diff) != diff or codex_prompt({"objective": objective}, context) != objective + "\n\n" + context:
         return None, None, "review_material_redacted"
     return objective, context, None
 
@@ -205,4 +205,5 @@ def outdated(record, manifest, base):
     """The record as `stale` when it speaks for other files or another base, else None."""
     if not isinstance(record, dict) or record.get("status") == "stale" or record.get("manifest_hash") == manifest_hash(manifest, base):
         return None
-    return {**record, "status": "stale"}
+    # An interrupted fix was a round: dropping its findings must not give the round back.
+    return {**record, "status": "stale", "fixes": record.get("fixes", 0) + (record.get("status") == "changes_requested")}

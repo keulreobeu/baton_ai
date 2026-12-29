@@ -19,7 +19,7 @@ evidence = "docs/validation/auto-review.md"
 acs = ["REVIEW-001-AC-01", "REVIEW-001-AC-02", "REVIEW-001-AC-03", "REVIEW-001-AC-04", "REVIEW-001-AC-05", "REVIEW-001-AC-06", "REVIEW-001-AC-07", "REVIEW-001-AC-08"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/validation/auto-review.md#review"
 ```
 

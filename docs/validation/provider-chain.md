@@ -12,7 +12,7 @@
 | 전체 오프라인 회귀 (`aeb9833`, 모듈별 병렬 실행) | 946개 실행, 41개 모듈 중 37개 통과. `test_credentials` skip 1 |
 | 나머지 4개 모듈 (`test_verification_shadow`, `test_readset`, `test_handoff_flow_cli`, `test_ci_plan`) | 25개 시험 실패. 착수 base `f2882f1`에서도 같은 25개가 실패하므로 이번 변경의 회귀가 아니다 |
 | `scripts/check_sdd.py --base f2882f1` | PASS |
-| GitHub Actions Windows 3.11/3.12 | NOT_RUN |
+| GitHub Actions Windows 3.11/3.12 (`2c89067`, run 52437696706) | plan, offline 두 개, gate 모두 success. 보류 결정 전에 시작된 실행이다 |
 | 사용자 PC의 실제 `claude`·`codex`·`agy` 실행 | NOT_RUN |
 
 `aeb9833` 뒤의 코드 변경은 Antigravity 정규식 허용 규칙 판정 한 곳뿐이며 `test_provider_chain`으로 확인했다.

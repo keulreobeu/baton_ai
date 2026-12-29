@@ -212,6 +212,7 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
             self.assertEqual(reason(head + masked), "review_material_redacted")
         self.assertIsNone(reason(head + '+if line.endswith("PRIVATE KEY-----"): pass  # \ufffd\n'))
         self.assertEqual(review_prompt({**task, "objective": "-----BEGIN RSA PRIVATE KEY-----"}, {"x": "h"}, head, [])[2], "review_material_redacted")
+        self.assertEqual(review_prompt({**task, "objective": "csrf_token: must_be_checked before save"}, {"x": "h"}, head, [])[2], "review_material_redacted")
         with patch.object(auto_review, "MAX_DIFF_BYTES", 5):
             _, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
         self.assertEqual((result["auto_review"]["reason"], self.roles()), ("review_material_too_large", [("claude", "author")]))
@@ -308,6 +309,8 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         record = {"status": "passed", "manifest_hash": auto_review.manifest_hash({"a": "h"}, "base1")}
         self.assertIsNone(auto_review.outdated(record, {"a": "h"}, "base1"))
         self.assertEqual(auto_review.outdated(record, {"a": "h"}, "base2")["status"], "stale")
+        open_fix = auto_review.outdated({**record, "status": "changes_requested", "fixes": 1}, {"a": "h"}, "base2")
+        self.assertEqual((open_fix["status"], open_fix["fixes"]), ("stale", 2))
 
     def test_a_failed_verify_keeps_open_findings(self):
         body = self.review_body(); self.store.create(body)
