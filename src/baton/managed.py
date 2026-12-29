@@ -50,6 +50,8 @@ def _provider_chain(execution):
             raise HarnessError("continue_partial_requires_providers")
         if "review_providers" in execution:
             raise HarnessError("review_providers_requires_providers")
+        if "wait_for_quota" in execution:
+            raise HarnessError("wait_for_quota_requires_providers")
         return None
     chain = execution["providers"]
     if execution.get("runtime", "local") != "local":
@@ -62,6 +64,8 @@ def _provider_chain(execution):
         raise HarnessError("review_requires_another_provider")
     if type(execution.setdefault("continue_partial", False)) is not bool:
         raise HarnessError("invalid_continue_partial")
+    if type(execution.get("wait_for_quota", False)) is not bool:
+        raise HarnessError("invalid_wait_for_quota")
     # The chain is the only switching rule of its Task; contradictory settings are rejected.
     if (execution.get("preferred_provider", names[0]) != names[0] or execution.get("fallback_provider", "none") != "none"
             or execution.get("allow_fallback", False) is not False
@@ -446,13 +450,14 @@ class ManagedStore:
             self.event(c, task, state, result)
         return self.get(task)
 
-    def control(self, task, action):
+    def control(self, task, action, *, decision=None):
         if action not in {"pause", "cancel"}:
             raise HarnessError("invalid_control")
         with self.tx() as c:
             r = self.row(c, task)
             if r["state"] in TERMINAL:
                 raise HarnessError("terminal_task")
+            self._decide(c, r, decision)
             review = json.loads(r["result"]).get("review_runtime", {})
             if r["lease"] or review and not review.get("settled"):
                 c.execute("UPDATE managed_tasks SET control=? WHERE id=?", (action, task))
@@ -461,14 +466,26 @@ class ManagedStore:
             self.event(c, task, "control_requested", {"action": action})
         return self.observe_idle_state(task)
 
-    def ready(self, task, *, recover=False, automatic=False):
+    def _decide(self, c, row, decision):
+        """LIMIT-001: an inbox answer applies only to the state it was given for."""
+        if decision:
+            from .inbox import record
+            record(self, c, row, decision)
+
+    def ready(self, task, *, recover=False, automatic=False, decision=None):
         with self.tx() as c:
             r = self.row(c, task)
+            self._decide(c, r, decision)
             if r["state"] in TERMINAL or r["state"] in {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL"}:
                 raise HarnessError("task_cannot_resume")
             if automatic and (r["state"] != "RETRYING" or r["control"]):
                 raise HarnessError("automatic_retry_interrupted")
             values = json.loads(r["result"])
+            wait = values.get("quota_wait")
+            if not automatic and isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"}:
+                # LIMIT-001: a person resumes now, so the state kept for the automatic resume no longer binds.
+                values["quota_wait"] = {**wait, "status": "ended", "reason": "resumed_by_person"}
+                c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
             if values.get("uncertain_dispatch"):
                 # Resending could pay twice. The operator confirms the ledger with --recover-running.
                 if not recover:
@@ -528,7 +545,7 @@ class ManagedStore:
             self.event(c, task, "configured", {"priority": body["priority"], "provider": body["execution"]["preferred_provider"], **route_change})
         return self.get(task)
 
-    def approve(self, task, reviewer):
+    def approve(self, task, reviewer, *, decision=None):
         identifier(reviewer)
         from .runtime import execution_lock
         from .evidence import approval_proof
@@ -538,9 +555,9 @@ class ManagedStore:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
                 proof = approval_proof(self, row, reviewer)
-                return self._approve(task, reviewer, row, proof)
+                return self._approve(task, reviewer, row, proof, decision)
 
-    def _approve(self, task, reviewer, checked, proof):
+    def _approve(self, task, reviewer, checked, proof, decision=None):
         # Filesystem, candidate/test and wiki I/O have completed before BEGIN IMMEDIATE.
         with self.tx() as c:
             r = self.row(c, task); result = json.loads(r["result"])
@@ -553,6 +570,7 @@ class ManagedStore:
                 raise HarnessError("official_v3_unresolved")
             from .evidence import validate_member_records
             validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
+            self._decide(c, r, decision)
             c.execute("UPDATE managed_tasks SET state='COMPLETED' WHERE id=?", (task,))
             self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": digest(result), "proof": proof})
         return self.observe_idle_state(task)

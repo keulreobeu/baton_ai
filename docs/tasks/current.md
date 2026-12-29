@@ -8,6 +8,10 @@
 
 [TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI는 사용자 결정으로 문서 3개의 구현이 끝날 때까지 보류한다.
 
+## 한도 대기와 재개, 승인함
+
+[TASK-LIMIT-001](TASK-LIMIT-001.md) in_progress. 모두 한도에 걸리면 최대 3회, 24시간 안에서 기다렸다 재개하고 결정할 일은 `baton inbox`에 모은다. Windows CI는 같은 결정으로 보류한다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.

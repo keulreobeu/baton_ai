@@ -246,6 +246,7 @@ class ExecutionResult:
     events: list[dict] = field(default_factory=list)
     usage_observations: list[dict] = field(default_factory=list)
     measurement: dict | None = None
+    reset_at: float | None = None  # when the CLI said its subscription window opens again
 
 
 def _usage(value) -> dict | None:
@@ -363,6 +364,9 @@ class CodexCLIProvider:
                 classify_run("\n".join(error_parts[1:]), stderr) if settings.get("providers") else
                 classify_error("\n".join(error_parts)))
             result.summary = "Codex execution failed: " + result.error
+            if result.error == "quota" and settings.get("providers"):
+                from .quota_wait import parse_reset
+                result.reset_at = parse_reset("\n".join(error_parts[1:]))
         elif not completed:
             result.status, result.error, result.summary = "error", "unknown", "Codex produced no completed turn."
         # The bounded diagnostic stream can lose middle lines; usage never comes

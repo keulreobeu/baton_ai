@@ -23,7 +23,11 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 
 ## 자동 교차 검토 (2단계)
 
-[TASK-REVIEW-001](tasks/TASK-REVIEW-001.md)과 [검증 기록](validation/auto-review.md)을 읽는다. 실제 모델은 호출하지 않았다. 다음은 3단계(한도 대기와 재개) 계약이며 아직 승인되지 않았다.
+[TASK-REVIEW-001](tasks/TASK-REVIEW-001.md)과 [검증 기록](validation/auto-review.md)을 읽는다. 실제 모델은 호출하지 않았다. Windows CI는 문서 3개의 구현이 끝날 때까지 보류다.
+
+## 한도 대기와 재개, 승인함 (3단계)
+
+[TASK-LIMIT-001](tasks/TASK-LIMIT-001.md)과 [검증 기록](validation/quota-wait.md)을 읽는다. 실제 모델은 호출하지 않았다. 다음은 4단계(연구 모드) 계약이며 아직 승인되지 않았다.
 
 ## 다음 Orca Task의 역할 배정
 

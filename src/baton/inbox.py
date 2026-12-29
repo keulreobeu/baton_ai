@@ -1,0 +1,119 @@
+"""LIMIT-001: the Tasks that need a person's decision, and one fixed answer to each.
+
+Reading changes nothing. An answer applies once, only to the state that was shown, and never
+merges or pushes.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .contracts import HarnessError, digest, identifier
+from .isolation import process_alive, snapshot
+
+SHOWN_FILES = 50
+ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 승인",
+           "retry": "남은 실행 횟수 안에서 다시 실행",
+           "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
+           "cancel": "이 Task를 취소"}
+_STOPPED = {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL", "WAITING_FOR_PROVIDER", "FAILED", "BLOCKED", "INTERRUPTED"}
+
+
+def _stored(row):
+    return digest({key: row[key] for key in ("state", "hash", "attempt", "control", "lease", "worktree", "result")})
+
+
+def _exhausted(row):
+    execution = row["task"]["execution"]
+    return row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]
+
+
+def _options(row):
+    """(answers that can be given, {answer: why it cannot})"""
+    state, result = row["state"], row["result"]
+    if row["task"]["execution"].get("runtime") == "orca":
+        return [], {"all": "orca_runtime_commands_required"}
+    if row["lease"]:
+        return ([], {"recover": "uncertain_dispatch_requires_review"}) if result.get("uncertain_dispatch") else (["recover"], {})
+    if state == "REVIEW_REQUIRED":
+        missing = ("validation_required" if result.get("validation_passed") is not True else
+                   "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
+                   "independent_review_required" if not result.get("review_evidence") else
+                   "integration_evidence_required" if not result.get("integration_evidence") else None)
+        return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
+    if state in {"WAITING_FOR_APPROVAL", "READY"}:
+        return ["cancel"], {}
+    refused = ("uncertain_dispatch_requires_review" if result.get("uncertain_dispatch") else
+               "execution_budget_exhausted" if _exhausted(row) else None)
+    return (["cancel"], {"retry": refused}) if refused else (["retry", "cancel"], {})
+
+
+def _pending(row):
+    if row["lease"]:  # only a local worker that no longer exists
+        return row["task"]["execution"].get("runtime") != "orca" and not process_alive(row["pid"])
+    if row["state"] == "READY":
+        return _exhausted(row)  # no worker can start it
+    if row["state"] not in _STOPPED:
+        return False
+    wait = row["result"].get("quota_wait")
+    return not (row["state"] == "WAITING_FOR_PROVIDER" and isinstance(wait, dict) and wait.get("status") == "waiting")
+
+
+def _describe(row):
+    result = row["result"]
+    try:
+        files = snapshot(Path(row["worktree"]), base=result.get("base_commit") or "HEAD") if row["worktree"] else {}
+    except (HarnessError, OSError):
+        files = None
+    reason = ("worker_stopped" if row["lease"] else "execution_budget_exhausted" if row["state"] == "READY" else
+              "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
+    review, wait = result.get("auto_review"), result.get("quota_wait")
+    answers, refused = _options(row)
+    return {"task": row["id"], "state": row["state"], "reason": reason, "objective": row["task"]["objective"],
+            "attempt": row["attempt"], "max_attempts": row["task"]["execution"]["max_attempts"],
+            "changed_files": None if files is None else sorted(files)[:SHOWN_FILES],
+            "changed_file_count": None if files is None else len(files),
+            "validation_passed": result.get("validation_passed") is True,
+            # A stopped or changed run keeps older checks; the flag above says whether they count.
+            "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")}
+                       for check in result.get("validation") or [] if isinstance(check, dict)],
+            "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
+            if isinstance(review, dict) else None,
+            "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
+            "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
+            "answers": {name: ANSWERS[name] for name in answers}, "unavailable": refused,
+            "token": digest({"stored": _stored(row), "files": files})[:16]}
+
+
+def pending(store):
+    """Every Task that waits for a person, in priority order."""
+    rows = [store.get(item["id"]) for item in store.tasks()]
+    return [_describe(row) for row in rows if _pending(row)]
+
+
+def answer(store, task, choice, token, by):
+    """Apply one answer to the state shown with `token`; a changed state is refused."""
+    identifier(by)
+    if choice not in ANSWERS:
+        raise HarnessError("unknown_answer")
+    row = store.get(task)
+    if not _pending(row):
+        raise HarnessError("no_decision_required")
+    item = _describe(row)
+    if item["token"] != token:
+        raise HarnessError("state_changed_since_shown")
+    if choice not in item["answers"]:
+        raise HarnessError(item["unavailable"].get(choice, "answer_not_available"))
+    decision = {"answer": choice, "by": by, "token": token, "stored": _stored(row)}
+    if choice == "approve":
+        return store.approve(task, by, decision=decision)
+    if choice == "cancel":
+        return store.control(task, "cancel", decision=decision)
+    return store.ready(task, recover=choice == "recover", decision=decision)
+
+
+def record(store, c, row, decision):
+    """Inside the transaction of the transition: refuse a changed state, then log who chose what."""
+    if _stored({**dict(row), "result": json.loads(row["result"])}) != decision["stored"]:
+        raise HarnessError("state_changed_since_shown")
+    store.event(c, row["id"], "decision", {"answer": decision["answer"], "by": decision["by"], "token": decision["token"]})

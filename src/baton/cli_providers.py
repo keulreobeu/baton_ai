@@ -14,6 +14,7 @@ import uuid
 
 from .auto_review import READ_ONLY
 from .execution import (ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
+from .quota_wait import parse_reset
 from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
 
 FILE_ONLY = ("Edit files with your file tools only. Do not run shell commands, tests or git; "
@@ -110,6 +111,8 @@ class _CLIProvider:
             kind = classify_run(diagnostic, stderr) if diagnostic or not payload else "unknown"
             result.status, result.error = "error", kind
             result.summary = f"{self.title} execution failed: " + kind
+            if kind == "quota":
+                result.reset_at = parse_reset(diagnostic)
         observed = bool(result.usage)
         if observed and task.get("_usage_sink"):
             try:

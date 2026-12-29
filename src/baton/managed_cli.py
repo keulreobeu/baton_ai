@@ -108,6 +108,10 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task.")
     sub.add_parser("providers")
+    s = sub.add_parser("inbox", help="Show the Tasks that need your decision, or answer one of them")
+    s.add_argument("--task"); s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel"))
+    s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
+    s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
     runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
     runtime.add_parser("doctor")
     for name in ("ingest", "review", "reconcile"):
@@ -220,6 +224,22 @@ def main(argv=None, *, workspace=None):
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
+        elif args.command == "inbox":
+            from . import inbox
+            if args.answer:
+                if not (args.task and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
+                if args.answer == "approve":
+                    # As `approve`: a local commit when auto-commit is on, never a merge or push.
+                    from .autocommit import auto_commit_task
+                    from .isolation import repository_lock
+                    with repository_lock(store.root):
+                        inbox.answer(store, args.task, args.answer, args.token, args.by)
+                        result = auto_commit_task(store, args.task)
+                else: result = inbox.answer(store, args.task, args.answer, args.token, args.by)
+                result = {"task": args.task, "answer": args.answer, "state": result["state"]}
+            else:
+                if args.token or args.by: raise HarnessError("inbox_answer_required")
+                result = {"pending": [item for item in inbox.pending(store) if args.task in (None, item["task"])]}
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
         elif args.command == "codex-gms-check":
             from .codex_gms import probe

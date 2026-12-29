@@ -164,6 +164,24 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
 완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
 
+### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
+
+위 `execution`에 `"wait_for_quota": true`를 더하면, 목록의 공급자가 모두 한도에 걸렸을 때 CLI가 알려 준 초기화 시각까지
+기다린다. 시각을 모르면 5시간 뒤에 시도한다. 켜 둔 `baton worker`가 재개하며 PC를 깨우거나 예약을 등록하지 않는다.
+대기는 최대 3회, 24시간이고 재개할 때마다 실행 횟수를 하나 쓰므로 `max_attempts`(기본 2, 최대 5)를 함께 늘린다.
+앞 공급자가 파일을 쓰다가 한도에 걸렸을 때도 이어 가려면 `continue_partial`도 켠다.
+
+### 결정할 일만 모아 보기
+
+```powershell
+baton inbox
+baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
+```
+
+`baton inbox`는 멈춘 이유, 바뀐 파일, 검사와 검토 결과, 고를 수 있는 답을 보여 준다. 보여 준 뒤 상태나 파일이 바뀌었으면 답을
+거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
+[계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며

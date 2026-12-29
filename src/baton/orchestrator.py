@@ -414,6 +414,15 @@ class Orchestrator:
             authors = list(row["result"].get("author_providers", []))
             history = list(row["result"].get("provider_attempts", []))
             switched = False
+            from . import quota_wait
+            waited = row["result"].get("quota_wait")
+            if chain and isinstance(waited, dict) and waited.get("status") == "resuming":
+                # LIMIT-001: an automatic resume continues only the state that was stopped.
+                if digest(before) != waited["files_hash"]:
+                    reason = "quota_wait_workspace_changed"
+                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=reason, quota_wait=quota_wait.close(waited, reason))
+                position = waited["provider_index"]; provider_name = chain[position]["provider"]
+                self.store.update(task_id, lease, "PLANNING", result={"quota_wait": {**waited, "status": "resumed"}, "reason": None})
             from .auto_review import fix_note
             review = row["result"].get("auto_review")
 
@@ -423,10 +432,20 @@ class Orchestrator:
                 return packed + ("\n\nUnfinished changes from an earlier attempt are already in this "
                                  "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
 
-            def leave(cause, detail):
+            def exhausted(blocked):
+                """No listed provider can go on: wait for the subscription window when the Task allows it."""
+                if not task["execution"].get("wait_for_quota"):
+                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=blocked)
+                record = quota_wait.plan(task, waited, history, position, before, blocked, attempt=row["attempt"],
+                                         elapsed=row["elapsed"] + time.monotonic() - started)
+                return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", quota_wait=record,
+                                   reason="quota_wait" if record["status"] == "waiting" else blocked)
+
+            def leave(cause, detail, reset_at=None):
                 """Move to the next listed provider: None, or the reason for stopping instead."""
                 nonlocal position, provider_name, switched
-                history.append({"attempt": row["attempt"], "provider": provider_name, "outcome": cause, "detail": detail})
+                history.append({"attempt": row["attempt"], "provider": provider_name, "outcome": cause, "detail": detail,
+                                "at": quota_wait.now(), **({"reset_at": reset_at} if reset_at else {})})
                 # Any change in the workspace is unfinished work of an earlier provider, whichever attempt wrote it.
                 blocked = ("provider_chain_exhausted" if position + 1 >= len(chain) else
                            "partial_changes_require_review" if before and not task["execution"]["continue_partial"] else None)
@@ -454,7 +473,7 @@ class Orchestrator:
                     if chain and kind in {"not_installed", "auth"}:
                         blocked = leave(kind, detail)
                         if not blocked: continue
-                        return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=blocked)
+                        return exhausted(blocked)
                     state, reason = {"not_installed": ("WAITING_FOR_PROVIDER", "provider_unavailable"),
                                      "auth": ("BLOCKED", "auth"), "billing": ("BLOCKED", "billing_path_blocked"),
                                      "policy": ("BLOCKED", "provider_policy_blocked")}.get(kind, ("BLOCKED", "login_status_unverified"))
@@ -519,9 +538,9 @@ class Orchestrator:
                         elif error != "auth":
                             self.store.update(task_id, lease, "QUOTA_EXHAUSTED", result={"reason": error})
                         before = after
-                        blocked = leave(error, "during_run")
+                        blocked = leave(error, "during_run", outcome.reset_at)
                         if not blocked: continue
-                        return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=blocked)
+                        return exhausted(blocked)
                     if error in {"quota", "quota_exhausted"}:
                         self.store.update(task_id, lease, "QUOTA_EXHAUSTED", result={"reason": error})
                         fallback = task["execution"]["fallback_provider"]
@@ -1108,6 +1127,7 @@ class Orchestrator:
             return self.store.export(task_id)
 
     def worker(self, *, once=False, poll_seconds=2):
+        from .quota_wait import resume_due
         from .wiki import Wiki
         last_maintenance = 0
         while True:
@@ -1118,6 +1138,7 @@ class Orchestrator:
                 except (HarnessError, OSError):
                     with self.store.tx() as c:
                         self.store.event(c, "MANAGEMENT", "wiki_maintenance_failed", {"reason": "wiki_storage_or_export_unavailable"})
+            resume_due(self.store)
             for task in self.store.tasks("READY"):
                 if not once and self.store.get(task["id"])["task"]["execution"].get("runtime") == "orca":
                     continue  # Delegated tasks are advanced by coordinator notifications, not this polling daemon.

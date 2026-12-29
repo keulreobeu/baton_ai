@@ -76,7 +76,11 @@
     "docs/specs/REVIEW-001.md",
     "docs/plans/auto-review.md",
     "docs/adr/ADR-REVIEW-001.md",
-    "docs/tasks/TASK-REVIEW-001.md"
+    "docs/tasks/TASK-REVIEW-001.md",
+    "docs/specs/LIMIT-001.md",
+    "docs/plans/quota-wait.md",
+    "docs/adr/ADR-LIMIT-001.md",
+    "docs/tasks/TASK-LIMIT-001.md"
   ],
   "features": [
     {
@@ -2615,6 +2619,149 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LIMIT-001",
+      "spec": "docs/specs/LIMIT-001.md",
+      "requirements": [
+        {
+          "id": "LIMIT-001-REQ-01",
+          "acs": [
+            "LIMIT-001-AC-01",
+            "LIMIT-001-AC-02",
+            "LIMIT-001-AC-03",
+            "LIMIT-001-AC-04"
+          ]
+        },
+        {
+          "id": "LIMIT-001-REQ-02",
+          "acs": [
+            "LIMIT-001-AC-05",
+            "LIMIT-001-AC-06"
+          ]
+        },
+        {
+          "id": "LIMIT-001-REQ-03",
+          "acs": [
+            "LIMIT-001-AC-07",
+            "LIMIT-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "LIMIT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_only_an_opted_in_task_waits"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_every_provider_must_have_stopped_at_its_limit"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_worker_resumes_at_the_reported_time"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_an_unreadable_time_waits_five_hours"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_reset_times_are_read_only_from_known_formats"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_earliest_provider_decides_and_the_order_starts_again"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_three_waits_and_twenty_four_hours_are_the_limit"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_existing_attempt_limit_still_applies"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_changed_workspace_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_unfinished_files_stay_with_their_provider_unless_handover_is_on"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_worker_resumes_at_the_reported_time"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_person_can_pause_cancel_or_resume_a_waiting_task"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_inbox_lists_only_decisions"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_dead_worker_is_recovered_only_by_answer"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_an_answer_is_recorded_and_applies_once"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_state_that_changed_after_showing_is_refused"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_answers_that_do_not_fit_are_refused"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_approval_keeps_its_evidence_and_never_merges"
             }
           ]
         }
