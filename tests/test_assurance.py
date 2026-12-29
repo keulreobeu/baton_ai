@@ -207,6 +207,17 @@ class AssuranceTests(AutoReviewTests):
         _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
         self.assertEqual((result["auto_review"]["status"], result["clean_check"]["status"], self.roles()), ("passed", "passed", [("codex", "review")]))
 
+    def test_findings_the_author_ignored_stay_open(self):
+        class Once(Scripted):
+            def execute(self, task, context, cwd, stop):
+                self.write = self.writes == 0; return super().execute(task, context, cwd, stop)
+        _, result, task = self.go(self.level("strict"), claude=Once("claude", self.log), codex=self.scripted("codex", CHANGES))
+        self.assertEqual((result["auto_review"]["reason"], self.item(task)["next_step"]), ("no_changes_after_findings", "edit"))
+        self.log.clear(); _, result = self.again(task, codex=self.scripted("codex", PASS))
+        self.assertEqual((result["auto_review"]["reason"], self.log, "clean_check" in result), ("no_changes_after_findings", [], False))
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("fixed by hand", encoding="utf-8")
+        _, result = self.again(task, codex=self.scripted("codex", PASS)); self.assertEqual(result["clean_check"]["status"], "passed")
+
     def test_cancel_during_the_clean_check_wins(self):
         real = Orchestrator._clean_check
         def cancelled(runner, task, *args):

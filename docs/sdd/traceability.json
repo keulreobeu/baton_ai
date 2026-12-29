@@ -2691,6 +2691,10 @@
           "tests": [
             {
               "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_findings_the_author_ignored_stay_open"
+            },
+            {
+              "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_raising_to_strict_before_any_review_keeps_the_inbox_readable"
             },
             {

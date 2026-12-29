@@ -69,8 +69,8 @@ def next_step(task, result):
         if not _reviewers(task["execution"], result): return "new_task"
         status = standing(result.get("auto_review"), result)
         if status in {"unresolved", "changes_requested"}: return "edit"
-        # The same files cannot be shown to a reviewer next time either.
-        if status == "stopped" and str(result["auto_review"].get("reason")).startswith(("review_material_", "no_changes_to_review")): return "edit"
+        # The same files would end the same way: nothing to show a reviewer, or findings nobody has fixed.
+        if status == "stopped" and str(result["auto_review"].get("reason")).startswith(("review_material_", "no_changes_")): return "edit"
     return "validate"
 
 

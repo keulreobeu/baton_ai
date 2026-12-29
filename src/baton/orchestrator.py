@@ -751,7 +751,9 @@ class Orchestrator:
         if level not in {"standard", "strict"}: return None
         from .auto_review import manifest_hash
         stored = self.store.get(task_id); review = stored["result"].get("auto_review")
-        if (not isinstance(review, dict) or review.get("status") in {"stopped", "stale"}
+        if (not isinstance(review, dict)
+                # Findings the author left unchanged are still open for the same files.
+                or review.get("status") in {"stopped", "stale"} and review.get("reason") != "no_changes_after_findings"
                 or review.get("manifest_hash") != manifest_hash(manifest, base)):
             metrics = self.store.observe(task_id, "begin", stored, tree); began = time.monotonic()
             if metrics: self.store.update(task_id, lease, "VALIDATING", result={"metrics_run_id": metrics["run_id"]})
