@@ -2664,7 +2664,8 @@
           "id": "POLICY-001-REQ-03",
           "acs": [
             "POLICY-001-AC-09",
-            "POLICY-001-AC-10"
+            "POLICY-001-AC-10",
+            "POLICY-001-AC-11"
           ]
         }
       ],
@@ -2860,6 +2861,19 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "CLIProviderTests.test_a_helper_that_keeps_the_output_open_does_not_delay_the_result"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-11",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_small_change_to_baton_itself_is_completed_by_one_approval"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_contracts_and_the_approval_code_of_baton_are_never_a_small_change"
             }
           ]
         }

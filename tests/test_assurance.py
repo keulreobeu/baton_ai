@@ -131,12 +131,47 @@ class AssuranceTests(AutoReviewTests):
         _, _, plain = self.go(self.body(("claude",)), claude=self.scripted("claude"))
         self.assertEqual(self.item(plain)["unavailable"], {"approve": "independent_review_required"})
         with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(plain, "operator")
-        # BATON's own repository, or one that may be it, keeps its evidence rules.
+        # In BATON's own repository `fast` keeps the evidence rules, and so does everything in one that may be it.
         _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
         for known in (True, None):
             with patch("baton.orchestrator.baton_development_root", return_value=known):
                 self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
                 with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
+
+    def own(self, known=True): return patch("baton.orchestrator.baton_development_root", return_value=known)
+
+    def test_a_small_change_to_baton_itself_is_completed_by_one_approval(self):
+        (self.root / "pyproject.toml").write_text('[project]\nname = "baton-ai"\n', encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "baton")
+        for level in ("standard", "strict"):
+            _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+            for known in (False, None):  # the checkout and the commit it started from must agree
+                with self.own(known): self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
+            with self.own(), patch("baton.orchestrator.validation_planner", return_value=None):
+                self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
+            with self.own():
+                self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
+                self.assertEqual(self.answered(task)["commit"]["status"], "committed")
+        # Open findings, or files changed after the review, need the evidence rules.
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
+        with self.own(), self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        with self.own(), self.assertRaisesRegex(HarnessError, "changes_since_validation"): self.store.approve(task, "operator")
+
+    def test_contracts_and_the_approval_code_of_baton_are_never_a_small_change(self):
+        from baton.auto_review import manifest_hash
+        def small(*names, level="standard", status="passed"):
+            files = {name: "0" for name in names}
+            review = {"status": status, "manifest_hash": manifest_hash(files, "b")}
+            return assurance._small({"task": {"execution": {"assurance": level}}, "result": {"changed_files": files, "base_commit": "b", "auto_review": review}})
+        self.assertTrue(small("src/baton/managed_cli.py", "tests/test_cli.py", "README.md", "docs/tasks/current.md"))
+        for name in ("AGENTS.md", "docs/sdd.md", "docs/sdd/traceability.json", "docs/specs/X.md", "docs/adr/X.md", ".github/workflows/verify.yml", "scripts/ci_plan.py",
+                     "pyproject.toml", "skills/baton-flow/SKILL.md", "src/baton/assurance.py", "src/baton/evidence.py", "src/baton/orchestrator.py", "src/baton/managed.py",
+                     "src/baton/credential_vault.py", "src/baton/gms_budget.py", "src/baton/quota_window.py", "SRC/Baton/Evidence.py"):
+            with self.subTest(name): self.assertFalse(small("README.md", name))
+        self.assertFalse(small()); self.assertFalse(small("README.md", level="fast"))
+        for status in ("unresolved", "stopped", "changes_requested"): self.assertFalse(small("README.md", status=status))
 
     def fast(self, name="tests/new.txt", data=b"x\n", **body):
         class Writes(Scripted):

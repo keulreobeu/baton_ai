@@ -19,6 +19,11 @@ MANY_FILES, MANY_LINES, MAX_COUNTED_BYTES = 3, 80, 4 * 1024 * 1024
 _AUTH = {"auth", "oauth", "login", "logout", "password", "credential", "credentials", "permission", "permissions", "security", "token", "tokens"}
 _DATABASE = {"db", "database", "databases", "migration", "migrations", "schema", "schemas", "sql", "sqlite"}
 _CI = {"ci", "jenkinsfile", "pipelines"}
+# BATON's own contracts, and the code that validates, limits, commits and approves a change (AC-09).
+_GUARDED = (".git", ".specify/", "scripts/", "skills/", "tooling/", "docs/specs/", "docs/adr/", "docs/sdd", "docs/templates/", "agents.md", "claude.md", "pyproject.toml",
+            *("src/baton/" + name for name in ("assurance.", "auto_review.", "autocommit.", "cli_providers.", "contracts.", "dashboard.", "evidence.", "execution.",
+                                               "gateway.", "git_", "gms", "codex_gms.", "inbox.", "isolation.", "managed.", "orchestrator.", "runtime.", "subscription.",
+                                               "verification_")))
 
 
 def settle(execution):
@@ -62,19 +67,41 @@ def _reviewers(execution, result):
     return eligible(execution.get("review_providers", []), result.get("author_providers") or [])
 
 
+def _small(row):
+    """Whether a change to BATON itself is one that a person may complete with one answer.
+
+    The review by another provider must have passed, and no file may belong to a contract, to the checks
+    and approvals themselves, or to an area for which the SDD checker asks more than an ordinary Task.
+    Judged by the running BATON, never by the changed files.
+    """
+    from .orchestrator import validation_planner
+    files = row["result"].get("changed_files")
+    if (row["task"]["execution"]["assurance"] == "fast" or not isinstance(files, dict) or not files
+            or standing(row["result"].get("auto_review"), row["result"]) != "passed"): return False
+    try: level = validation_planner().sdd.required_level
+    except (HarnessError, AttributeError): return False
+    names = [name.replace("\\", "/").lower() for name in files]
+    return all(level(name) == 1 and not name.startswith(_GUARDED) for name in names)
+
+
 def direct(root, row):
     """Whether one answer of a person completes this Task, without separately recorded evidence.
 
-    Only where a level was chosen. BATON's own repository, or one that may be it, keeps its rules:
-    judged by the checkout and by the commit the Task started from, which an unfinished edit cannot change.
+    Only where a level was chosen. In BATON's own repository only for a small change, and never in one that
+    may be it: judged by the checkout and by the commit the Task started from, which an unfinished edit
+    cannot change.
     """
     from .orchestrator import baton_development_root
-    if row["task"]["execution"].get("assurance") not in LEVELS or baton_development_root(root) is not False: return False
+    if row["task"]["execution"].get("assurance") not in LEVELS: return False
+    own = baton_development_root(root)
+    if own is None: return False
     base = row["result"].get("base_commit") or "HEAD"
     try:
-        if not git(root, "ls-tree", "--name-only", base, "--", "pyproject.toml").strip(): return True
-        return tomllib.loads(git(root, "show", base + ":pyproject.toml").lstrip("\ufeff")).get("project", {}).get("name") != "baton-ai"
+        started = (bool(git(root, "ls-tree", "--name-only", base, "--", "pyproject.toml").strip())
+                   and tomllib.loads(git(root, "show", base + ":pyproject.toml").lstrip("\ufeff")).get("project", {}).get("name") == "baton-ai")
     except (HarnessError, ValueError, AttributeError, RecursionError): return False
+    if own != started: return False
+    return _small(row) if own else True
 
 
 def next_step(task, result):
