@@ -21,7 +21,9 @@ from .wiki_home import original_folder, wiki_folder
 class Wiki:
     def __init__(self, root):
         self.root = Path(root).resolve()
-        try: linked = original_folder(self.root)[1]
+        try:
+            home, linked = original_folder(self.root)
+            linked = linked or not home.samefile(self.root)  # a subfolder would get a second database
         except HarnessError as exc:
             if str(exc) != "memory_not_git_repository" or any((path / ".git").exists() for path in (self.root, *self.root.parents)): raise
             linked = False  # a plain folder has no other worktree
