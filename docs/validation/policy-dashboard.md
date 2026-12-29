@@ -10,7 +10,7 @@
 | 전체 회귀 1,039개, 모듈 45개 | Linux, Python 3.13 (23c77e5) | 41개 모듈 통과(`test_credentials` 1개 skip), 4개 모듈의 실패 25개는 base f2882f1의 Linux 실패와 같은 목록 |
 | 화면 직접 확인 | Linux Chromium, 폭 1200과 390 (e946a34) | 콘솔 오류 없음, 가로 넘침 없음, 취소 답 적용. 이후 바뀐 안내 문구는 문법 검사만 했다 |
 | `check_sdd.py --base f2882f1` | Linux | PASS |
-| GitHub Actions windows-latest 3.11/3.12 | Windows | NOT_RUN: 2026-12-29 사용자 결정으로 첫 실제 실행 뒤, PR 33 병합 전에 한 번 돌린다 |
+| GitHub Actions windows-latest 3.11/3.12 | Windows | run 52498511126 (`e1ebfcf`): plan, 3.11과 3.12 각 1,042개(실패 0, skip 0), gate 모두 success |
 | 실제 구독 계정의 첫 실행 | 사용자 PC (1dbd412) | 아래 표 |
 
 Linux에서 원래 실패하는 4개 모듈은 `test_verification_shadow`, `test_readset`, `test_handoff_flow_cli`, `test_ci_plan`이다.

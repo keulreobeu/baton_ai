@@ -10,7 +10,7 @@
 | `tests.test_auto_review` 23개, `tests.test_quota_wait` 21개 | Linux, Python 3.11, 3.13 (72a40b5) | 통과 |
 | 전체 회귀 1,008개, 모듈 44개 | Linux, Python 3.13 (72a40b5) | 40개 모듈 통과(`test_credentials` 1개 skip), 4개 모듈의 실패 25개는 base f2882f1의 Linux 실패와 같은 목록 |
 | `check_sdd.py --base f2882f1` | Linux | PASS |
-| GitHub Actions windows-latest 3.11/3.12 | Windows | NOT_RUN: 2026-12-29 사용자 결정으로 문서 3개 구현이 끝날 때까지 보류 |
+| GitHub Actions windows-latest 3.11/3.12 | Windows | run 52498511126 (`e1ebfcf`): plan, 3.11과 3.12 각 1,042개(실패 0, skip 0), gate 모두 success |
 | 실제 구독 계정의 첫 실험 | 사용자 PC | NOT_RUN |
 
 Linux에서 원래 실패하는 4개 모듈은 `test_verification_shadow`, `test_readset`, `test_handoff_flow_cli`, `test_ci_plan`이다.

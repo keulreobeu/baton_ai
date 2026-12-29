@@ -13,8 +13,8 @@ scope = ["src/baton/rd.py", "src/baton/auto_review.py", "src/baton/orchestrator.
 acs = ["RD-001-AC-01", "RD-001-AC-02", "RD-001-AC-03", "RD-001-AC-04", "RD-001-AC-05", "RD-001-AC-06", "RD-001-AC-07", "RD-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52498511126 (pull_request, headSha e1ebfcf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
 evidence = "docs/validation/rd-mode.md"
 acs = ["RD-001-AC-01", "RD-001-AC-02", "RD-001-AC-03", "RD-001-AC-04", "RD-001-AC-05", "RD-001-AC-06", "RD-001-AC-07", "RD-001-AC-08"]
 
@@ -31,4 +31,4 @@ Route A. 에이전트가 고친 코드를 반복 실행하고 채택을 자동�
 
 ## 남은 일
 
-Windows CI(사용자 결정으로 보류)와 사용자 PC의 첫 실제 실험. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+Windows CI는 2026-12-29에 통과했다. 사용자 PC의 첫 실제 실험이 남았고, 그전에는 verified로 올리지 않는다.

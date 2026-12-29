@@ -13,8 +13,8 @@ scope = ["src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/static/d
 acs = ["POLICY-001-AC-01", "POLICY-001-AC-02", "POLICY-001-AC-03", "POLICY-001-AC-04", "POLICY-001-AC-05", "POLICY-001-AC-06", "POLICY-001-AC-07", "POLICY-001-AC-08", "POLICY-001-AC-09", "POLICY-001-AC-10"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52498511126 (pull_request, headSha e1ebfcf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
 evidence = "docs/validation/policy-dashboard.md"
 acs = ["POLICY-001-AC-01", "POLICY-001-AC-02", "POLICY-001-AC-03", "POLICY-001-AC-04", "POLICY-001-AC-05", "POLICY-001-AC-06", "POLICY-001-AC-07", "POLICY-001-AC-08", "POLICY-001-AC-09", "POLICY-001-AC-10"]
 
@@ -38,4 +38,4 @@ Route A. 승인 조건과 로컬 HTTP 경계를 바꾸는 L3 작업이라 Spec·
 
 ## 남은 일
 
-첫 실제 실행은 2026-12-29에 끝났다. PR 병합 전의 Windows CI와, 고친 내용의 사용자 PC 확인이 남았다. 끝나기 전에는 verified로 올리지 않는다.
+Windows CI와 첫 실제 실행은 2026-12-29에 통과했다. 고친 승인 흐름을 사용자 PC에서 확인하는 일이 남았고, 그전에는 verified로 올리지 않는다.
