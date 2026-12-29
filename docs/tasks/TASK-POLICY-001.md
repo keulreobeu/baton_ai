@@ -19,7 +19,7 @@ evidence = "docs/validation/policy-dashboard.md"
 acs = ["POLICY-001-AC-01", "POLICY-001-AC-02", "POLICY-001-AC-03", "POLICY-001-AC-04", "POLICY-001-AC-05", "POLICY-001-AC-06", "POLICY-001-AC-07", "POLICY-001-AC-08"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/validation/policy-dashboard.md#review"
 ```
 
@@ -31,4 +31,4 @@ Route A. 승인 조건과 로컬 HTTP 경계를 바꾸는 L3 작업이라 Spec·
 
 ## 남은 일
 
-Windows CI(사용자 결정으로 보류)와 사용자 PC의 첫 실제 실행. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+사용자 PC의 첫 실제 실행, 그 뒤 PR 병합 전의 Windows CI. 둘 다 끝나기 전에는 verified로 올리지 않는다.
