@@ -2,7 +2,7 @@
 
 ## 교체 규격
 
-[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택은 아래 Task에서 이어 간다.
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI(`7c920c3`)를 통과해 PR 35로 병합했다. AI 자동 선택은 아래 Task에서 이어 간다.
 
 ## AI 자동 선택
 
