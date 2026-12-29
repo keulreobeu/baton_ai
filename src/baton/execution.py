@@ -82,8 +82,14 @@ LINGER_SECONDS = 5
 
 
 class _WindowsJob:
-    """Kill-on-close kernel job also covers children whose original parent exits."""
-    def __init__(self, process):
+    """Kill-on-close kernel job also covers children whose original parent exits.
+
+    Made before the program, which starts suspended and runs only after `start` put it in the job:
+    a child it started earlier than that would stay outside and outlive it.
+    """
+    SUSPENDED = 0x4  # CREATE_SUSPENDED
+
+    def __init__(self):
         self.handle = None
         if os.name != "nt":
             return
@@ -108,15 +114,29 @@ class _WindowsJob:
         self.kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
         self.kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.resume = ctypes.WinDLL("ntdll").NtResumeProcess  # Popen keeps no thread handle for ResumeThread
+        self.resume.argtypes, self.resume.restype = [wintypes.HANDLE], ctypes.c_long
         handle = self.kernel.CreateJobObjectW(None, None)
         if not handle:
             return
         limits = Extended()
         limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not self.kernel.AssignProcessToJobObject(handle, int(process._handle)):
+        if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
             self.kernel.CloseHandle(handle)
             return
         self.handle = handle
+
+    def start(self, process):
+        if os.name != "nt":
+            return
+        try:
+            if self.handle and not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
+                self.close()  # without a job, _kill_tree uses taskkill
+            if self.resume(int(process._handle)) < 0:
+                raise OSError("the program could not be started")
+        except BaseException:
+            process.kill()  # never leave a suspended program behind
+            raise
 
     def close(self):
         if self.handle:
@@ -160,14 +180,19 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
     stop = should_stop()
     if stop:
         return -1, "", "", stop
-    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | _WindowsJob.SUSPENDED} if os.name == "nt" else {"start_new_session": True}
     environment = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", PYTEST_ADDOPTS="", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
     environment.update(env_overrides or {})
     for name in env_remove:  # absent, not empty: an empty value can still select a billing path
         environment.pop(name, None)
-    process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, shell=False, env=environment, **options)
-    job = _WindowsJob(process)
+    job = _WindowsJob()
+    try:
+        process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, shell=False, env=environment, **options)
+        job.start(process)
+    except BaseException:
+        job.close()
+        raise
     captured = [bytearray(), bytearray()]
     pending, given_up = bytearray(), threading.Event()
 

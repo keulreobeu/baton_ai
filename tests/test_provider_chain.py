@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,15 @@ class CLIProviderTests(Base):
         began = time.monotonic(); rc, out, _, stop = run_process([sys.executable, "-c", code], self.root, None, 30, lambda: None, linger=.5)
         self.assertEqual((rc, out.split()[0], stop), (0, "answer", None)); self.assertLess(time.monotonic() - began, 15)
         from baton.isolation import process_alive
+        for _ in range(100):
+            if not process_alive(int(out.split()[1])): break
+            time.sleep(.05)
+        self.assertFalse(process_alive(int(out.split()[1])))
+        # The same in a fresh interpreter: the first call must not lose a child that starts at once.
+        fresh = ("import sys; from pathlib import Path; from baton.execution import run_process; "
+                 "print(run_process([sys.executable,'-c',sys.argv[1]],Path('.'),None,30,lambda:None,linger=.5)[1])")
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        out = subprocess.run([sys.executable, "-c", fresh, code], cwd=self.root, env=dict(os.environ, PYTHONPATH=src), capture_output=True, text=True, timeout=60).stdout
         for _ in range(100):
             if not process_alive(int(out.split()[1])): break
             time.sleep(.05)
