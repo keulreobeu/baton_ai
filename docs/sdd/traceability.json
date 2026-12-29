@@ -3426,6 +3426,10 @@
             },
             {
               "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_a_stop_returned_by_one_batch_ends_the_others"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
               "symbol": "ValidationPlannerIntegrationTests.test_record_must_agree_with_itself_and_ids_run_once"
             }
           ]

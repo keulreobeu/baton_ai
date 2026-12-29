@@ -915,12 +915,16 @@ class Orchestrator:
                 shutil.rmtree(record_dir, ignore_errors=True)
 
         def execute_together(group):
-            """An error in one batch, or Ctrl+C here, ends the other batches before it is raised."""
-            halt = Event()
+            """A stop or an error in one batch, or Ctrl+C here, ends the other batches too."""
+            halt, reasons = Event(), []
 
             def one(check):
                 try:
-                    return execute(check, lambda: "cancel" if halt.is_set() else bounded_stop())
+                    ran = execute(check, lambda: (reasons or ["cancel"])[0] if halt.is_set() else bounded_stop())
+                    if ran[3]:  # also run_process's own time limit, which bounded_stop does not know
+                        reasons.append(ran[3])
+                        halt.set()
+                    return ran
                 except BaseException:
                     halt.set()
                     raise

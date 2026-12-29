@@ -332,6 +332,30 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         self.assertEqual(validation_stop_reason(result), "pause")
         self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
 
+    def test_a_stop_returned_by_one_batch_ends_the_others(self):
+        """VERIFY-LITE-001: a batch that hits its own time limit stops the running batch with the
+        same reason, and the batches still waiting never start."""
+        import time
+        from baton.orchestrator import validation_stop_reason
+        ids = ["tests.test_value.T.t%d_%s" % (i, "x" * 9000) for i in range(6)]
+        self.plan.update(selected_ids=ids, direct_checks=[])
+        started = []
+        def run(argv, tree, text, timeout, stop, **kwargs):
+            if argv[3:4] != ["-c"]: return (0, "", "Ran 2 tests in 0.1s\nOK", None)
+            if stop(): return (-1, "", "", stop())
+            started.append(argv[6])
+            if ids[0] in argv: return (-1, "", "", "timeout")
+            limit = time.monotonic() + 20
+            while time.monotonic() < limit:
+                if stop(): return (-1, "", "", stop())
+                time.sleep(0.01)
+            self.fail("the other batch was not stopped")
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result, _ = self.run_validation(run, stage="in_progress", target_base="b" * 40)
+        self.assertLessEqual(len(started), 2)
+        self.assertEqual(validation_stop_reason(result), "timeout")
+        self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
+
     def test_an_error_or_ctrl_c_ends_every_v1_batch(self):
         """VERIFY-LITE-001, real processes: neither an error in one batch's stop check nor
         Ctrl+C in the waiting thread leaves the other batches running."""
