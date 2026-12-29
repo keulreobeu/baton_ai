@@ -38,4 +38,4 @@ Route A. 승인 조건과 로컬 HTTP 경계를 바꾸는 L3 작업이라 Spec·
 
 ## 남은 일
 
-Windows CI와 첫 실제 실행은 2026-12-29에 통과했다. 고친 승인 흐름을 사용자 PC에서 확인하는 일이 남았고, 그전에는 verified로 올리지 않는다.
+Windows CI와 첫 실제 실행은 2026-12-29에 통과했다. `e1ebfcf` 뒤에 고친 `execution.py`의 Windows CI와 고친 승인 흐름의 사용자 PC 확인이 남았고, 그전에는 verified로 올리지 않는다.

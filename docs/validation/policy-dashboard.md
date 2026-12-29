@@ -60,5 +60,7 @@ Codex를 작성자로 쓰는 실제 실행과 고친 뒤의 재실행은 아직 
 | 5865ace | PASS_WITH_FINDINGS | P1 없음. 지적 6건을 79e142b에서 고쳤고 다음 검토에서 해소를 확인했다 |
 | 79e142b | PASS_WITH_FINDINGS | P2 1건: 두 번 중단된 승인이 계속 막혔다. P3 4건 |
 | 23c77e5 | PASS_WITH_FINDINGS | P2 해소 재현 확인. P3 1건은 위 "알려진 한계"에 적었다 |
+| 5d0fd77 (CI 계획 전달) | PASS_WITH_FINDINGS | 약해진 검사 없음. P3 3건을 고쳤다 |
+| 03326e1 (Windows 작업 그룹) | PASS_WITH_FINDINGS | 코드 P1·P2 없음. P2 1건은 최종 HEAD의 Windows CI가 필요하다는 증거 지적. P3 3건을 고쳤다 |
 
 fe33576의 마지막 P3은 36f2242에서 고쳤다. 이 수정은 테스트로 확인했으며 따로 다시 검토받지는 않았다.

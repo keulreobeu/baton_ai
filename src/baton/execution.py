@@ -129,14 +129,11 @@ class _WindowsJob:
     def start(self, process):
         if os.name != "nt":
             return
-        try:
-            if self.handle and not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
-                self.close()  # without a job, _kill_tree uses taskkill
-            if self.resume(int(process._handle)) < 0:
-                raise OSError("the program could not be started")
-        except BaseException:
-            process.kill()  # never leave a suspended program behind
-            raise
+        if self.handle and not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
+            self.close()  # without a job, _kill_tree uses taskkill
+        status = self.resume(int(process._handle))
+        if status < 0:
+            raise OSError("the program could not be started: NTSTATUS 0x%08X" % (status & 0xFFFFFFFF))
 
     def close(self):
         if self.handle:
@@ -185,12 +182,13 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
     environment.update(env_overrides or {})
     for name in env_remove:  # absent, not empty: an empty value can still select a billing path
         environment.pop(name, None)
-    job = _WindowsJob()
+    job, process = _WindowsJob(), None
     try:
         process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, shell=False, env=environment, **options)
         job.start(process)
     except BaseException:
+        if process is not None: process.kill()  # never leave a suspended program behind
         job.close()
         raise
     captured = [bytearray(), bytearray()]

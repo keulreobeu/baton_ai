@@ -35,7 +35,7 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 
 ## 검증 강도와 관제 화면 (5단계)
 
-[TASK-POLICY-001](tasks/TASK-POLICY-001.md)과 [검증 기록](validation/policy-dashboard.md)을 읽는다. 2026-12-29 사용자 PC의 첫 실제 실행에서 세 공급자가 모두 동작했고, 나온 문제를 개정 2로 고쳤다. PR 33의 Windows CI도 통과했다. 다음은 검증 경량화, 교체 규격, AI 자동 선택, 위키 기반 공유 메모리, 동시 실행 순서이며 각 세부 계약은 아직 승인되지 않았다.
+[TASK-POLICY-001](tasks/TASK-POLICY-001.md)과 [검증 기록](validation/policy-dashboard.md)을 읽는다. 2026-12-29 사용자 PC의 첫 실제 실행에서 세 공급자가 모두 동작했고, 나온 문제를 개정 2로 고쳤다. PR 33의 Windows CI는 `e1ebfcf`에서 통과했으나 그 뒤 `execution.py`를 고쳐 병합 전에 최종 HEAD로 다시 돌려야 한다. 다음은 검증 경량화, 교체 규격, AI 자동 선택, 위키 기반 공유 메모리, 동시 실행 순서이며 각 세부 계약은 아직 승인되지 않았다.
 
 ## 다음 Orca Task의 역할 배정
 
