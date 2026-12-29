@@ -115,7 +115,7 @@ def main(argv=None, *, workspace=None):
         s = rd.add_parser(name); s.add_argument("--experiment", required=True)
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
     target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
-    s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "promote", "stop"))
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "discard", "promote", "stop"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
     runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)

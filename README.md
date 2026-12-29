@@ -206,7 +206,7 @@ baton inbox --experiment EXP-1 --answer promote --token 보여준-token --by my-
 
 평가 스크립트는 커밋돼 있고 `allowed_paths` 밖에 있어야 하며, 마지막 줄에 `{"latency_ms": 12.3}`처럼 점수를 출력한다. 작업 폴더에
 파일을 남기면 안 된다. 에이전트가 고친 코드가 PC에서 실행되므로 테스트처럼 믿을 수 있는 프로젝트에서만 쓴다. 켜 둔 `baton worker`도
-등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
+등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. 측정이 의심되는 변경은 승인함에서 `discard`로 버리고 이어 갈 수 있다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
 등록, 병합, push를 하지 않는다. [계약](docs/specs/RD-001.md), [검증](docs/validation/rd-mode.md).
 
 ## 공유 메모리 (MEMORY-001)

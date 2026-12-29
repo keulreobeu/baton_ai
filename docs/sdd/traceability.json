@@ -2680,6 +2680,10 @@
           "tests": [
             {
               "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_recorded_files_reach_the_evaluation"
+            },
+            {
+              "file": "tests/test_rd.py",
               "symbol": "RDTests.test_the_evaluation_is_fixed"
             },
             {
@@ -2736,6 +2740,10 @@
           "tests": [
             {
               "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_stop_leaves_only_the_best_files"
+            },
+            {
+              "file": "tests/test_rd.py",
               "symbol": "RDTests.test_an_interrupted_experiment_continues_or_starts_over"
             },
             {
@@ -2747,6 +2755,14 @@
         {
           "id": "RD-001-AC-07",
           "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_pause_or_a_crash_never_answers_a_question"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_worker_takes_turns"
+            },
             {
               "file": "tests/test_rd.py",
               "symbol": "RDTests.test_limits_and_checkpoints"

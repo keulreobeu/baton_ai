@@ -20,7 +20,7 @@ from . import quota_wait
 from .auto_review import (COPY_ERRORS, _raw, _remove, fill, json_answer, material_problem, review_copy)
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe
 from .execution import codex_prompt, redact, run_process
-from .isolation import check_scope, git, process_alive, repository_lock, snapshot
+from .isolation import check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
 from .subscription import ANTIGRAVITY_STRIP_ENV
 
@@ -28,6 +28,7 @@ CAUSES = ("hypothesis", "implementation", "resources", "measurement")
 MAX_TEXT, MAX_LOG, SHOWN_NODES = 600, 3000, 12
 MAX_ROUND_TRIPS = 2
 ANSWERS = {"continue": "남은 상한 안에서 실험을 이어서 실행",
+           "discard": "의심되는 마지막 변경을 버리고 그 전의 가장 좋은 변경에서 이어서 실행",
            "promote": "가장 좋은 변경을 일반 Task 초안으로 저장하고 실험을 마침",
            "stop": "실험을 마침. 남긴 변경은 실험용 작업 폴더에 그대로 둠"}
 CHANGE_FORMAT = """When the edit is done, answer with exactly one JSON object and nothing else:
@@ -120,7 +121,7 @@ def validate(body, root):
             charter["task"] = body["task"]
             validate_task(_task_body(charter, "draft"), root)
         return charter
-    except (KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError, OverflowError):
         raise HarnessError("invalid_experiment") from None
 
 
@@ -174,9 +175,10 @@ class Experiments:
                 same = False
             if not same: raise HarnessError("evaluation_must_be_committed")
             fixed[path] = content
-        result = {"base": base, "fixed": fixed, "best": None, "baseline": None, "open": None, "reason": None, "seen": 0, "quota_wait": None}
+        result = {"base": base, "fixed": fixed, "best": None, "baseline": None, "open": None, "reason": None, "quota_wait": None,
+                  "seen": 0, "question": None, "previous": None}  # what a person was asked, and the best before a doubted gain
         with self.store.tx() as c:
-            if c.execute("SELECT 1 FROM rd_experiments WHERE id=?", (name,)).fetchone(): raise HarnessError("experiment_id_conflict")
+            if c.execute("SELECT 1 FROM rd_experiments WHERE lower(id)=lower(?)", (name,)).fetchone(): raise HarnessError("experiment_id_conflict")  # also file names
             c.execute("INSERT INTO rd_experiments(id,charter,status,result) VALUES(?,?,'ready',?)", (name, encode(charter), encode(result)))
             self._event(c, name, "created", {"charter_hash": digest(charter)})
         return self.get(name)
@@ -196,7 +198,7 @@ class Experiments:
             row = self._row(c, name)
             if row["lease"] != lease: raise HarnessError("stale_lease")
             values = {**row["result"], **result}; safe(values)
-            c.execute("UPDATE rd_experiments SET result=? WHERE id=?", (encode(values), name))
+            c.execute("UPDATE rd_experiments SET result=?,elapsed=? WHERE id=?", (encode(values), row["elapsed"] if elapsed is None else elapsed, name))
             if node:
                 safe(node)
                 c.execute("INSERT INTO rd_nodes(experiment_id,n,body) VALUES(?,?,?)", (name, node["n"], encode(node)))
@@ -207,8 +209,8 @@ class Experiments:
                     values["reason"] = row["control"] + "_requested"
                     wait = values.get("quota_wait")
                     if wait and wait["status"] == "waiting": values["quota_wait"] = quota_wait.close(wait, values["reason"])
-                    c.execute("UPDATE rd_experiments SET result=? WHERE id=?", (encode(values), name))
-                c.execute("UPDATE rd_experiments SET status=?,lease=NULL,pid=NULL,elapsed=? WHERE id=?", (status, elapsed, name))
+                if status == "closed": values.update(self.ENDED)
+                c.execute("UPDATE rd_experiments SET status=?,lease=NULL,pid=NULL,result=? WHERE id=?", (status, encode(values), name))
                 self._event(c, name, status, {"reason": values["reason"]})
 
     def control(self, name, action):
@@ -222,24 +224,47 @@ class Experiments:
                 c.execute("UPDATE rd_experiments SET control=? WHERE id=?", (action, name))
             else:
                 self._settle(c, row, "closed" if action == "stop" else "paused", action + "_requested")
-        return self.get(name)
+        return self.swept(name)
+
+    def swept(self, name):
+        """The row; a closed experiment keeps only the worktree of its best files."""
+        row = self.get(name)
+        if row["status"] == "closed": self.sweep(row)
+        return row
+
+    def sweep(self, row):
+        """Remove worktrees that no record points to. Only for the lease holder or a closed experiment."""
+        used = {row["result"][key]["workspace"] for key in ("best", "open", "previous") if row["result"][key]}
+        folder = self.directory / "rd"
+        for old in folder.glob(digest(row["id"])[:8] + "-*") if folder.is_dir() else ():
+            if str(old) not in used: _drop(self.store, old)
+
+    ENDED = {"open": None, "question": None, "previous": None}
 
     def _settle(self, c, row, status, reason, **result):
         """Change an experiment nobody runs; an unfinished automatic wait ends with it."""
+        if status == "closed": result.update(self.ENDED)
         wait = row["result"].get("quota_wait")
         if wait and wait["status"] == "waiting" and status != "waiting": result = {"quota_wait": quota_wait.close(wait, reason or "resumed"), **result}
         c.execute("UPDATE rd_experiments SET status=?,lease=NULL,pid=NULL,control=NULL,result=? WHERE id=?",
                   (status, encode({**row["result"], "reason": reason, **result}), row["id"]))
         self._event(c, row["id"], status, {"reason": reason})
 
-    def resume(self, name, *, decision=None):
-        """Queue a stopped experiment again. `seen` keeps an accepted stop from repeating at once."""
+    def resume(self, name, *, decision=None, discard=False):
+        """Queue a stopped experiment again. A question that nobody was shown stays open and stops the next run."""
         with self.store.tx() as c:
             row = self._row(c, name)
             self._decide(c, row, decision)
             if row["status"] not in {"paused", "waiting"} and not (decision and row["lease"] and not process_alive(row["pid"])):
                 raise HarnessError("experiment_cannot_resume")
-            self._settle(c, row, "ready", None, seen=len(row["nodes"]))
+            result = row["result"]; changes = {"quota_wait": None}  # the automatic waits of one person's go-ahead
+            if decision or result["reason"] == result["question"]:
+                changes.update(seen=len(row["nodes"]), question=None, previous=None)
+            if discard:
+                changes["best"] = result["previous"]
+                node = {**row["nodes"][-1], "outcome": "discarded", "rejected": True}
+                c.execute("UPDATE rd_nodes SET body=? WHERE experiment_id=? AND n=?", (encode(node), name, node["n"]))
+            self._settle(c, row, "ready", None, **changes)
         return self.get(name)
 
     def close(self, name, *, decision=None, **result):
@@ -247,9 +272,8 @@ class Experiments:
             row = self._row(c, name)
             self._decide(c, row, decision)
             if row["lease"] and process_alive(row["pid"]): raise HarnessError("worker_still_alive")
-            self._settle(c, row, "closed", result.pop("reason"), open=None, **result)
-        if row["result"]["open"]: _drop(self.store, row["result"]["open"]["workspace"])
-        return self.get(name)
+            self._settle(c, row, "closed", result.pop("reason"), **result)
+        return self.swept(name)
 
     def _decide(self, c, row, decision):
         if decision is None: return
@@ -277,6 +301,14 @@ def _better(charter, score, best):
     """Whether a score beats the best one by more than the noise."""
     gain = score - best if charter["metric"]["direction"] == "max" else best - score
     return gain > charter["metric"]["noise"]
+
+
+def _idea(text): return " ".join((text or "").casefold().split())
+
+
+def _refuted(node):
+    """Both sides blamed the idea, or a person rejected its result."""
+    return node.get("cause") == "hypothesis" or bool(node.get("rejected"))
 
 
 def _signature(node):
@@ -357,12 +389,9 @@ class _Run:
 
     def drop(self, target): _drop(self.store, target)
 
-    def sweep(self):
-        """Remove worktrees of earlier runs that no record points to."""
-        used = {item["workspace"] for item in (self.result["best"], self.result["open"]) if item}
-        folder = self.store.directory / "rd"
-        for old in folder.glob(digest(self.name)[:8] + "-*") if folder.is_dir() else ():
-            if str(old) not in used: self.drop(old)
+    def save(self, node=None, **changes):
+        """Store progress with the time used so far, which a killed run then keeps."""
+        self.x.save(self.name, self.lease, node=node, elapsed=self.elapsed(), **changes); self.result.update(changes)
 
     def files(self, workspace):
         if git(workspace, "rev-parse", "HEAD").strip() != self.result["base"]: raise HarnessError("worktree_head_changed")
@@ -370,8 +399,17 @@ class _Run:
 
     # - evaluation
 
-    def evaluate(self, workspace, manifest):
-        """{score, error, log}: BATON runs the fixed evaluation; its last line holds the metric."""
+    def evaluate(self, source, manifest):
+        """{score, error, log}: BATON runs the fixed evaluation; its last line holds the metric.
+
+        It runs in a new worktree with exactly the recorded files. Whatever else the proposer left
+        in its own workspace, such as compiled modules or changes hidden from Git, has no effect.
+        """
+        workspace, _ = self.workspace({"workspace": str(source), "manifest": manifest})
+        try: return self.score(workspace, manifest)
+        finally: self.drop(workspace)
+
+    def score(self, workspace, manifest):
         from .runtime import project_paths
         settings = self.charter["evaluation"]
 
@@ -382,7 +420,7 @@ class _Run:
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
         code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
                                               self.seconds(settings["timeout_seconds"]), self.stop,
-                                              env_overrides={"PYTHONPATH": sources}, env_remove=ANTIGRAVITY_STRIP_ENV)
+                                              env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=ANTIGRAVITY_STRIP_ENV)
         self.check()
         log = redact((out + "\n" + err).strip()[-MAX_LOG:])
         if not intact(): return {"score": None, "error": "evaluation_changed_files", "log": log}
@@ -391,7 +429,7 @@ class _Run:
             last = json.loads(out.strip().splitlines()[-1])
             score = last[self.charter["metric"]["name"]]
             if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score): raise ValueError
-        except (ValueError, IndexError, KeyError, TypeError):
+        except (ValueError, IndexError, KeyError, TypeError, OverflowError, RecursionError):
             return {"score": None, "error": "no_score", "log": log}
         return {"score": score, "error": None, "log": log}
 
@@ -406,11 +444,13 @@ class _Run:
         """Earlier experiments for the next proposal: ideas to avoid, and ideas whose test was not fair."""
         line = lambda node: {key: node.get(key) for key in ("n", "hypothesis", "outcome", "score", "cause", "error")}
         failed = [node for node in self.nodes if node["outcome"] != "kept" and node.get("hypothesis")]
+        refuted = [node["hypothesis"] for node in failed if _refuted(node)]
+        unfair = [node for node in failed if node["error"] != "repeats_a_refuted_idea" and _idea(node["hypothesis"]) not in map(_idea, refuted)]
         return "\n".join([
             "Recent experiments: " + json.dumps([line(n) for n in self.nodes[-SHOWN_NODES:]], ensure_ascii=False),
-            "Refuted ideas, never try these again: " + json.dumps([n["hypothesis"] for n in failed if n.get("cause") == "hypothesis"], ensure_ascii=False),
+            "Refuted ideas, never try these again: " + json.dumps(refuted, ensure_ascii=False),
             "Ideas without a fair test yet, worth another try: " + json.dumps(
-                [{"hypothesis": n["hypothesis"], "cause": n.get("cause") or n.get("error")} for n in failed if n.get("cause") != "hypothesis"][-SHOWN_NODES:],
+                [{"hypothesis": n["hypothesis"], "cause": n.get("cause") or n.get("error")} for n in unfair][-SHOWN_NODES:],
                 ensure_ascii=False)])
 
     def propose(self):
@@ -424,6 +464,8 @@ class _Run:
             text = self.ask("proposer", workspace, "Improve one metric by one experiment.\n" + self.charter["objective"], "\n\n".join([
                 self.brief(), self.history(),
                 "Allowed paths: " + json.dumps(self.charter["scope"]["allowed_paths"], ensure_ascii=False),
+                "Forbidden paths: " + json.dumps(self.charter["scope"]["forbidden_paths"], ensure_ascii=False),
+                "Do not collect data, access credentials, run remote git, deploy, merge or destroy files.",
                 "Fixed evaluation, never edit it: " + json.dumps(self.charter["evaluation"]["argv"], ensure_ascii=False),
                 "Make one small change for one idea. The workspace already holds the best files so far. "
                 "Never make the score look better without improving what it measures.", CHANGE_FORMAT]), write=True)
@@ -435,9 +477,8 @@ class _Run:
             try: check_scope(self.charter, manifest)
             except HarnessError: node["error"] = "changed_files_outside_scope"
             if not node["error"] and manifest == best["manifest"]: node["error"] = "no_changes"
-            idea = lambda text: " ".join((text or "").casefold().split())
             node["files_hash"] = digest(manifest)
-            if not node["error"] and any(n.get("cause") == "hypothesis" and (n["files_hash"] == node["files_hash"] or idea(n["hypothesis"]) == idea(node["hypothesis"]))
+            if not node["error"] and any(_refuted(n) and (n["files_hash"] == node["files_hash"] or _idea(n["hypothesis"]) == _idea(node["hypothesis"]))
                                          for n in self.nodes):
                 node["error"] = "repeats_a_refuted_idea"
             node["manifest"] = manifest
@@ -448,14 +489,16 @@ class _Run:
 
     def clean(self, text):
         from .orchestrator import persisted_text
-        return persisted_text(text.strip()[:MAX_TEXT])
+        return persisted_text(text.encode("utf-8", "replace").decode("utf-8").strip()[:MAX_TEXT])  # a lone surrogate cannot be stored
 
     def keep_open(self, node):
-        self.result["open"] = node
-        self.x.save(self.name, self.lease, open=node)
+        self.save(open=node)
 
     def measure(self, node):
-        found = self.evaluate(Path(node["workspace"]), node["manifest"])
+        try: found = self.evaluate(node["workspace"], node["manifest"])
+        except HarnessError as exc:
+            if str(exc) != "review_copy_unavailable": raise
+            found = {"score": None, "error": "files_not_reproducible", "log": ""}  # for example links
         from .orchestrator import persisted_text
         node.update(score=found["score"], error=found["error"], log=persisted_text(found["log"]), stage="measured")
         node["log_tail"] = digest(re.sub(r"\d+", "0", found["log"].splitlines()[-1])) if found["log"] else None
@@ -491,7 +534,7 @@ class _Run:
         try:
             if not said:
                 # Blind first: the results only, in a copy without the change.
-                with review_copy(self.store, "rd:" + self.name, self.store.root, self.result["base"], {}) as (copy, _):
+                with review_copy(self.store, "rd:" + self.name, best["workspace"], self.result["base"], best["manifest"], patch=True) as (copy, _):
                     talk("critic", copy)
             claim = "What was tried: " + json.dumps({"hypothesis": node["hypothesis"], "change": node["change"]}, ensure_ascii=False)
             with review_copy(self.store, "rd:" + self.name, node["workspace"], self.result["base"], node["manifest"], node["start"]) as (copy, diff):
@@ -518,18 +561,20 @@ class _Run:
         return None if node["cause"] else "cause_not_agreed"
 
     def finish(self, node):
-        """Record the experiment; a kept one becomes the new best."""
+        """Record the experiment with the question it raises; a kept one becomes the new best."""
         best, workspace = self.result["best"], node["workspace"]
         record = {key: value for key, value in node.items() if key not in {"workspace", "manifest", "start", "stage"}}
-        changes = {"open": None}
+        self.nodes.append(record)
+        changes = {"open": None, "question": _must_ask(self.charter, self.nodes, self.result["seen"])}
         if node["outcome"] == "kept":
+            changes["previous"] = best if node.get("ask") else None  # a person may still reject this gain
             changes["best"] = {"n": node["n"], "score": node["score"], "manifest": node["manifest"], "workspace": workspace}
-        self.x.save(self.name, self.lease, node=record, **changes)
-        self.result.update(changes); self.nodes.append(record)
-        self.drop(best["workspace"] if node["outcome"] == "kept" else workspace)
+        self.save(node=record, **changes)
+        if node["outcome"] != "kept": self.drop(workspace)
+        elif not changes["previous"]: self.drop(best["workspace"])
 
     def go(self, once):
-        self.sweep()
+        self.x.sweep(self.x.get(self.name))
         if self.result["best"] is None:
             workspace, _ = self.workspace(None)
             try:
@@ -538,34 +583,34 @@ class _Run:
             except BaseException:
                 self.drop(workspace); raise
             changes = {"baseline": found["score"], "best": {"n": 0, "score": found["score"], "manifest": {}, "workspace": str(workspace)}}
-            self.x.save(self.name, self.lease, **changes); self.result.update(changes)
+            self.save(**changes)
         while True:
             self.check()
             node = self.result["open"]
             if node and not (Path(node["workspace"]).is_dir() and self.files(node["workspace"]) == node["manifest"]):
                 # An interrupted experiment whose files are not the stored ones proves nothing.
-                self.x.save(self.name, self.lease, open=None); self.result["open"] = None
+                self.save(open=None)
                 self.drop(node["workspace"]); node = None
             if not node:
-                reason = _must_ask(self.charter, self.nodes, self.result["seen"])
+                reason = self.result["question"] or _must_ask(self.charter, self.nodes, self.result["seen"])
                 if reason: raise _Stop("paused", reason)
                 node = self.propose()
             if node["error"] and node["stage"] == "proposed": node["outcome"] = "discarded"  # nothing to measure
             else:
                 if node["stage"] == "proposed": self.measure(node)
-                node["ask"] = None if node["error"] == "evaluation_changed_files" else self.diagnose(node)
+                node["ask"] = None if node["error"] in {"evaluation_changed_files", "files_not_reproducible"} else self.diagnose(node)
             self.finish(node)
-            if once and not _must_ask(self.charter, self.nodes, self.result["seen"]): raise _Stop("ready", None)
+            if once and not self.result["question"]: raise _Stop("ready", None)
 
 
 def run_ready(experiments, providers):
-    """The worker's turn: one step of every ready experiment, so that waiting Tasks get theirs."""
+    """The worker's turn: one step of the ready experiment that waited longest, then Tasks get theirs."""
     experiments.resume_due()
-    for name in experiments.names():
-        if experiments.get(name)["status"] == "ready":
-            try: run(experiments, providers, name, once=True)
-            except HarnessError as exc:
-                if str(exc) != "experiment_not_ready": raise
+    rows = [experiments.get(name) for name in experiments.names()]
+    for row in sorted((row for row in rows if row["status"] == "ready"), key=lambda row: row["started"] or 0):
+        try: return run(experiments, providers, row["id"], once=True)
+        except HarnessError as exc:
+            if str(exc) != "experiment_not_ready": raise
 
 
 def run(experiments, providers, name, *, once=False):
@@ -589,7 +634,7 @@ def run(experiments, providers, name, *, once=False):
             experiments.save(name, this.lease, status=status, elapsed=this.elapsed(), reason=reason, **extra)
         except HarnessError as exc:
             if str(exc) != "stale_lease": raise
-    return experiments.get(name)
+    return experiments.swept(name)
 
 
 def _wait(this, stop):
@@ -607,18 +652,18 @@ def _wait(this, stop):
 def _answers(row):
     """(answers that can be given, {answer: why it cannot})"""
     refused = {}
-    if row["lease"]: return ["continue", "stop"], refused
     best, limits = row["result"]["best"], row["charter"]["limits"]
     if len(row["nodes"]) >= limits["experiments"]: refused["continue"] = "experiment_limit"
     elif row["elapsed"] >= limits["total_timeout_seconds"]: refused["continue"] = "time_limit"
     if not best or not best["n"]: refused["promote"] = "nothing_kept"
-    return [name for name in ANSWERS if name not in refused], refused
+    if row["result"]["reason"] == "best_files_changed": refused.update({"continue": "best_files_changed", "promote": "best_files_changed"})
+    return [name for name in ANSWERS if name not in refused and (name != "discard" or row["result"]["previous"])], refused
 
 
 def _pending(row):
     if row["lease"]: return not process_alive(row["pid"])
     if row["status"] == "waiting": return quota_wait.expired(row["result"]["quota_wait"])
-    return row["status"] == "paused" and row["result"]["reason"] != "pause_requested"
+    return row["status"] == "paused" and (bool(row["result"]["question"]) or row["result"]["reason"] != "pause_requested")
 
 
 def describe(row):
@@ -628,7 +673,7 @@ def describe(row):
     late = row["status"] == "waiting" and quota_wait.expired(result["quota_wait"])
     keys = ("n", "hypothesis", "change", "outcome", "score", "error", "cause", "talk")
     return {"experiment": row["id"], "status": row["status"], "requested": row["control"], "objective": row["charter"]["objective"],
-            "reason": "worker_stopped" if row["lease"] and _pending(row) else "quota_wait_expired" if late else result["reason"],
+            "reason": result["question"] if result["question"] and _pending(row) else "worker_stopped" if row["lease"] and _pending(row) else "quota_wait_expired" if late else result["reason"],
             "metric": row["charter"]["metric"], "baseline": result["baseline"],
             "best": {"n": best["n"], "score": best["score"], "changed_files": sorted(best["manifest"]), "workspace": best["workspace"]} if best else None,
             "experiments_done": len(row["nodes"]), "experiment_limit": row["charter"]["limits"]["experiments"],
@@ -652,7 +697,7 @@ def answer(experiments, name, choice, token, by):
     answers, refused = _answers(row)
     if choice not in answers: raise HarnessError(refused.get(choice, "answer_not_available"))
     decision = {"answer": choice, "by": by, "token": token, "stored": digest(row)}
-    if choice == "continue": return experiments.resume(name, decision=decision)
+    if choice in {"continue", "discard"}: return experiments.resume(name, decision=decision, discard=choice == "discard")
     if choice == "stop": return experiments.close(name, decision=decision, reason="stopped_by_person")
     return experiments.close(name, decision=decision, reason="promoted", draft=_promote(experiments, row))
 
@@ -662,19 +707,20 @@ def _promote(experiments, row):
     best, base, charter = row["result"]["best"], row["result"]["base"], row["charter"]
     if git(best["workspace"], "rev-parse", "HEAD").strip() != base or snapshot(Path(best["workspace"]), base=base) != best["manifest"]:
         raise HarnessError("best_files_changed")
-    with review_copy(experiments.store, "rd:" + row["id"], best["workspace"], base, best["manifest"]) as (_, diff): pass
+    with review_copy(experiments.store, "rd:" + row["id"], best["workspace"], base, best["manifest"], patch=True) as (_, change): pass
     metric = charter["metric"]
     summary = (f"{charter['objective']}\n\n실험 {row['id']}의 {best['n']}번째 변경을 반영한다. "
                f"{metric['name']}: {row['result']['baseline']} -> {best['score']}")
-    body = _task_body(charter, summary + "\n\n아래 변경을 그대로 적용한다.\n" + diff)
     needs = [] if charter.get("task") else ["acceptance_criteria", "validation"]
     try:
-        if material_problem(diff, len(best["manifest"])): raise HarnessError("unsafe_payload")
-        safe(body)
-    except HarnessError:
+        diff = change.decode("utf-8")
+        if "\nGIT binary patch\n" in diff or material_problem(diff, len(best["manifest"])): raise HarnessError("unsafe_payload")
+        body = _task_body(charter, summary + "\n\n아래 변경을 그대로 적용한다.\n" + diff)
+        pack_context({**body, "context_files": []}, experiments.root, "가" * 4000)  # a retry adds this much, and must still fit
+    except (HarnessError, UnicodeDecodeError):
         body = _task_body(charter, summary + "\n\n변경 내용은 함께 저장한 patch 파일에 있다."); needs.append("objective")
     folder = experiments.directory / "rd"
     patch, draft = folder / (row["id"] + ".patch"), folder / (row["id"] + ".task.json")
-    patch.write_bytes(diff.encode("utf-8"))
+    patch.write_bytes(change)
     draft.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"task": str(draft), "patch": str(patch), "needs": needs}

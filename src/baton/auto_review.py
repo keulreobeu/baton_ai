@@ -95,8 +95,11 @@ def fill(target, source, base, manifest):
 
 
 @contextmanager
-def review_copy(store, task_id, source, base, manifest, against=None):
-    """(directory, diff) of exactly the validated files; the author's workspace is not exposed."""
+def review_copy(store, task_id, source, base, manifest, against=None, *, patch=False):
+    """(directory, diff) of exactly the validated files; the author's workspace is not exposed.
+
+    With `patch` the diff is the bytes of a patch that `git apply` accepts, also for binary files.
+    """
     # Short names: Windows limits a path, and the author's copy already fits next to this one.
     prefix = digest(task_id)[:8] + "-"
     target = store.directory / "reviews" / (prefix + uuid.uuid4().hex[:4])
@@ -109,10 +112,10 @@ def review_copy(store, task_id, source, base, manifest, against=None):
         fill(target, source, base, manifest)
         _check_staged(target, manifest)
         # Fixed options: neither user configuration nor .gitattributes may hide or restyle content.
-        diff = _raw(target, "-c", "core.quotePath=false", "diff", "--cached", "--text", "--no-color", "--no-ext-diff",
+        diff = _raw(target, "-c", "core.quotePath=false", "diff", "--cached", "--binary" if patch else "--text", "--no-color", "--no-ext-diff",
                     "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U10", against or base)
         try:
-            diff = diff.decode("utf-8")
+            if not patch: diff = diff.decode("utf-8")
         except UnicodeDecodeError:
             raise HarnessError("review_material_not_text") from None
         yield target, diff
