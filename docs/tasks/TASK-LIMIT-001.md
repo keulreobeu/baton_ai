@@ -13,8 +13,8 @@ scope = ["src/baton/quota_wait.py", "src/baton/inbox.py", "src/baton/execution.p
 acs = ["LIMIT-001-AC-01", "LIMIT-001-AC-02", "LIMIT-001-AC-03", "LIMIT-001-AC-04", "LIMIT-001-AC-05", "LIMIT-001-AC-06", "LIMIT-001-AC-07", "LIMIT-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52498511126 (pull_request, headSha e1ebfcf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
 evidence = "docs/validation/quota-wait.md"
 acs = ["LIMIT-001-AC-01", "LIMIT-001-AC-02", "LIMIT-001-AC-03", "LIMIT-001-AC-04", "LIMIT-001-AC-05", "LIMIT-001-AC-06", "LIMIT-001-AC-07", "LIMIT-001-AC-08"]
 
@@ -31,4 +31,4 @@ Route A. 자동 재실행과 승인 경로를 함께 바꾸는 L3 작업이라 S
 
 ## 남은 일
 
-Windows CI(사용자 결정으로 보류)와 사용자 PC의 첫 실제 실행 확인. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+Windows CI는 2026-12-29에 통과했다. 실제 한도 오류와 재개 확인이 남았고, 그전에는 verified로 올리지 않는다.

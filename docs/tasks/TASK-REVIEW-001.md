@@ -13,8 +13,8 @@ scope = ["src/baton/auto_review.py", "src/baton/cli_providers.py", "src/baton/or
 acs = ["REVIEW-001-AC-01", "REVIEW-001-AC-02", "REVIEW-001-AC-03", "REVIEW-001-AC-04", "REVIEW-001-AC-05", "REVIEW-001-AC-06", "REVIEW-001-AC-07", "REVIEW-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52498511126 (pull_request, headSha e1ebfcf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
 evidence = "docs/validation/auto-review.md"
 acs = ["REVIEW-001-AC-01", "REVIEW-001-AC-02", "REVIEW-001-AC-03", "REVIEW-001-AC-04", "REVIEW-001-AC-05", "REVIEW-001-AC-06", "REVIEW-001-AC-07", "REVIEW-001-AC-08"]
 
@@ -31,4 +31,4 @@ Route A. 외부 실행과 완료 상태 전이를 함께 바꾸는 L3 작업이�
 
 ## 남은 일
 
-Windows CI(사용자 결정으로 보류)와 사용자 PC의 첫 실제 실행 확인. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+Windows CI와 사용자 PC의 첫 실제 교차 검토(Claude 작성, Codex 검토)는 2026-12-29에 통과했다. 지적을 받아 고치는 왕복은 실제 모델로 아직 보지 못했다.

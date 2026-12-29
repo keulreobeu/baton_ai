@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,37 @@ class CLIProviderTests(Base):
         began = time.monotonic(); rc, out, _, stop = run_process([sys.executable, "-c", code], self.root, None, 30, lambda: None, linger=.5)
         self.assertEqual((rc, out.split()[0], stop), (0, "answer", None)); self.assertLess(time.monotonic() - began, 15)
         from baton.isolation import process_alive
+        for _ in range(100):
+            if not process_alive(int(out.split()[1])): break
+            time.sleep(.05)
+        self.assertFalse(process_alive(int(out.split()[1])))
+        # Windows: however late it joins its group, the program runs only after that.
+        if os.name == "nt":
+            from baton.execution import _WindowsJob
+            start, mark, early = _WindowsJob.start, self.temp / "ran.txt", []
+            def late(job, process):
+                time.sleep(1); early.append(mark.exists()); start(job, process)
+            with patch.object(_WindowsJob, "start", late):
+                _, out, _, _ = run_process([sys.executable, "-c", "open(%r,'w').close();" % str(mark) + code], self.root, None, 30, lambda: None, linger=.5)
+            self.assertEqual((early, mark.exists()), ([False], True))
+            for _ in range(100):
+                if not process_alive(int(out.split()[1])): break
+                time.sleep(.05)
+            self.assertFalse(process_alive(int(out.split()[1])))
+        # A program that cannot be started is ended, not left waiting.
+        import baton.execution as execution
+        made, popen = [], subprocess.Popen
+        with patch.object(execution._WindowsJob, "start", side_effect=OSError("refused")), \
+             patch.object(execution.subprocess, "Popen", side_effect=lambda *a, **k: made.append(popen(*a, **k)) or made[-1]), self.assertRaisesRegex(OSError, "refused"):
+            run_process([sys.executable, "-c", "import time; time.sleep(60)"], self.root, None, 30, lambda: None)
+        self.assertNotEqual(made[0].wait(timeout=10), 0)
+        for stream in (made[0].stdin, made[0].stdout, made[0].stderr): stream.close()
+        # The same in a fresh interpreter: the first call must not lose a child that starts at once.
+        fresh = ("import sys; from pathlib import Path; from baton.execution import run_process; "
+                 "print(run_process([sys.executable,'-c',sys.argv[1]],Path('.'),None,30,lambda:None,linger=.5)[1])")
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        inner = subprocess.run([sys.executable, "-c", fresh, code], cwd=self.root, env=dict(os.environ, PYTHONPATH=src), capture_output=True, text=True, timeout=60)
+        self.assertEqual(inner.returncode, 0, inner.stderr); out = inner.stdout
         for _ in range(100):
             if not process_alive(int(out.split()[1])): break
             time.sleep(.05)

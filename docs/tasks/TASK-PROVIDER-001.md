@@ -13,8 +13,8 @@ scope = ["src/baton/subscription.py", "src/baton/cli_providers.py", "src/baton/e
 acs = ["PROVIDER-001-AC-01", "PROVIDER-001-AC-02", "PROVIDER-001-AC-03", "PROVIDER-001-AC-04", "PROVIDER-001-AC-05", "PROVIDER-001-AC-06", "PROVIDER-001-AC-07", "PROVIDER-001-AC-08", "PROVIDER-001-AC-09", "PROVIDER-001-AC-10"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52498511126 (pull_request, headSha e1ebfcf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
 evidence = "docs/validation/provider-chain.md"
 acs = ["PROVIDER-001-AC-01", "PROVIDER-001-AC-02", "PROVIDER-001-AC-03", "PROVIDER-001-AC-04", "PROVIDER-001-AC-05", "PROVIDER-001-AC-06", "PROVIDER-001-AC-07", "PROVIDER-001-AC-08", "PROVIDER-001-AC-09", "PROVIDER-001-AC-10"]
 
@@ -36,4 +36,4 @@ Route A. 새 외부 실행 경로, 과금 차단, 전환 규칙을 함께 바꾸
 
 ## 남은 일
 
-원격 Windows CI, 사용자 PC에서의 첫 실제 실행 확인. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+Windows CI와 사용자 PC의 첫 실제 실행은 2026-12-29에 통과했다([검증 기록](../validation/policy-dashboard.md)의 "첫 실제 실행"). Codex가 작성하는 실제 실행과 실제 한도 전환은 아직 보지 못했다.

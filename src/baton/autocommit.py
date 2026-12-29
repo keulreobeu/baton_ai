@@ -8,8 +8,8 @@ import re
 import subprocess
 import tempfile
 
-from .contracts import HarnessError, SECRET, SENSITIVE_FIELDS, digest, identifier, safe
-from .isolation import check_scope, git, snapshot
+from .contracts import HarnessError, SECRET, SENSITIVE_FIELDS, canonical_path, digest, identifier, safe
+from .isolation import check_scope, git, git_names, snapshot
 
 
 # Python is judged by the AST below: URL text in code is usually a template or fixture.
@@ -60,13 +60,9 @@ def scan_content(content, name=""):
         raise HarnessError("secret_in_commit")
 
 
-def _sync_entries(root, names):
-    for name in names:
-        entry = git(root, "ls-tree", "HEAD", "--", name).strip()
-        if entry:
-            meta = entry.split("\t", 1)[0].split()
-            git(root, "update-index", "--add", "--cacheinfo", meta[0], meta[2], name)
-        else: git(root, "update-index", "--force-remove", "--", name)
+def _sync_entries(root):
+    """The index becomes the new HEAD; every caller has checked that it holds nothing else."""
+    git(root, "reset", "--quiet")  # keeps a sparse checkout, which read-tree would not
 
 
 def _command(root, args, env=None):
@@ -96,7 +92,8 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     if result.get("validation_passed") is not True or not isinstance(expected, dict) or not isinstance(base, str):
         raise HarnessError("autocommit_requires_validation")
     if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
-    check_scope(task, expected); names = eligible_paths(expected)
+    check_scope(task, expected); keys = eligible_paths(expected)
+    spelled = git_names(root, base); names = [spelled.get(key, key) for key in keys]  # Git compares the case of names
     receipt = _receipt(task_id, base, expected)
     trailer = "Harness-Receipt: " + receipt
     head = git(root, "rev-parse", "HEAD").strip()
@@ -105,7 +102,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
             if git(root, "diff", "--cached", "--name-only").strip():
                 if git(root, "diff", "--cached", "--name-only", base).strip():
                     raise HarnessError("autocommit_index_recovery_required")
-                _sync_entries(root, names)
+                _sync_entries(root)
             return {"commit_sha": head, "commit_receipt": receipt, "branch": git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(), "reused": True}
         raise HarnessError("worktree_head_changed")
     if not names: return {"commit_sha": None, "commit_receipt": receipt, "reason": "no_changes"}
@@ -131,7 +128,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         while direct and git(root, "for-each-ref", "refs/heads/" + branch).strip():
             if own_commit(root, branch, task_id, base, expected):  # an approval that stopped after its commit
                 sha = git(root, "rev-parse", branch).strip()
-                git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch); _sync_entries(root, names)
+                git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch); _sync_entries(root)
                 if snapshot(root): raise HarnessError("changes_since_validation")  # its content, not only its message
                 return {"commit_sha": sha, "commit_receipt": receipt, "branch": branch, "reused": True}
             branch = first + "-" + receipt[:8] + ("-" + str(number) if number > 1 else ""); number += 1
@@ -146,7 +143,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         _command(root, ["read-tree", "HEAD"], env)
         _command(root, ["add", *(["--force"] if direct else []), "--pathspec-from-file=" + str(paths), "--pathspec-file-nul"], env)
         staged = _command(root, ["diff", "--cached", "--name-only", "--no-renames", "-z"], env).split("\0")
-        if set(staged) - {""} != set(names): raise HarnessError("autocommit_manifest_mismatch")
+        if {canonical_path(root, name) for name in staged if name} != set(keys): raise HarnessError("autocommit_manifest_mismatch")
         # Recheck after staging to detect edits during Git add/hook preparation.
         if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
         if not direct: _command(root, ["diff", "--cached", "--check"], env)
@@ -156,7 +153,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     current_index = hashlib.sha256(index_path.read_bytes()).hexdigest() if index_path.exists() else None
     synced = current_index == initial_index
     if synced:
-        _sync_entries(root, names)
+        _sync_entries(root)
     return {"commit_sha": sha, "commit_receipt": receipt, "branch": branch, "reused": False, "index_synced": synced}
 
 

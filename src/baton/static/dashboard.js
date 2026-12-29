@@ -23,7 +23,7 @@
       measurement_suspected: "점수를 믿을 수 있는지 의심됩니다", nothing_kept: "남긴 변경이 없습니다", state_changed_since_shown: "화면을 연 뒤 상태가 바뀌었습니다. 다시 확인해 주세요",
       dependency_not_merged: "선행 Task의 변경이 아직 없습니다. 그 브랜치를 병합하세요. 고쳐서 반영했다면 git merge -s ours 브랜치 로 표시할 수 있습니다", dependency_cancelled: "선행 Task가 취소됐습니다", changes_since_validation: "테스트한 뒤 파일이 바뀌었습니다. 다시 검증해 주세요",
       sensitive_commit_path: "커밋할 수 없는 경로(data, logs, 키 등)가 들어 있습니다", secret_in_commit: "비밀값처럼 보이는 내용이 있어 커밋하지 않았습니다", commit_file_too_large: "5MB가 넘는 파일은 커밋하지 않습니다",
-      user_index_not_empty: "작업 폴더에 직접 스테이징한 변경이 있습니다", git_identity_missing: "Git 사용자 이름과 이메일을 먼저 설정해 주세요", autocommit_git_failed: "Git이 커밋하지 못했습니다",
+      user_index_not_empty: "작업 폴더에 직접 스테이징한 변경이 있습니다", ambiguous_file_name: "한 파일을 가리키는 이름이 둘입니다(링크이거나 대소문자만 다른 이름)", git_identity_missing: "Git 사용자 이름과 이메일을 먼저 설정해 주세요", autocommit_git_failed: "Git이 커밋하지 못했습니다",
       worktree_head_changed: "작업 폴더에 다른 커밋이 생겼습니다", autocommit_requires_codex_branch: "작업 폴더가 다른 브랜치로 바뀌었습니다", commit_too_many_files: "파일이 200개를 넘어 커밋하지 않습니다",
       unsafe_commit_path: "작업 폴더 밖을 가리키는 파일이 있습니다", autocommit_manifest_mismatch: "커밋할 파일이 테스트한 파일과 다릅니다", autocommit_index_recovery_required: "작업 폴더의 스테이징 상태를 먼저 정리해야 합니다",
       no_decision_required: "이미 처리된 일입니다" },

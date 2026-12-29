@@ -77,6 +77,51 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((len(profiles), len(set(profiles))), (3, 1))
         self.assertFalse(self.store.auto_commit_setting()["enabled"])
 
+    def test_upper_case_names_are_reviewed_and_committed_as_git_spells_them(self):
+        """Windows manifests are lower case; Git's names are not."""
+        from baton.auto_review import review_copy
+        for name in ("README.md", "Old.md"): (self.root / "tests" / name).write_text("one\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "upper case names")
+        class Mixed(Scripted):
+            def execute(self, task, context, cwd, stop):
+                tests = Path(cwd) / "tests"; (tests / "README.md").write_text("two\n", encoding="utf-8"); (tests / "Old.md").unlink()
+                (tests / "Docs").mkdir(); (tests / "Docs/NewFile.md").write_text("new\n", encoding="utf-8")
+                return super().execute(task, context, cwd, stop)
+        state, result, task = self.go(self.level("strict"), claude=Mixed("claude", self.log), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["clean_check"]["status"]), ("REVIEW_REQUIRED", "passed", "passed"), result)
+        names = ["tests/Docs/NewFile.md", "tests/Old.md", "tests/README.md", "tests/new.txt"]; tree = self.store.get(task)["worktree"]
+        with review_copy(self.store, task, tree, result["base_commit"], result["changed_files"]) as (copy, diff):
+            self.assertEqual(sorted(git(copy, "diff", "--cached", "--name-only", "HEAD").split()), names)
+        for name in names: self.assertIn(f"diff --git a/{name} b/{name}", diff)
+        with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
+        self.assertEqual(self.again(task, codex=self.scripted("codex", PASS))[0], "REVIEW_REQUIRED")
+        branch = self.answered(task)["commit"]["branch"]
+        self.assertEqual(sorted(git(self.root, "diff", "--name-only", "--no-renames", "HEAD", branch).split()), names)
+        self.assertEqual(git(tree, "status", "--porcelain"), "")
+
+    def test_a_file_that_becomes_a_folder_and_a_name_that_is_not_clear(self):
+        (self.root / "tests/old.md").write_text("one\n", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "old file")
+        class Folder(Scripted):
+            def execute(self, task, context, cwd, stop):
+                old = Path(cwd) / "tests/old.md"; old.unlink(); old.mkdir(); (old / "in.md").write_text("two\n", encoding="utf-8")
+                return super().execute(task, context, cwd, stop)
+        _, _, task = self.go(self.level("fast"), claude=Folder("claude", self.log), codex=self.scripted("codex")); tree = self.store.get(task)["worktree"]
+        with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertEqual(self.answered(task)["state"], "COMPLETED")
+        self.assertEqual((git(tree, "status", "--porcelain"), git(tree, "ls-files", "tests/old.md").split()), ("", ["tests/old.md/in.md"]))
+        # Two names of one file: nothing is left out silently.
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        from baton import isolation
+        names = isolation._changed_names
+        with patch.object(isolation, "_changed_names", lambda *a: [*names(*a), "tests/../tests/new.txt"]), patch.object(isolation, "canonical_path", lambda root, name: name.replace("tests/../", "")):
+            with self.assertRaisesRegex(HarnessError, "ambiguous_file_name"): self.answered(task)
+            self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED")
+            result = self.store.get(task)["result"]
+            from baton.auto_review import COPY_ERRORS, review_copy
+            with self.assertRaises(HarnessError) as caught:
+                with review_copy(self.store, task, self.store.get(task)["worktree"], result["base_commit"], result["changed_files"]): pass
+            self.assertIn(str(caught.exception), COPY_ERRORS)
+
     def test_direct_approval_needs_the_validated_files_and_a_level(self):
         _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
         file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; file.write_text("by hand", encoding="utf-8")

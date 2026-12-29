@@ -127,6 +127,13 @@ class RDTests(unittest.TestCase):
         row = self.go([index_flag, self.halt], body=body("EXP-2"))
         self.assertEqual(self.outcomes(row), [("discarded", 0.9, "hypothesis")])
 
+    def test_files_that_cannot_be_copied_exactly_end_the_experiment_not_the_run(self):
+        for number, error in enumerate(("review_copy_unavailable", "ambiguous_file_name")):  # for example links, or two names of one file
+            with patch("baton.auto_review.git_names", side_effect=HarnessError(error)):
+                row = self.go([1.5, self.halt], body=self.body(f"EXP-{number}"))
+            self.assertEqual([(n["outcome"], n["error"]) for n in row["nodes"]], [("discarded", "files_not_reproducible")], error)
+            self.assertEqual(row["result"]["reason"], "pause_requested")
+
     def test_the_critic_is_blind_first_and_reads_only(self):
         self.go([1.5, 1.2, self.halt])
         critics = [e for e in self.log if e["who"] == "critic"]

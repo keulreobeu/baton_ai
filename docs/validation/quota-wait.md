@@ -12,7 +12,7 @@
 | 전체 오프라인 회귀 (`7412ee1`, Python 3.13, 모듈별 병렬 실행) | 990개 실행, 43개 모듈 중 39개 통과. `test_credentials` skip 1 |
 | 나머지 4개 모듈 (`test_verification_shadow`, `test_readset`, `test_handoff_flow_cli`, `test_ci_plan`) | PROVIDER-001 착수 base `f2882f1`에서도 실패하는 25개 시험과 정확히 같은 시험이 실패 |
 | `scripts/check_sdd.py --base f2882f1` | PASS |
-| GitHub Actions Windows 3.11/3.12 | NOT_RUN. 사용자가 문서 3개의 구현이 끝날 때까지 건너뛰기로 결정 |
+| GitHub Actions Windows 3.11/3.12 | run 52498511126 (`e1ebfcf`): plan, 3.11과 3.12 각 1,042개(실패 0, skip 0), gate 모두 success |
 | 사용자 PC의 실제 한도 오류와 재개 | NOT_RUN |
 
 첫 전체 회귀(`cd124b2`)에서 `test_flow_evidence` 1개가 새로 실패했다. `approve`의 내부 호출 형식이 바뀐 탓이며 `7412ee1`에서

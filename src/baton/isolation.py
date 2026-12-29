@@ -113,7 +113,7 @@ def interpreter_cache(name):
     return "__pycache__" in path.parts[:-1] and path.suffix in {".pyc", ".pyo"}
 
 
-def snapshot(root, base="HEAD", *, git_runner=git):
+def _changed_names(root, base, git_runner):
     # numstat compares content even when only the stat cache changed. Its
     # two counts precede the literal pathname, which may itself contain tabs.
     stats = git_runner(root, "-c", "diff.autoRefreshIndex=false", "diff", "--numstat",
@@ -127,8 +127,21 @@ def snapshot(root, base="HEAD", *, git_runner=git):
     ignored = git_runner(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")
     untracked.difference_update(name for name in ignored if interpreter_cache(name))
     names.update(untracked)
+    return sorted(names - {""})
+
+
+def git_names(root, base="HEAD"):
+    """{key in `snapshot`: the name as Git spells it}. Windows keys are lower case, Git's names are not."""
+    names = {}
+    for name in _changed_names(root, base, git):
+        if names.setdefault(canonical_path(Path(root), name), name) != name:  # a link, or two spellings of one file
+            raise HarnessError("ambiguous_file_name")
+    return names
+
+
+def snapshot(root, base="HEAD", *, git_runner=git):
     result = {}
-    for name in sorted(names - {""}):
+    for name in _changed_names(root, base, git_runner):
         name = canonical_path(root, name)
         p = root / name
         if p.is_file():
