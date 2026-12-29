@@ -301,13 +301,14 @@ class Orchestrator:
 
     def finish(self, task, lease, state, **result):
         wiki_due = False
-        if result.get("validation_passed") is True and "changed_files" in result:
-            # REVIEW-001: a review speaks only for the files it saw.
-            stored = self.store.get(task)["result"].get("auto_review")
-            if isinstance(stored, dict) and stored.get("status") != "stale":
-                from .auto_review import manifest_hash
-                if stored.get("manifest_hash") != manifest_hash(result["changed_files"]):
-                    result["auto_review"] = {**stored, "status": "stale"}
+        if "changed_files" in result and "auto_review" not in result:
+            # REVIEW-001: a review speaks only for the files it saw. Open findings stay for the unfinished fix.
+            from .auto_review import outdated
+            stored = self.store.get(task)["result"]
+            review = stored.get("auto_review")
+            if isinstance(review, dict) and (review.get("status") != "changes_requested" or result.get("validation_passed") is True):
+                stale = outdated(review, result["changed_files"], stored.get("base_commit"))
+                if stale: result["auto_review"] = stale
         if result.get("validation_passed") is True and result.get("validation_status") == "not_run":
             # 3rd review R03: no planner test ran, so nothing is recorded as verified.
             result["wiki"] = {"action": "SKIP", "reason": "validation_not_run", "blocking": False}
@@ -461,10 +462,13 @@ class Orchestrator:
                 if kind: continue
                 earlier_authors = list(authors)
                 if provider_name not in authors: authors.append(provider_name)
+                if review and review.get("status") not in {"changes_requested", "stale"}:
+                    review = {**review, "status": "stale"}  # the author is about to change what it covered
                 # Set before dispatch so a crash, Ctrl+C or late error still blocks a plain resume.
                 self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None,
                                   **({"blocked_provider": None, "provider_check": None} if row["result"].get("blocked_provider") else {}),
-                                  "author_providers": authors, **({"provider_index": position} if chain else {}),
+                                  "author_providers": authors, **({"auto_review": review} if review else {}),
+                                  **({"provider_index": position} if chain else {}),
                                   # A session belongs to one provider and must not be resumed by another.
                                   **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if provider_name == "gms" else {})})
                 request = json.loads(json.dumps(task))
@@ -607,7 +611,7 @@ class Orchestrator:
         previous = previous if isinstance(previous, dict) else {}
         history = list(previous.get("history", []))
         fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
-        identity = manifest_hash(manifest)
+        identity = manifest_hash(manifest, base)
 
         def settle(status, reason=None, entry=None, findings=()):
             record = {"status": status, "reason": reason, "fixes": fixes, "manifest_hash": identity,
@@ -621,6 +625,8 @@ class Orchestrator:
             return settle("stopped", "no_changes_after_findings", findings=previous["findings"])
         if validation_status(checks) == "not_run":
             return settle("stopped", "validation_not_run")
+        if not manifest:
+            return settle("stopped", "no_changes_to_review")
         for entry in eligible(task["execution"]["review_providers"], authors):
             name = entry["provider"]
             if (reason := stop()): return settle("stopped", reason)
@@ -630,8 +636,8 @@ class Orchestrator:
                 note("not_installed"); continue
             try:
                 with review_copy(self.store, task_id, tree, base, manifest) as (copy, diff):
-                    context = review_prompt(task, diff, checks)
-                    if context is None: return settle("stopped", "review_material_too_large")
+                    objective, context, missing = review_prompt(task, manifest, diff, checks)
+                    if missing: return settle("stopped", missing)
                     check = getattr(provider, "preflight", None)
                     kind, detail = check(copy, stop) if check else (None, "")
                     if kind in {"not_installed", "auth"}:
@@ -640,7 +646,7 @@ class Orchestrator:
                         note(kind)
                         return settle("stopped", {"billing": "billing_path_blocked", "policy": "provider_policy_blocked"}.get(
                             kind, "login_status_unverified") + ":" + persisted_text(detail)[:300], entry)
-                    request = {"objective": "Review objective of the change:\n" + task["objective"], "_review": True, "_attempt": 1,
+                    request = {"objective": objective, "_review": True, "_attempt": 1,
                                "_model": entry.get("model"), "_effort": entry.get("effort"),
                                "execution": {"sandbox": "read-only", "providers": [entry],
                                              "timeout_seconds": min(task["execution"]["timeout_seconds"], max(1, remaining()))}}
@@ -670,6 +676,9 @@ class Orchestrator:
                 return settle("stopped", "unreadable_verdict", entry)
             verdict, findings = answer
             findings = [{**item, "file": persisted_text(item["file"]), "problem": persisted_text(item["problem"])} for item in findings]
+            if any("[diagnostic redacted]" in item.values() for item in findings):
+                note("findings_redacted")
+                return settle("stopped", "findings_redacted", entry)
             note(verdict)
             if verdict == "PASS": return settle("passed", None, entry)
             return settle("changes_requested" if fixes < MAX_FIX_ROUNDS else "unresolved",
@@ -1040,6 +1049,9 @@ class Orchestrator:
         if len(history) > 20: raise HarnessError("base_history_limit")
         for key in ("candidate", "review_evidence", "integration_evidence", "review_runtime"):
             result.pop(key, None)
+        from .auto_review import outdated
+        stale = outdated(result.get("auto_review"), changes, base_sha)
+        if stale: result["auto_review"] = stale
         result.update(base_commit=base_sha, changed_files=changes, validation_passed=False, validation_status=None,
                       base_history=history, reason="base_adopted_requires_revalidation")
         safe(result)
@@ -1060,7 +1072,9 @@ class Orchestrator:
             before = snapshot(tree); check_scope(task, before)
             # 4th review R402: a new validation replaces the previous result even when it
             # ends by an error or an interruption.
-            self.store.update(task_id, lease, "VALIDATING", result=dict(CLEARED_VALIDATION))
+            from .auto_review import outdated
+            stale = outdated(row["result"].get("auto_review"), before, row["result"].get("base_commit"))
+            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **({"auto_review": stale} if stale else {})})
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
             checks = self.validate(task, tree, stop, stage=stage,

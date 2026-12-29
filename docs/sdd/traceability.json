@@ -2685,6 +2685,14 @@
             },
             {
               "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_copy_left_by_a_killed_run_is_removed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_directory_replaced_by_a_file_can_be_reviewed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_real_adapters_review_read_only"
             }
           ]
@@ -2699,6 +2707,10 @@
             {
               "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_material_that_does_not_fit_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_hidden_or_masked_content_is_never_passed"
             }
           ]
         },
@@ -2708,6 +2720,10 @@
             {
               "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_unreadable_or_contradicting_answers_never_pass"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_masked_finding_goes_to_a_person"
             }
           ]
         },
@@ -2755,6 +2771,10 @@
             {
               "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_a_later_validation_of_other_files_makes_the_review_stale"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_pass_never_survives_a_change"
             },
             {
               "file": "tests/test_auto_review.py",

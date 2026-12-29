@@ -156,7 +156,9 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                      json.dumps({**good, "findings": [{**FINDING, "line": True}]}), json.dumps({**good, "findings": [FINDING] * 21}),
                      f"```json\n{PASS}\n```\n```json\n{CHANGES}\n```"):
             with self.subTest(text=text[:60]): self.assertIsNone(parse_verdict(text))
-        self.assertEqual(parse_verdict(PASS), ("PASS", []))
+        self.assertIsNone(parse_verdict(f"I cannot approve. A pass would look like this:\n```json\n{PASS}\n```\nbut do not use it."))
+        self.assertIsNone(parse_verdict(CHANGES[:-1] + ', "verdict": "PASS", "findings": []}'))
+        self.assertEqual(parse_verdict(PASS), ("PASS", [])); self.assertEqual(parse_verdict(f"```json\n{PASS}\n```"), ("PASS", []))
         self.assertEqual(parse_verdict(f"Here it is.\n```json\n{CHANGES}\n```\n"), ("CHANGES_REQUESTED", [FINDING]))
         state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", "Looks good, PASS"))
         self.assertEqual((state, result["auto_review"]["status"], result["auto_review"]["reason"]), ("REVIEW_REQUIRED", "stopped", "unreadable_verdict"))
@@ -198,11 +200,97 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
 
     def test_material_that_does_not_fit_goes_to_a_person(self):
         task = {"objective": "o", "acceptance_criteria": ["AC1"], "scope": {"allowed_paths": ["tests"]}}
-        self.assertIsNotNone(review_prompt(task, "x" * 80_000, []))
-        self.assertIsNone(review_prompt(task, "x" * 80_001, []))
+        reason = lambda diff, count=1: review_prompt(task, dict.fromkeys(range(count), "h"), diff, [])[2]
+        head = "diff --git a/x b/x\n"
+        self.assertIsNone(reason(head + "+" * (80_000 - len(head))))
+        self.assertEqual(reason(head + "+" * 80_000), "review_material_too_large")
+        self.assertEqual(reason(head + "+\0"), "review_material_not_text")
+        self.assertEqual(reason(head, 2), "review_material_incomplete")
+        self.assertEqual(reason(head + "+-----BEGIN RSA PRIVATE KEY-----\n+more"), "review_material_redacted")
+        self.assertIsNone(reason(head + '+password = "abc"\n+more\n'))
+        self.assertEqual(review_prompt({**task, "objective": "-----BEGIN RSA PRIVATE KEY-----"}, {"x": "h"}, head, [])[2], "review_material_redacted")
         with patch.object(auto_review, "MAX_DIFF_BYTES", 5):
             _, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
         self.assertEqual((result["auto_review"]["reason"], self.roles()), ("review_material_too_large", [("claude", "author")]))
+
+    def author(self, action):
+        """A Claude author whose edit is `action(cwd)`."""
+        provider = self.scripted("claude", write=False); original = provider.execute
+        def execute(task, context, cwd, stop):
+            action(Path(cwd)); return original(task, context, cwd, stop)
+        provider.execute = execute
+        return provider
+
+    def test_hidden_or_masked_content_is_never_passed(self):
+        """Independent review P1-1 and P2-1: a part the reviewer cannot see must not be approved."""
+        def key(cwd):
+            (cwd / "tests/a.py").write_text('M="-----BEGIN RSA PRIVATE KEY-----"\n', encoding="utf-8")
+            (cwd / "tests/z.py").write_text("BACKDOOR=1\n", encoding="utf-8")
+        def binary(cwd): (cwd / "tests/z.bin").write_bytes(b"\0\xff\1")
+        for action, reason in ((key, "review_material_redacted"), (binary, "review_material_not_text"), (lambda cwd: None, "no_changes_to_review")):
+            _, result, _ = self.go(claude=self.author(action), codex=self.scripted("codex", PASS))
+            self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"]), ("stopped", reason))
+        def attributes(cwd):
+            (cwd / "tests/.gitattributes").write_text("*.py -diff\n", encoding="utf-8")
+            (cwd / "tests/z.py").write_text("BACKDOOR=1\n", encoding="utf-8")
+        for name, value in (("color.ui", "always"), ("diff.noprefix", "true")): git(self.root, "config", name, value)
+        _, result, _ = self.go(claude=self.author(attributes), codex=self.scripted("codex", PASS))
+        self.assertEqual(result["auto_review"]["status"], "passed")
+        self.assertIn("+BACKDOOR=1", self.log[-1]["context"])
+        self.assertIn("diff --git a/tests/z.py b/tests/z.py", self.log[-1]["context"]); self.assertNotIn("\x1b", self.log[-1]["context"])
+
+    def test_a_masked_finding_goes_to_a_person(self):
+        masked = json.dumps({"verdict": "CHANGES_REQUESTED", "findings": [{**FINDING, "problem": "the password: field is stored unhashed in save()"}]})
+        _, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", masked))
+        self.assertEqual((result["auto_review"]["reason"], len(self.log)), ("findings_redacted", 2))
+
+    def test_a_directory_replaced_by_a_file_can_be_reviewed(self):
+        (self.root / "tests/old").mkdir(); (self.root / "tests/old/a.txt").write_text("a", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-qm", "old")
+        def replace(cwd):
+            (cwd / "tests/old/a.txt").unlink(); (cwd / "tests/old").rmdir(); (cwd / "tests/old").write_text("file", encoding="utf-8")
+        _, result, _ = self.go(claude=self.author(replace), codex=self.scripted("codex", PASS))
+        self.assertEqual(result["auto_review"]["status"], "passed")
+
+    def test_a_copy_left_by_a_killed_run_is_removed(self):
+        body = self.review_body(); left = []
+        original = auto_review._remove
+        with patch.object(auto_review, "_remove", side_effect=lambda store, target: left.append(target)):
+            self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual(self.leftovers(), left)
+        manifest = self.store.get(body["task_id"])["result"]["changed_files"]
+        source = self.store.get(body["task_id"])["worktree"]
+        with auto_review.review_copy(self.store, body["task_id"], source, git(self.root, "rev-parse", "HEAD").strip(), manifest) as (copy, _):
+            self.assertEqual(self.leftovers(), [copy])
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_pass_never_survives_a_change(self):
+        """Independent review P2-2: also when the later run or validation fails."""
+        providers = {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)}
+        body = self.review_body(); self.store.create(body); runner = Orchestrator(self.store, providers); runner.run(body["task_id"])
+        tree = Path(self.store.get(body["task_id"])["worktree"])
+        (tree / "tests/test_bad.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+        runner.verify(body["task_id"])
+        row = self.store.get(body["task_id"])
+        self.assertEqual((row["state"], row["result"]["auto_review"]["status"]), ("FAILED", "stale"))
+        # A pause right after the PASS was stored, then an author run that fails.
+        body = self.review_body(max_attempts=3); self.store.create(body)
+        real = self.store.update
+        def update(task, lease, state, **values):
+            row = real(task, lease, state, **values)
+            if (values.get("result") or {}).get("auto_review", {}).get("status") == "passed": self.store.control(task, "pause")
+            return row
+        runner = Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)})
+        with patch.object(self.store, "update", side_effect=update): runner.run(body["task_id"])
+        self.assertEqual(self.store.get(body["task_id"])["state"], "PAUSED")
+        self.store.ready(body["task_id"])
+        broken = self.scripted("claude"); broken.execute = lambda *a: ExecutionResult("error", "unknown")
+        Orchestrator(self.store, {"claude": broken}).run(body["task_id"])
+        row = self.store.get(body["task_id"])
+        self.assertEqual((row["state"], row["result"]["auto_review"]["status"]), ("BLOCKED", "stale"))
+        record = {"status": "passed", "manifest_hash": auto_review.manifest_hash({"a": "h"}, "base1")}
+        self.assertIsNone(auto_review.outdated(record, {"a": "h"}, "base1"))
+        self.assertEqual(auto_review.outdated(record, {"a": "h"}, "base2")["status"], "stale")
 
     def test_a_later_validation_of_other_files_makes_the_review_stale(self):
         runner = Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)})
