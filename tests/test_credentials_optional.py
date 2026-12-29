@@ -46,6 +46,12 @@ class CredentialsOptionalTests(unittest.TestCase):
 
 
 class SavedTaskTests(unittest.TestCase):
+    def test_settings_that_switched_gms_off_still_work(self):
+        (self.root / "tooling").mkdir()
+        (self.root / "tooling/baton-adapters.json").write_text('{"disabled_ais": ["gms"]}', encoding="utf-8")
+        self.saved(preferred_provider="mock")
+        self.assertEqual(self.run_task()["state"], "REVIEW_REQUIRED")
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -79,7 +85,7 @@ class SavedTaskTests(unittest.TestCase):
         self.assertEqual(len(self.store.tasks()), 1)
         result = self.run_task()
         self.assertEqual((result["state"], result["result"]["reason"], result["result"]["blocked_provider"]), ("BLOCKED", "provider_removed", "gms"))
-        self.assertNotIn("provider", result["result"])
+        self.assertNotIn("provider", result["result"]); self.assertEqual(result["attempt"], 0)  # no try is used up
         self.store.configure("TASK-ONE", provider="mock"); self.store.ready("TASK-ONE")  # a person picks another AI
         self.assertEqual(self.run_task()["state"], "REVIEW_REQUIRED")
 

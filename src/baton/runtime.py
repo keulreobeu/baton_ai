@@ -110,6 +110,11 @@ def register_workspace(store, binding, expected_base, *, finished=False):
     return path
 
 
+def _fits_command_line(prompt):
+    """Orca takes the prompt as an argument. Windows allows 32,767 UTF-16 units for the whole line, escapes included."""
+    return len(subprocess.list2cmdline([prompt]).encode("utf-16-le")) // 2 <= 30000
+
+
 class OrcaCLI:
     """Strict adapter for the documented full worker-show projection.
 
@@ -529,7 +534,10 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
                 raise HarnessError("orca_workspace_base_changed")
             assert_workspace_root(store, context_tree)
             check_scope(task, snapshot(context_tree, base=base))
-            prompt += pack_context(task, context_tree, keys=not review)
+            prompt += pack_context(task, context_tree)
+            if not review:
+                from .credential_registry import with_keys
+                prompt = with_keys(prompt, _fits_command_line)
             if review:
                 # SCOPE-PATH-001-AC-04: prompt text only; review_report and evidence checks stay as they are.
                 prompt += ("\nThis is verification, not implementation. Do not edit or commit. Send your worker_done report"

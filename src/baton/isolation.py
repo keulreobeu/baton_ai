@@ -188,11 +188,9 @@ def pack_context(task, root, previous=None, *, keys=False):
         sections.append("File: " + name + "\n" + text)
     context = "\n\n".join(sections)
     safe(context)
-    size = len(context.encode("utf-8"))
-    if size > 32000: raise HarnessError("context_too_large")
+    fits = lambda text: len(text.encode("utf-8")) <= 32000
+    if not fits(context): raise HarnessError("context_too_large")
     if keys:
-        # Last, and only in the room that is left: a long list must not stop a Task that fits without it.
-        from .credential_registry import MAX_SECTION_BYTES, task_section
-        section = task_section(min(MAX_SECTION_BYTES, 32000 - size - 2))
-        if section: context += "\n\n" + section
+        from .credential_registry import with_keys
+        return with_keys(context, fits)
     return context

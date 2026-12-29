@@ -5,8 +5,9 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sqlite3
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -19,6 +20,7 @@ from baton.execution import MockProvider, redact
 from baton.isolation import git, pack_context
 from baton.managed import ManagedStore
 from baton.orchestrator import Orchestrator
+from baton.runtime import _fits_command_line
 from baton.subscription import billing_findings, strip_env
 
 try:
@@ -67,18 +69,34 @@ class RegistryTests(Base):
             for hidden in (SECRET, "id-0", "ciphertext", "nonce", "••", str(self.path)): self.assertNotIn(hidden, text)
 
     def test_names_that_look_like_secrets_are_hidden(self):
-        for name in ("sk-abcdefghijklmnop", "password: hunter2", "Bearer abc", "AKIAABCDEFGHIJKLMNOP", "a1B2" * 10):
+        for name in ("sk-abcdefghijklmnop", "password: hunter2", "Bearer abc", "AKIAABCDEFGHIJKLMNOP", "a1B2" * 10, "5a4b6c7d8e9f0a1b2c3d4e5f6a7b8c"):
             self.fill((name, "generic"), folder=name)
             text = registry.task_section()
             self.assertNotIn(name, text); self.assertIn(registry.HIDDEN, text)
             self.assertEqual(registry.registered()["keys"][0]["folder"], registry.HIDDEN)
             safe(text); self.assertEqual(redact(text), text)
 
+    def test_one_odd_name_hides_only_itself(self):
+        self.fill(("password:", "generic"), ("네이버 API_KEY=", "generic"), ("지도 검색", "kakao_local"), ("backend-2026-production-key", "generic"))
+        text = registry.task_section()
+        for name, shown in (("password:", False), ("API_KEY=", False), ("지도 검색", True), ("backend-2026-production-key", True)):
+            self.assertEqual(name in text, shown, name)
+        self.assertEqual((text.count('"alias"'), text.count(registry.HIDDEN)), (4, 2))
+
+    def test_the_list_never_makes_an_orca_command_too_long(self):
+        self.fill(*[(f"키 {n:02}", "molit_trade_detail") for n in range(50)])
+        for size in (0, 24000, 29000, 29900, 31000):
+            prompt = ('"q" ' * size)[:size]
+            text = registry.with_keys(prompt, _fits_command_line)
+            self.assertTrue(text == prompt or len(subprocess.list2cmdline([text])) <= 30000, size)
+        self.assertIn("Registered API keys", registry.with_keys("x" * 28000, _fits_command_line))
+        self.assertEqual(registry.with_keys("x" * 29900, _fits_command_line), "x" * 29900)
+
     def test_a_long_list_becomes_a_count_and_never_stops_a_task(self):
         self.fill(*[(f"{n:03} " + "가" * 70, "generic") for n in range(60)])
         self.assertEqual((registry.registered()["total"], len(registry.registered()["keys"])), (60, 50))
         text = registry.task_section()
-        self.assertLessEqual(len(text.encode()), registry.MAX_SECTION_BYTES)
+        self.assertLessEqual(len(text.encode()), registry.SECTION_BYTES[0])
         listed = text.count('"alias"'); self.assertGreater(listed, 0)
         self.assertIn(f"{60 - listed} more registered", text)
         plain = pack_context(TASK, self.root)
@@ -100,7 +118,14 @@ class RegistryTests(Base):
             self.path.write_bytes(content)
             self.assertEqual(registry.registered()["status"], "unreadable")
             self.assertIn("could not be read", pack_context(TASK, self.root, keys=True))
-        self.path.unlink(); self.fill(("a", "generic"))
+        self.path.unlink(); self.path.mkdir()
+        self.assertEqual(registry.registered()["status"], "unreadable")
+        self.path.rmdir(); self.fill(("a", "generic"))
+        with patch.object(registry.os, "lstat", side_effect=PermissionError):
+            self.assertEqual(registry.registered()["status"], "unreadable")
+        with patch.object(registry, "vault_path", lambda: None):
+            for name, status in (("nt", "unreadable"), ("posix", "ok")):
+                with patch.object(registry, "os", SimpleNamespace(name=name)): self.assertEqual(registry.registered()["status"], status)
         with contextlib.closing(sqlite3.connect(self.path, isolation_level=None)) as holder:
             holder.execute("BEGIN EXCLUSIVE")
             self.assertEqual(registry.registered()["status"], "unreadable")
@@ -180,6 +205,11 @@ class RealVaultTests(Base):
 
 
 class VaultPathTests(unittest.TestCase):
+    def test_local_and_shared_folders_open_read_only(self):
+        for path, uri in ((PureWindowsPath("C:/사용자/a #1/c.sqlite3"), "file:///C:/%EC%82%AC%EC%9A%A9%EC%9E%90/a%20%231/c.sqlite3?mode=ro"),
+                          (PureWindowsPath("//server/share/c.sqlite3"), "file:////server/share/c.sqlite3?mode=ro")):
+            self.assertEqual(registry._uri(SimpleNamespace(absolute=lambda path=path: path)), uri)
+
     def test_the_path_is_the_users_own_or_nothing(self):
         from tests import real_vault_path
         with patch.object(registry, "sys", SimpleNamespace(platform="linux")), patch.object(registry, "os", SimpleNamespace(name="posix", environ={})):

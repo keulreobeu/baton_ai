@@ -12,4 +12,4 @@ except ImportError:
     pass  # the contract checks alone run without the package
 else:
     real_vault_path = credential_registry.vault_path
-    credential_registry.vault_path = lambda: None
+    credential_registry.vault_path = lambda: Path(tempfile.gettempdir()) / "baton-tests-without-a-vault/credentials.sqlite3"

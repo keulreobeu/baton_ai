@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
-from .providers import EFFORTS, PROVIDERS, listed, single
+from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
 PAYLOAD_LIMIT = 128_000  # contracts.safe's size limit
 
@@ -20,7 +20,6 @@ TERMINAL = {"COMPLETED", "CANCELLED"}
 STATES = ACTIVE | TERMINAL | {"CREATED", "READY", "REVIEW_REQUIRED", "FAILED", "BLOCKED", "PAUSED",
                             "QUOTA_EXHAUSTED", "WAITING_FOR_PROVIDER", "WAITING_FOR_APPROVAL", "INTERRUPTED"}
 ORCA_PROVIDERS = {"codex", "claude", "antigravity"}  # Orca starts these itself, so it does not follow the registry
-REMOVED_PROVIDERS = {"gms"}  # saved Tasks may still name these; new ones may not, and none of them runs (VAULT-001)
 PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 
 
@@ -415,8 +414,10 @@ class ManagedStore:
                     raise HarnessError("dependency_not_completed")
             if (not validation_only and r["attempt"] >= body["execution"]["max_attempts"]) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
                 raise HarnessError("execution_budget_exhausted")
+            # A removed AI never starts, so finding that out must not use up a try.
+            counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
-            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), 0 if validation_only else 1, task))
+            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), int(counted), task))
             self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid()})
         return self.get(task)
 

@@ -3670,6 +3670,10 @@
               "symbol": "SavedTaskTests.test_uncertain_failure_requires_operator_review"
             },
             {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "SavedTaskTests.test_settings_that_switched_gms_off_still_work"
+            },
+            {
               "file": "tests/test_credential_import.py",
               "symbol": "ImportTests.test_original_and_every_spending_record_are_left_alone"
             }
@@ -3705,7 +3709,15 @@
             },
             {
               "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_one_odd_name_hides_only_itself"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
               "symbol": "RegistryTests.test_a_long_list_becomes_a_count_and_never_stops_a_task"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_the_list_never_makes_an_orca_command_too_long"
             }
           ]
         },
@@ -3719,6 +3731,10 @@
             {
               "file": "tests/test_credential_registry.py",
               "symbol": "RegistryTests.test_the_command_and_the_mcp_tool_tell_the_same"
+            },
+            {
+              "file": "tests/test_flow_runtime.py",
+              "symbol": "FlowRuntimeTests.test_orca_author_independent_review_integration_and_completion"
             },
             {
               "file": "tests/test_credential_registry.py",
@@ -3736,6 +3752,10 @@
             {
               "file": "tests/test_credential_registry.py",
               "symbol": "RegistryTests.test_an_unreadable_vault_is_not_reported_as_empty"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "VaultPathTests.test_local_and_shared_folders_open_read_only"
             },
             {
               "file": "tests/test_credential_registry.py",

@@ -21,6 +21,7 @@ REFUSED = {"billing": "billing_path_blocked", "policy": "provider_policy_blocked
 ERRORS = {"quota", "quota_exhausted", "auth", "not_installed", "permission", "rate_limit", "network", "timeout",
           "uncertain", "budget", "unavailable", "unknown"}
 STOPS = {"pause", "cancel", "stop"}
+REMOVED_PROVIDERS = {"gms"}  # saved Tasks and settings may still name these; new Tasks may not, and none of them runs (VAULT-001)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
