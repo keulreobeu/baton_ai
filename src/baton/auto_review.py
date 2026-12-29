@@ -160,6 +160,12 @@ class Material:
     diff: str
     checks: str  # JSON of the checks the harness ran
 
+    def shown_in(self, prompt):
+        """Whether one prompt holds all of it; criteria and paths may be written as JSON."""
+        items = [*self.acceptance_criteria, *self.allowed_paths]
+        return (all(part in prompt for part in (self.objective, self.diff, self.checks))
+                and all(item in prompt or json.dumps(item, ensure_ascii=False)[1:-1] in prompt for item in items))
+
 
 def review_material(task, manifest, diff, checks):
     """(material, None), or (None, reason) when any part would be missing."""

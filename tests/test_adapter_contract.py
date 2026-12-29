@@ -227,6 +227,11 @@ class Tasks(Base):
         self.assertIn("unsupported_provider", output.getvalue())  # a known name, only not one that runs without `providers`
         self.assertIn("fourth", authors())
         self.assertIn("FOURTH_API_KEY", strip_env()); self.assertIn("FOURTH_API_KEY", strip_env("claude"))
+        from baton.execution import GMSProvider, RunRequest
+        with patch.object(GMSProvider, "availability", return_value={"available": True}), patch("baton.execution._load_gms", return_value=(None, lambda *a, **k: {}, None)), \
+                patch("baton.execution.run_process", return_value=(1, "", "", None)) as child:
+            self.assertEqual(GMSProvider().execute(RunRequest("o", cwd=self.root, draft={"task_id": "T"}), lambda: None).error, "uncertain")
+        self.assertIn("FOURTH_API_KEY", child.call_args.kwargs["env_remove"])
         with patch.dict(PROVIDERS):
             del PROVIDERS["fourth"]
             with self.assertRaisesRegex(HarnessError, "unsupported_provider"): validate(self.body("fourth"), self.root)
@@ -240,8 +245,14 @@ class Tasks(Base):
         state, result = self.go("claude", author_report=True)
         self.assertEqual((state, result["author_report"]), ("REVIEW_REQUIRED", {"status": "received", **good, "provider": "claude"}))
         self.assertIn(author_report.GUIDE, self.runs("claude")[0]["stdin"])
+        for text, status in ((block(json.dumps({"notes": ["mail someone@example.invalid"]})), "sensitive"), (block('{"notes": "someone@example.invalid"}'), "invalid")):
+            with self.subTest(status=status):
+                self.plan("claude", text=text, write="tests/new.txt"); _, result = self.go("claude", author_report=True)
+                self.assertEqual((result["author_report"]["status"], result["summary"]), (status, f"Done.\n[baton-report dropped: {status}]"))
+                self.assertNotIn("someone@", json.dumps(self.store.events()))
+        self.plan("claude", text="Done.", write="tests/new.txt"); before = len(self.runs("claude"))
         state, result = self.go("claude")
-        self.assertNotIn("author_report", result); self.assertNotIn("baton-report", self.runs("claude")[1]["stdin"])
+        self.assertNotIn("author_report", result); self.assertNotIn("baton-report", self.runs("claude")[before]["stdin"])
         with self.assertRaisesRegex(HarnessError, "invalid_author_report"): validate(self.body("claude", author_report="yes"), self.root)
         for text, status in (("no block", "none"), (block("{}"), "invalid"), (block('{"approved": true}'), "invalid"), (block('{"notes": "a"}'), "invalid"),
                              (block('{"question": ""}'), "invalid"), (block('{"question": "a", "question": "b"}'), "invalid"), (block("[" * 9000), "invalid"),
@@ -281,6 +292,15 @@ class Tasks(Base):
         self.personal({"knowledge_sources": ["wiki"]}, project=True); self.assertEqual(knowledge_sources(self.root), ("wiki",))
         self.personal({"knowledge_sources": ["rd", "memory"]}); self.assertEqual(knowledge_sources(self.root), ("rd", "memory"))
         with patch.dict(KNOWLEDGE, wiki=lambda *a, **k: self.fail("asked")): self.assertEqual(search(self.root, "word")["status"], "ok")
+
+    def test_a_linked_settings_folder_is_refused(self):
+        other = self.home / "elsewhere"; other.mkdir(parents=True); (other / "baton-adapters.json").write_text("{}", encoding="utf-8")
+        link = self.root / "tooling"
+        if os.name == "nt":  # a junction needs no special right
+            import _winapi
+            _winapi.CreateJunction(str(other), str(link))
+        else: link.symlink_to(other, target_is_directory=True)
+        with self.assertRaisesRegex(HarnessError, "invalid_adapter_settings"): disabled_ais(self.root)
 
     def test_settings_in_a_task_workspace_change_nothing(self):
         self.personal({"disabled_ais": ["claude"]}, project=True); git(self.root, "add", "."); git(self.root, "commit", "-q", "-m", "settings")

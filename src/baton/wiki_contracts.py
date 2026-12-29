@@ -41,9 +41,18 @@ def date(value):
         raise HarnessError("wiki_invalid_date") from None
 
 
+def _texts(value):
+    if isinstance(value, str): yield value
+    elif isinstance(value, dict):
+        for pair in value.items(): yield from _texts(list(pair))
+    elif isinstance(value, (list, tuple)):
+        for item in value: yield from _texts(item)
+
+
 def scan(value):
     safe(value)
-    if PRIVATE.search(encode(value)):
+    # Each text by itself: JSON writes a line break as "\\n", whose letter would hide the start of a number.
+    if PRIVATE.search(encode(value)) or any(PRIVATE.search(text) for text in _texts(value)):
         raise HarnessError("wiki_sensitive_content")
 
 

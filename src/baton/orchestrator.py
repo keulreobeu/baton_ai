@@ -528,15 +528,15 @@ class Orchestrator:
                 if reason:
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", changed_files=after, reason=reason, **uncertain)
                 # Provider output is sanitized a second time at the persistence boundary.
-                summary = persisted_text(outcome.summary)[:12000]
+                # The report is read before the summary is cut: it stands at the end of the answer.
+                report = author_report.read(outcome.summary) if reports else None
+                summary = persisted_text(author_report.without_dropped(outcome.summary, report) if report else outcome.summary)[:12000]
                 self.store.update(task_id, lease, "RUNNING", result={"session_id": outcome.session_id,
                                   "usage": outcome.usage, "summary": summary, "changed_files": after,
                                   "provider_events": outcome.events[-100:], **uncertain,
-                                  # Read before the summary above is cut: the report stands at the end of the answer.
-                                  **({"author_report": {**author_report.read(outcome.summary), "provider": provider_name}} if reports else {})})
-                if reports:
-                    stored = self.store.get(task_id)["result"]
-                    notes = knowledge_use.keep_notes(self.store.root, task_id, provider_name, stored["author_report"], stored.get("memory_notes"))
+                                  **({"author_report": {**report, "provider": provider_name}} if report else {})})
+                if report:
+                    notes = knowledge_use.keep_notes(self.store.root, task_id, provider_name, report, self.store.get(task_id)["result"].get("memory_notes"))
                     try:
                         if notes: self.store.update(task_id, lease, "RUNNING", result={"memory_notes": notes})
                     except HarnessError as exc:
@@ -675,11 +675,11 @@ class Orchestrator:
                 note("reviewer_not_independent"); continue
             if provider is None:
                 note("not_installed"); continue
-            ended, runs, touched = None, 0, False
+            ended, runs, touched, shown = None, 0, False, False
 
             def ask(objective, context):
                 """The answer of one checked, read-only run in the copy. The first failure ends the review, whatever the reviewer returns."""
-                nonlocal ended, runs
+                nonlocal ended, runs, touched, shown
                 if ended: return None
                 if problem := prompt_problem(objective, context):
                     ended = (problem, problem, False); return None
@@ -695,7 +695,12 @@ class Orchestrator:
                 outcome = checked.run(request)
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
-                if outcome.status == "success": return outcome.summary
+                # After every run: a later one could put back what this one changed.
+                touched = touched or snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
+                if touched: ended = ("changed_files", "reviewer_changed_files", False); return None
+                if outcome.status == "success":
+                    shown = shown or material.shown_in(objective + "\n" + context)
+                    return outcome.summary
                 error = outcome.error or "unknown"
                 shown = error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown"
                 ended = (shown, "review_failed:" + shown, error in NEXT_REVIEWER)
@@ -705,7 +710,6 @@ class Orchestrator:
                     material, missing = review_material(task, manifest, diff, checks)
                     if missing: return settle("stopped", missing)
                     answer = reviewer.review(material, ask)
-                    if runs: touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
             except (HarnessError, OSError) as exc:
                 if isinstance(exc, HarnessError) and str(exc) not in COPY_ERRORS: raise
                 reason = str(exc) if str(exc).startswith("review_material_") else "review_copy_unavailable"
@@ -725,6 +729,9 @@ class Orchestrator:
                 note("unreadable_verdict")
                 return settle("stopped", "unreadable_verdict", entry)
             verdict, findings = answer
+            if verdict == "PASS" and not shown:
+                note("review_material_not_shown")  # an AI that never saw the whole change cannot pass it
+                return settle("stopped", "review_material_not_shown", entry)
             findings = [{**item, "file": persisted_text(item["file"]), "problem": persisted_text(item["problem"])} for item in findings]
             if any("[diagnostic redacted]" in item.values() for item in findings):
                 note("findings_redacted")

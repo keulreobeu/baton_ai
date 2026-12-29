@@ -123,6 +123,20 @@ class KnowledgeTests(unittest.TestCase):
                 self.assertEqual({e["source"] for e in found["results"]}, set(paths) - ({name} - {"wiki"}))
                 self.assertEqual(paths[name].read_bytes(), b"not a database, only text" * 40); paths[name].write_bytes(kept)
 
+    def test_a_damaged_experiment_history_is_named(self):
+        self.experiment(); path = self.root / ".local_runtime/harness-managed/state.sqlite3"
+        for line in ("INSERT INTO rd_events(experiment_id,kind,body,at) VALUES('EXP-1','x','{}',1e300)", "DROP TABLE rd_nodes"):
+            c = sqlite3.connect(path)
+            try: c.execute(line); c.commit()
+            finally: c.close()
+            with self.subTest(line=line): self.assertEqual(self.search()["failed"], [{"source": "rd", "error": "rd_history_unreadable"}])
+
+    def test_a_number_at_the_start_of_a_line_is_still_private(self):
+        from baton.wiki_contracts import scan
+        for value in ("연락처\n010-1234-5678", {"a": ["x\n010-1234-5678"]}, {"\t010-1234-5678": 1}):
+            with self.subTest(value=value), self.assertRaisesRegex(HarnessError, "wiki_sensitive_content"): scan(value)
+        scan({"a": "줄\n버전 010"})
+
     def test_a_writer_at_work_neither_blocks_nor_is_disturbed(self):
         self.page(); self.note("로그인 만료"); self.experiment()
         writer = MemoryStore(self.root, home=self.home)
@@ -203,6 +217,12 @@ class KnowledgeTests(unittest.TestCase):
         found, = self.search(root=tree, sources=["wiki"])["results"]
         self.assertEqual((found["id"], found["insertable"]), (page, True)); self.assertFalse((tree / ".local_runtime").exists())
         with self.assertRaisesRegex(HarnessError, "wiki_original_folder_required"): Wiki(tree)
+        policy = self.root / "docs/wiki/LIFECYCLE_POLICY.md"; at_tree = lambda: assess(SimpleNamespace(root=tree), "T", {})
+        self.assertEqual(at_tree()["reason"], "wiki_policy_not_enabled")
+        policy.write_text("p", encoding="utf-8")  # only the original folder has it
+        self.assertEqual((at_tree()["reason"], at_tree()["blocking"]), ("wiki_original_folder_required", True)); policy.unlink()
+        with self.assertRaisesRegex(HarnessError, "wiki_original_folder_required"): Wiki(self.root / "docs")
+        self.assertFalse((self.root / "docs/.local_runtime").exists())
         (tree / "docs/wiki").mkdir(exist_ok=True); (tree / "docs/wiki/LIFECYCLE_POLICY.md").write_text("p", encoding="utf-8")
         self.assertEqual(assess(SimpleNamespace(root=tree), "T", {})["reason"], "wiki_original_folder_required")
         with patch("baton.wiki.original_folder", side_effect=HarnessError("memory_not_git_repository")), \
@@ -264,6 +284,8 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(shown(), "export_or_review_pending"); sql("UPDATE outbox SET revision=-1 WHERE id='w'"); self.assertIsNone(shown())  # an older review
         sql("UPDATE pages SET revision=2"); self.assertEqual(shown(), "wiki_state_differs"); sql("UPDATE pages SET revision=1")
         self.assertIsNone(shown())
+        body = sqlite3.connect(state); kept = body.execute("SELECT body FROM pages").fetchone()[0]; body.close()
+        sql("UPDATE pages SET body='[]'"); self.assertEqual(shown(), "wiki_state_differs"); sql("UPDATE pages SET body=?", kept); self.assertIsNone(shown())
         sql("DELETE FROM pages"); self.assertEqual(shown(), "not_in_wiki_state")
         state.unlink(); self.assertEqual(shown(), "wiki_state_missing"); self.assertFalse(state.exists())
 

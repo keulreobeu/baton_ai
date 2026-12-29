@@ -75,9 +75,11 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
             def __init__(self, names, act): self.names, self.act, self.seen = names, act, []
             def uses(self, entry): return self.names or ()
             def review(self, material, ask): self.seen.append(material); return self.act(ask)
-        asked = lambda ask: ask("o", "c")
+        def asked(ask):
+            shown = []; CLIReview().review(tool.seen[-1], lambda *parts: shown.append(parts)); return ask(*shown[0])
         limit = ExecutionResult("error", "quota")
         cases = [(("codex",), lambda ask: (asked(ask), ("PASS", []))[1], PASS, "passed", None, "PASS"),
+                 (("codex",), lambda ask: (ask("o", "c"), ("PASS", []))[1], PASS, "stopped", "review_material_not_shown", "review_material_not_shown"),
                  (("codex",), lambda ask: (asked(ask), ("CHANGES_REQUESTED", []))[1], PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),
                  (("codex",), lambda ask: "PASS", PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),
                  (("codex",), lambda ask: ("PASS", []), PASS, "stopped", "unreadable_verdict", "unreadable_verdict"),  # no AI ran
@@ -92,6 +94,20 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                 self.assertEqual((review["status"], review["reason"], review["history"][-1]["outcome"]), (status, reason, outcome))
                 for material in tool.seen: self.assertNotIn("claude", repr(material).replace("claude 1", ""))
         self.assertEqual(self.leftovers(), [])
+
+    def test_a_change_that_a_second_run_puts_back_is_still_seen(self):
+        class Tool:
+            external_calls = False
+            def uses(self, entry): return ("codex",)
+            def review(self, material, ask):
+                shown = []; CLIReview().review(material, lambda *parts: shown.append(parts))
+                for _ in range(2): ask(*shown[0])
+                return "PASS", []
+        def flip(folder):
+            path = folder / "tests/new.txt"; path.write_text("changed" if path.read_text(encoding="utf-8") == "claude 1" else "claude 1", encoding="utf-8")
+        with patch.dict(REVIEWERS, cli=Tool()):
+            review = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS, PASS, on_review=flip))[1]["auto_review"]
+        self.assertEqual((review["status"], review["reason"], self.roles().count(("codex", "review"))), ("stopped", "reviewer_changed_files", 1))
 
     def test_a_reviewer_that_calls_out_by_itself_is_not_listed(self):
         with self.assertRaisesRegex(HarnessError, "reviewer_external_calls_forbidden"): reviewers(other=object())

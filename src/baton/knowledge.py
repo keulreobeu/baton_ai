@@ -141,6 +141,7 @@ class WikiKnowledge(_Source):
         if state is None: return "wiki_state_missing"
         if page["id"] not in state: return "not_in_wiki_state"
         revision, exported, body, waiting = state[page["id"]]
+        if not isinstance(body, dict): return "wiki_state_differs"
         if file_hash != exported: return "manual_edit_conflict"
         if waiting: return "export_or_review_pending"
         if revision != page["revision"] or any(body.get(key) != page.get(key) for key in ("status", "sections", "sources", "review_at")): return "wiki_state_differs"
@@ -182,7 +183,7 @@ class WikiKnowledge(_Source):
             result.append(_entry("wiki", page["id"], page["title"], text, "unconfirmed_wiki" if doubt else "reviewed_wiki", page["revision"],
                                  page.get("updated_at") or page["verified_at"], insertable=not doubt, unconfirmed=doubt, path=path.relative_to(home).as_posix()))
         for name, (_, exported, body, _) in (state or {}).items():
-            if exported and name not in seen and body.get("status") == "ACTIVE": self.excluded["missing_file"] += 1
+            if exported and name not in seen and isinstance(body, dict) and body.get("status") == "ACTIVE": self.excluded["missing_file"] += 1
         return result
 
 
@@ -197,7 +198,8 @@ class RDKnowledge(_Source):
         result = []
         with read_only(self.path, "rd_history") as c:
             tables = {row[0] for row in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            if not {"rd_experiments", "rd_nodes"} <= tables: return []  # no experiment was ever registered
+            if not {"rd_experiments", "rd_nodes"} & tables: return []  # no experiment was ever registered
+            if not {"rd_experiments", "rd_nodes"} <= tables: raise HarnessError("rd_history_unreadable")
             changed = dict(c.execute("SELECT experiment_id,MAX(at) FROM rd_events GROUP BY experiment_id").fetchall()) if "rd_events" in tables else {}
             try:
                 for name, charter, status in c.execute("SELECT id,charter,status FROM rd_experiments ORDER BY id").fetchall():
@@ -209,7 +211,7 @@ class RDKnowledge(_Source):
                         if not node.get("hypothesis"): continue
                         text = "\n".join(f"{key}: {node[key]}" for key in ("hypothesis", "change", "outcome", "score", "cause", "error") if node.get(key) is not None)
                         result.append(_entry("rd", f"{name}#{node['n']}", node["hypothesis"][:120], text, "untrusted_experiment", None, at, status=node.get("outcome")))
-            except BAD_DATA: raise HarnessError("rd_history_unreadable") from None
+            except (OverflowError, OSError, *BAD_DATA): raise HarnessError("rd_history_unreadable") from None
         return result
 
 
