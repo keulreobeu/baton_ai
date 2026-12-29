@@ -3,12 +3,15 @@
 ```toml
 kind = "spec"
 id = "SWAP-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-29"
+approval_ref = "docs/tasks/TASK-SWAP-DESIGN-001.md 사용자 결정"
 ```
 
-2026-12-29 사용자가 교체 규격(포트와 어댑터)을 계획에 넣고, 대상을 AI 실행·메모리·검토 세 곳으로 정했다. 이 문서는 승인 전 초안이다.
+2026-12-29 사용자가 교체 규격(포트와 어댑터)을 계획에 넣고, 대상을 AI 실행·메모리·검토 세 곳으로 정했다. 2026-12-29 사용자가 세부 계약을 승인했다.
 기준 코드는 PR 33의 `e1ebfcf`다. PR 33이 병합되기 전에는 구현하지 않는다.
 목표: AI 하나를 더하거나 빼는 일이 어댑터 파일 하나, 등록 한 줄, 그 어댑터의 시험으로 끝난다.
 범위 밖: 외부 플러그인 자동 탐색, Orca 실행 경로, 예약 핑(`quota_window`)의 대상 목록, GMS의 동작, `codex/` branch 접두사.

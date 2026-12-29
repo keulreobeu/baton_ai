@@ -3,7 +3,7 @@
 ```toml
 kind = "adr"
 id = "ADR-SWAP-001"
-status = "proposed"
+status = "accepted"
 owner = "Claude Code"
 specs = ["docs/specs/SWAP-001.md", "docs/specs/SELECT-001.md", "docs/specs/WIKIMEM-001.md"]
 ```

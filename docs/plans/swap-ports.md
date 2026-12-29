@@ -8,7 +8,7 @@ owner = "Claude Code"
 specs = ["docs/specs/SWAP-001.md", "docs/specs/SELECT-001.md", "docs/specs/WIKIMEM-001.md"]
 ```
 
-PR 33 병합과 계약 승인 뒤에 시작한다. 한 줄이 PR 하나다. 세 계약 모두 L3이며 구현 Task는 승인 뒤 계약별로 만든다.
+계약은 2026-12-29에 승인됐다. PR 33 병합 뒤에 시작한다. 한 줄이 PR 하나다. 세 계약 모두 L3이며 구현 Task는 시작할 때 계약별로 만든다.
 
 | 순서 | 내용 | 완료 기준 | 먼저 끝나야 할 것 |
 |---|---|---|---|

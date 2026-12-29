@@ -3,13 +3,16 @@
 ```toml
 kind = "spec"
 id = "WIKIMEM-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-29"
+approval_ref = "docs/tasks/TASK-SWAP-DESIGN-001.md 사용자 결정"
 ```
 
 사용자는 공유 메모리를 위키들(BATON 위키, knowledge-wiki)로 만들기로 했다. 2026-12-29 결정 카드에서 위키와 메모로 나누는 방식을 골랐다.
-세부 계약은 승인 전 초안이다. SWAP-001의 지식 검색 규격과 작성자 보고를 쓴다.
+2026-12-29 사용자가 세부 계약을 승인했다. SWAP-001의 지식 검색 규격과 작성자 보고를 쓴다.
 knowledge-wiki는 Claude API로 동작하므로 코드를 가져오지 않고, 자료를 모아 출처·충돌·열린 질문과 함께 정리하는 방식만 쓴다.
 
 ## WIKIMEM-001-REQ-01 역할 분담

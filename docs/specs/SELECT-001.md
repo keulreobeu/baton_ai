@@ -3,17 +3,20 @@
 ```toml
 kind = "spec"
 id = "SELECT-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-29"
+approval_ref = "docs/tasks/TASK-SWAP-DESIGN-001.md 사용자 결정"
 ```
 
 사용자는 배정표에서 시작해 실제 난도에 따라 올리거나 낮추기를 원한다. 2026-12-29 결정 카드에서 실패 원인별로 대응하는 방식을 골랐다.
-세부 계약은 승인 전 초안이다. SWAP-001 다음에 구현한다. 직접 실행 Task만 다루며 Orca의 묵시적 전환 금지는 유지한다.
+2026-12-29 사용자가 세부 계약을 승인했다. SWAP-001 다음에 구현한다. 직접 실행 Task만 다루며 Orca의 묵시적 전환 금지는 유지한다.
 
 ## 바꾸는 기존 계약
 
-`answer`는 `baton-report`를 켠 Task에, 나머지 개정은 단계 목록(`ladder`)을 적은 Task에만 적용한다. 다른 Task는 기존 계약 그대로다. 이 Spec을 승인하면 아래 개정도 함께 승인된다.
+`answer`는 `baton-report`를 켠 Task에, 나머지 개정은 단계 목록(`ladder`)을 적은 Task에만 적용한다. 다른 Task는 기존 계약 그대로다. 아래 개정도 이 Spec과 함께 승인됐다.
 
 - PROVIDER-001 AC-06, AC-07: 테스트 실패나 검토 지적으로도 단계 목록 안에서 다른 AI로 바꿀 수 있다.
 - REVIEW-001 AC-06: 지적은 마지막 작성자가 아니라 올라간 단계의 AI가 고칠 수 있다. 왕복은 그대로 최대 2회다.
