@@ -97,7 +97,8 @@
     "docs/adr/ADR-POLICY-001.md",
     "docs/tasks/TASK-POLICY-001.md",
     "docs/specs/NOTIFY-001.md",
-    "docs/tasks/TASK-NOTIFY-001.md"
+    "docs/tasks/TASK-NOTIFY-001.md",
+    "docs/tasks/TASK-SELECT-001.md"
   ],
   "features": [
     {
@@ -3684,6 +3685,195 @@
             {
               "file": "tests/test_notify.py",
               "symbol": "NotifyTests.test_the_commands_check_while_they_run_and_when_they_end"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SELECT-001",
+      "spec": "docs/specs/SELECT-001.md",
+      "requirements": [
+        {
+          "id": "SELECT-001-REQ-01",
+          "acs": [
+            "SELECT-001-AC-01",
+            "SELECT-001-AC-02",
+            "SELECT-001-AC-03"
+          ]
+        },
+        {
+          "id": "SELECT-001-REQ-02",
+          "acs": [
+            "SELECT-001-AC-04",
+            "SELECT-001-AC-05",
+            "SELECT-001-AC-06",
+            "SELECT-001-AC-07"
+          ]
+        },
+        {
+          "id": "SELECT-001-REQ-03",
+          "acs": [
+            "SELECT-001-AC-08",
+            "SELECT-001-AC-09"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "SELECT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_role_becomes_fixed_steps_providers_and_reviewers"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_without_a_step_list_the_table_gives_one_step"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_preview_works_for_a_direct_run"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_registration_refuses_what_it_cannot_fix"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_step_or_reviewer_that_lost_its_support_stops"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_search_starts_again_at_the_confirmed_step"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_role_becomes_fixed_steps_providers_and_reviewers"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_registration_refuses_what_it_cannot_fix"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_level_cannot_be_raised_without_a_registered_reviewer"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_failed_test_moves_up_and_the_same_failure_changes_the_model"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_where_a_failure_leads"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_failed_names_are_read_whole_or_not_at_all"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_limit_goes_to_the_next_ai_and_is_no_climb"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_quota_wait_looks_only_from_the_confirmed_step_on"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_other_errors_never_move_up"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_checks_that_say_nothing_about_the_model_go_to_a_person"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_what_the_checks_showed"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_question_waits_for_an_answer_that_every_later_run_sees"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_an_answer_changes_everything_or_nothing"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_third_question_cannot_be_answered"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_task_without_steps_goes_on_with_the_ai_that_asked"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pause_at_the_same_moment_does_not_lose_the_question"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_findings_move_up_inside_the_same_attempt"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_the_same_failure_at_the_top_stops_for_a_person"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_failure_found_by_validate_counts_for_the_next_run"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_the_report_suggests_with_its_tasks_and_changes_nothing"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pass_after_a_question_is_a_first_try_and_one_after_a_failure_is_not"
+            }
+          ]
+        },
+        {
+          "id": "SELECT-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_the_report_suggests_with_its_tasks_and_changes_nothing"
             }
           ]
         }

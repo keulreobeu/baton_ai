@@ -500,6 +500,16 @@ class AssuranceTests(AutoReviewTests):
         done = self.call(server, "/api/answer", {"task": task, "answer": "approve", "token": self.item(task)["token"]})
         self.assertEqual((done[0], done[1]["state"], done[1]["commit"]["status"]), (200, "COMPLETED", "committed"))
 
+    def test_the_page_takes_an_answer_to_a_question(self):
+        from baton.execution import ExecutionResult
+        ask = self.scripted("claude"); ask.execute = lambda request, stop: ExecutionResult(summary='```baton-report\n{"question": "Which one?"}\n```')
+        body = self.level("fast"); body["execution"]["author_report"] = True; _, _, task = self.go(body, claude=ask, codex=self.scripted("codex"))
+        server = self.page(); item = self.call(server, "/api/state")[1]["pending"][0]; answer = {"task": task, "answer": "answer", "token": item["token"]}
+        self.assertEqual((item["question"], self.call(server, "/api/answer", answer)), ("Which one?", (409, {"error": "answer_text_required"})))
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "text": 1})[0], 400)
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "answer": "cancel", "text": "x"}), (409, {"error": "answer_text_not_expected"}))
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "text": "첫 번째"}), (200, {"task": task, "answer": "answer", "state": "READY"}))
+
     def test_the_page_is_local_and_needs_its_address(self):
         self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
         server = self.page(); good = {"task": "x", "answer": "cancel", "token": "t"}
