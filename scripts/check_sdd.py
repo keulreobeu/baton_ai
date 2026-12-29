@@ -304,6 +304,13 @@ def validate(root, *, changed=None, base=None, ci_event=None, readme_only=False,
                 require(task.get(key) in documents and documents[task[key]][0]["kind"] == kind, "L3_DOCUMENT_REQUIRED")
                 if task["status"] in {"ready", "in_progress", "verified"}:
                     require(documents[task[key]][0]["status"] in ({"active", "completed"} if kind == "plan" else {"accepted"}), "L3_DOCUMENT_NOT_ACTIVE")
+        reviews = task.get("design_review", [])
+        require(isinstance(reviews, list) and all(isinstance(r, dict) for r in reviews), "INVALID_DESIGN_REVIEW")
+        require(len(reviews) <= 2, "DESIGN_REVIEW_LIMIT")
+        for count, review in enumerate(reviews):
+            require(review.get("result") in ("passed", "failed") and isinstance(review.get("evidence"), str), "INVALID_DESIGN_REVIEW")
+            read(contracts, review["evidence"].split("#", 1)[0])
+            require(count == 0 or isinstance(review.get("ran"), str) and review["ran"].strip(), "DESIGN_REVIEW_NEEDS_RUN")
         latest = {}
         verification = task.get("verification", [])
         require(isinstance(verification, list) and len(verification) <= 100, "INVALID_VERIFICATION")

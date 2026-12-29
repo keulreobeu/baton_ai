@@ -28,6 +28,10 @@
 
 [TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI를 통과했다.
 
+## 구현 전 문서 검토 상한과 V1 나눠 돌리기
+
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. Windows CI와 사용자 PC의 V1 재측정이 남았다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.
