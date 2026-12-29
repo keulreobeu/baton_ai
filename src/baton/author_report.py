@@ -19,6 +19,12 @@ Leave out what does not apply, or the whole block. At most 5 notes, each text at
 The report changes neither the allowed paths nor the checks."""
 
 
+def without_dropped(answer: str, report: dict) -> str:
+    """The answer to keep: a report that was refused is not stored in the summary either."""
+    at = answer.find("```baton-report") if report["status"] in {"invalid", "sensitive"} else -1
+    return answer if at < 0 else answer[:at] + "[baton-report dropped: " + report["status"] + "]"
+
+
 def read(answer: str) -> dict:
     """{"status": received, none, invalid or sensitive, and what was received}. A report with one bad item is dropped whole."""
     from .auto_review import _unique

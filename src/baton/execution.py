@@ -583,11 +583,12 @@ class GMSProvider:
             # A separate process makes the existing synchronous HTTP runner stoppable.
             # The server may still settle a request already accepted when this client
             # exits: never convert a stopped dispatch into a safe retry.
+            from .subscription import strip_env
             bootstrap = ("import sys;sys.path.insert(0," + repr(str(Path(__file__).resolve().parents[1])) +
                          ");from baton.execution import _gms_delegate;"
                          "import json;print(json.dumps(_gms_delegate(json.loads(sys.stdin.buffer.read().decode('utf-8')),int(sys.argv[1]))))")
             rc, stdout, _, stop = run_process([sys.executable, "-c", bootstrap, str(self.port)], cwd,
-                json.dumps(prepared, ensure_ascii=False), request.timeout_seconds, should_stop)
+                json.dumps(prepared, ensure_ascii=False), request.timeout_seconds, should_stop, env_remove=strip_env())
             if stop or rc != 0:
                 return ExecutionResult("error", "uncertain", summary="GMS dispatch stopped or failed; reconcile the shared ledger before retrying.")
             result = json.loads(stdout)
