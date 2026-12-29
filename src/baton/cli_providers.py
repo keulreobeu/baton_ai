@@ -89,8 +89,9 @@ class _CLIProvider:
                                               settings.get("timeout_seconds", 600), should_stop,
                                               env_remove=self.strip_env, on_stdout_line=line,
                                               on_stream_error=problems.append)
-        except (OSError, ValueError, TypeError):
-            return ExecutionResult("error", "unknown", summary=f"{self.title} process could not be started.")
+        except (OSError, ValueError, TypeError) as exc:
+            missing = isinstance(exc, FileNotFoundError)
+            return ExecutionResult("error", "not_installed" if missing else "unknown", summary=f"{self.title} process could not be started.")
         payload = finals[-1] if finals else {}
         result = ExecutionResult(events=[{"type": self.name + ".result"} for _ in finals[:1]])
         session = payload.get("session_id") or payload.get("conversation_id")

@@ -193,7 +193,8 @@ class CLIProviderTests(Base):
                      "Server is temporarily limiting requests"):
             self.assertEqual(classify_error(text), "rate_limit", text)
         for text in ("line 14012 failed", "hit your output token limit", "hit your context window limit",
-                     "You've hit your monthly spend limit", "I added the authentication module", "Proxy authentication required"):
+                     "You've hit your monthly spend limit", "I added the authentication module",
+                     "You've hit your limit of 5 widgets", "Proxy authentication required"):
             self.assertEqual(classify_error(text), "unknown", text)
         self.assertEqual(classify_error("You've hit your API rate limit"), "rate_limit")
 
@@ -258,6 +259,8 @@ class SubscriptionTests(Base):
         self.assertIsNone(preflight("codex", lambda: ["x"], lambda argv: (0, "Logged in using ChatGPT", "", None), user_home=self.home)[0])
         (self.root / ".codex/config.toml").write_text('profile = "x"', encoding="utf-8")
         self.assertEqual(self.kind("codex"), ("billing", "project.config.profiles.model_provider"))
+        (self.root / ".codex/config.toml").write_text('profile = "x"\n[profiles.x]\nmodel = "m"', encoding="utf-8")
+        self.assertEqual(self.kind("codex"), ("billing", "project.config.profiles.model_provider"))
 
     def test_settings_that_widen_permissions_or_models_block(self):
         for provider, value in (("claude", {"fallbackModel": ["haiku"]}), ("antigravity", {"toolPermission": "always-proceed"}),
@@ -268,17 +271,21 @@ class SubscriptionTests(Base):
                                 ("antigravity", {"permissions": {"allow": ["command(**)"]}}),
                                 ("antigravity", {"permissions": {"allow": ["write_file(//)"]}}),
                                 ("antigravity", {"allowNonWorkspaceAccess": True}),
-                                ("claude", {"permissions": {"allow": ["Edit"]}}),
+                                ("claude", {"permissions": {"allow": ["Edit"]}}), ("claude", {"permissions": {"allow": ["Edit(**)"]}}),
+                                ("claude", {"permissions": {"allow": ["Write(C:/x/**)"]}}),
+                                ("claude", {"permissions": {"allow": ["Edit(src/../../x)"]}}),
                                 ("claude", {"permissions": {"allow": ["Write(~/**)"]}}),
                                 ("claude", {"permissions": {"additionalDirectories": ["/"]}})):
             with self.subTest(value=value):
                 self.settings(provider, value)
                 self.assertEqual(self.kind(provider)[0], "policy")
-        self.settings("antigravity", {"permissions": {"allow": ["command(git status)"], "deny": ["command(*)"]}})
+        self.settings("antigravity", {"permissions": {"allow": ["command(git status)", "write_file(src)",
+                                                                   "command(regex:git (status|diff))"], "deny": ["command(*)"]}})
         self.assertIsNone(self.kind("antigravity")[0])
-        self.settings("claude", {"permissions": {"allow": ["Bash(git status)", "Read"], "defaultMode": "plan"}})
+        self.settings("claude", {"permissions": {"allow": ["Bash(git status)", "Read", "Edit(src/**)", "Write(./docs/**)"], "defaultMode": "plan"}})
         self.assertIsNone(self.kind("claude")[0])
-        (self.root / ".agents").mkdir(); (self.root / ".agents/hooks.json").write_text("{}", encoding="utf-8")
+        plugin = self.root / ".agents/plugins/x"; plugin.mkdir(parents=True)
+        (plugin / "hooks.json").write_text("{}", encoding="utf-8")
         self.assertEqual(self.kind("antigravity"), ("policy", "project.agents/hooks.json"))
 
     def test_only_a_definite_answer_means_signed_out(self):
@@ -360,6 +367,14 @@ class ProviderChainTests(Base):
         self.assertEqual((state, result["provider"], result["author_providers"]), ("REVIEW_REQUIRED", "antigravity", ["antigravity"]))
         self.assertEqual([(a["provider"], a["outcome"]) for a in result["provider_attempts"]], [("claude", "not_installed"), ("codex", "auth")])
         self.assertEqual(self.names(), ["antigravity"])
+        # The program can also vanish between the login check and the run.
+        self.plan()
+        for name, missing in (("claude", self.providers["claude"]), ("codex", self.providers["codex"])):
+            with patch.object(missing, "preflight", return_value=(None, "")), \
+                    patch.object(missing, "_command", side_effect=FileNotFoundError()):
+                state, result, _ = self.run_chain(self.body((name, "antigravity")))
+            self.assertEqual((state, result["author_providers"], result["provider_attempts"][0]["outcome"]),
+                             ("REVIEW_REQUIRED", ["antigravity"], "not_installed"))
 
     def test_login_that_expires_during_the_run_switches(self):
         self.plan(claude={"error": "Authentication required · Sign in again to continue"})
@@ -420,7 +435,7 @@ class ProviderChainTests(Base):
         self.run_chain(self.body(continue_partial=True))
         runs = self.calls("codex")
         self.assertEqual(len(runs), 2)
-        for run in runs: self.assertIn("Another provider stopped", run["stdin"])
+        for run in runs: self.assertIn("Unfinished changes from an earlier attempt", run["stdin"])
 
     def test_partial_changes_stop_by_default_and_continue_only_when_enabled(self):
         self.plan(claude={"error": CLAUDE_LIMIT, "write": "tests/partial.txt"})

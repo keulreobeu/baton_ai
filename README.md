@@ -148,7 +148,8 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 ```
 
 `model`과 `effort`는 선택이며 비우면 그 CLI의 기본값을 쓴다. `continue_partial`을 켜야만 작업 중이던 변경을 다음 공급자가
-이어받는다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
+이어받는다. 사용자 설정에서 작업 폴더 밖 쓰기나 모든 명령을 미리 허용해 두었으면 그 공급자는 시작하지 않으며, 막은
+설정 이름을 결과의 `provider_check`에 남긴다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
 [계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
 
 ## 공유 메모리 (MEMORY-001)

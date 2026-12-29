@@ -20,7 +20,7 @@ MAX_OUTPUT = 128 * 1024
 MAX_TIMEOUT = 3600
 StopCheck = Callable[[], str | None]
 # A used-up subscription window only; request-rate, token and spend limits are not one.
-_PLAN_LIMIT = re.compile(r"\bhit your (?:(?:session|weekly|5-hour|opus|sonnet|haiku|fable) )?(?:usage )?limit\b")
+_PLAN_LIMIT = re.compile(r"\bhit your (?:(?:session|weekly|5-hour|opus|sonnet|haiku|fable) )?(?:usage )?limit\b(?! (?:of|for)\b)")
 _AUTH_FAILURE = re.compile(r"\b401\b|(?<!proxy )authentication(?:[ _](?:required|error|failed|expired))")
 
 
@@ -324,8 +324,9 @@ class CodexCLIProvider:
             prompt = codex_prompt(task, context)
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, settings.get("timeout_seconds", 600), should_stop,
                                                   env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem)
-        except (OSError, ValueError, TypeError):
-            return ExecutionResult("error", "unknown", summary="Codex process could not be started.")
+        except (OSError, ValueError, TypeError) as exc:
+            missing = isinstance(exc, FileNotFoundError) and settings.get("providers")
+            return ExecutionResult("error", "not_installed" if missing else "unknown", summary="Codex process could not be started.")
         result = ExecutionResult()
         failed = False
         completed = False

@@ -12,7 +12,7 @@ approval_ref = "2026-12-29 결정 '1단계 계약을 승인하고 구현을 시�
 ```
 
 로컬 Task 하나를 사용자의 구독 로그인으로 Claude Code, Codex, Antigravity가 이어서 수행한다.
-이 승인은 구현과 가짜 CLI 시험에 한한다. 실제 모델 첫 실행은 사용자의 Windows PC에서 따로 확인한다.
+사용자는 8개 항목의 1단계 계약을 승인했고, 아래 AC는 그 계약을 시험할 수 있게 풀어 쓴 것이다. 이 승인은 구현과 가짜 CLI 시험에 한한다. 실제 모델 첫 실행은 사용자의 Windows PC에서 따로 확인한다.
 자동 교차 검토, 한도 대기 후 재개, 연구 모드, 정책 화면은 범위 밖이다.
 
 ## PROVIDER-001-REQ-01 공식 CLI와 좁은 권한
@@ -69,7 +69,7 @@ stderr의 경고는 근거로 쓰지 않는다. 유료 크레딧이나 지출 �
 
 ### PROVIDER-001-AC-09
 
-모델 실행을 요청한 모든 공급자를 `author_providers`에 기록한다. 사전 확인을 통과하지 못한 공급자는 `provider_attempts`에만 남긴다.
+모델 실행을 시작한 모든 공급자를 `author_providers`에 기록한다. 시작하지 못한 공급자는 `provider_attempts`에만 남긴다.
 테스트 통과 뒤에는 `REVIEW_REQUIRED`에서 멈춘다. 자동 승인, 병합, push는 없다.
 
 ### PROVIDER-001-AC-10

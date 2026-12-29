@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import tomllib
 
 # Any of these routes a request away from the subscription login; they are blocked and stripped.
@@ -93,8 +94,11 @@ def billing_findings(provider, *, env, user_home, project=None):
         # Codex also loads the config of a trusted project, on top of the user's own profiles.
         local = _codex_config(Path(project) / ".codex/config.toml") if project is not None else {}
         if not found and local != {}:
-            profiles = [d.get("profiles") for d in (user, local or {}) if isinstance(d.get("profiles"), dict)]
-            merged = None if local is None else {**user, **local, "profiles": {k: v for p in profiles for k, v in p.items()}}
+            profiles = {}
+            for source in (user, local or {}):
+                for name, values in (source["profiles"] if isinstance(source.get("profiles"), dict) else {}).items():
+                    profiles[name] = {**profiles.get(name, {}), **(values if isinstance(values, dict) else {})}
+            merged = None if local is None else {**user, **local, "profiles": profiles}
             found += ["project." + name for name in _codex_findings(merged)]
     elif provider == "antigravity":
         data = antigravity_settings(user_home)
@@ -116,11 +120,27 @@ def _rules(data):
             for action, _, target in (rule.partition("(") for rule in allow)]
 
 
+def _outside(target):
+    """A write rule that is blanket or can reach outside the worktree."""
+    return (not target.strip("*/.\\") or target[0] in "/\\~" or ":" in target
+            or ".." in target.replace("\\", "/").split("/"))
+
+
+def _any_command(target):
+    """A command or MCP rule that approves arbitrary input."""
+    if not target.startswith("regex:"):
+        return not target.strip("*/")
+    try:
+        return any(re.search(target[6:], probe) for probe in ("rm -rf x", "zq/zq"))
+    except re.error:
+        return True
+
+
 def policy_findings(provider, *, env, user_home, project=None):
     """Settings that would widen the Task's permissions or model list.
 
-    A write allowed outside the worktree would escape the scope check. Edits inside it are
-    already allowed by the mode BATON selects, so no write rule is needed.
+    A write allowed outside the worktree would escape the scope check. Rules for relative
+    paths and specific commands are the user's own and stay usable.
     """
     found = []
     if provider == "claude":
@@ -128,7 +148,9 @@ def policy_findings(provider, *, env, user_home, project=None):
         rules = _rules(data)
         if data.get("fallbackModel"):
             found.append("settings.fallbackModel")
-        if rules is None or any(action in {"Edit", "Write", "MultiEdit", "NotebookEdit", "*"} for action, _ in rules):
+        if rules is None or any(
+                action == "*" or action in {"Edit", "Write", "MultiEdit", "NotebookEdit"} and _outside(target)
+                for action, target in rules):
             found.append("settings.permissions.allow")
         if isinstance(data.get("permissions"), dict) and data["permissions"].get("additionalDirectories"):
             found.append("settings.permissions.additionalDirectories")
@@ -139,12 +161,14 @@ def policy_findings(provider, *, env, user_home, project=None):
             found.append("settings.toolPermission")
         if data.get("allowNonWorkspaceAccess"):
             found.append("settings.allowNonWorkspaceAccess")
-        if rules is None or any(action in {"unsandboxed", "write_file", "*"} or action in {"command", "mcp"} and
-                                (not target.strip("*/") or target.startswith("regex:")) for action, target in rules):
+        if rules is None or any(
+                action in {"unsandboxed", "*"} or action == "write_file" and _outside(target)
+                or action in {"command", "mcp"} and _any_command(target) for action, target in rules):
             found.append("settings.permissions.allow")
         # Antigravity loads these from the workspace; a Task must not bring its own hooks or servers.
         for name in ("hooks.json", "mcp_config.json"):
-            if project is not None and (Path(project) / ".agents" / name).exists():
+            folder = Path(project) / ".agents" if project is not None else None
+            if folder and ((folder / name).exists() or any(folder.glob("plugins/*/" + name))):
                 found.append("project.agents/" + name)
     return found
 

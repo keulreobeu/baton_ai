@@ -410,7 +410,7 @@ class Orchestrator:
             def handover():
                 """Tell a provider about unfinished files of an earlier one. Their HEAD and scope are checked."""
                 if not chain or not before or not set(authors) - {provider_name}: return packed
-                return packed + ("\n\nAnother provider stopped before finishing. Its partial changes are already in this "
+                return packed + ("\n\nUnfinished changes from an earlier attempt are already in this "
                                  "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
 
             def leave(cause, detail):
@@ -450,6 +450,7 @@ class Orchestrator:
                                      "policy": ("BLOCKED", "provider_policy_blocked")}.get(kind, ("BLOCKED", "login_status_unverified"))
                     return self.finish(task_id, lease, state, reason=reason, blocked_provider=provider_name, provider_check=detail)
                 if kind: continue
+                earlier_authors = list(authors)
                 if provider_name not in authors: authors.append(provider_name)
                 # Set before dispatch so a crash, Ctrl+C or late error still blocks a plain resume.
                 self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None,
@@ -497,8 +498,12 @@ class Orchestrator:
                                        **({"uncertain_dispatch": False} if uncertain else {}))
                 if outcome.status != "success":
                     error = outcome.error or "unknown"
-                    if chain and error in {"quota", "quota_exhausted", "auth"}:
-                        if error != "auth":
+                    if chain and error in {"quota", "quota_exhausted", "auth", "not_installed"}:
+                        if error == "not_installed":
+                            # The program vanished after the check: no process ran, so it wrote nothing.
+                            authors[:] = earlier_authors
+                            self.store.update(task_id, lease, "RUNNING", result={"author_providers": authors})
+                        elif error != "auth":
                             self.store.update(task_id, lease, "QUOTA_EXHAUSTED", result={"reason": error})
                         before = after
                         blocked = leave(error, "during_run")
