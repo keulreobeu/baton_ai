@@ -93,19 +93,23 @@ class NotifyTests(chain_tests.ProviderChainTests):
         notify.setting(self.store, True); self.twice(first); self.assertEqual(len(self.sent), 3)
         notify.setting(self.store, False); notify.setting(self.store, True); self.twice(first); self.assertEqual(len(self.sent), 4)
 
-    def test_an_old_view_does_not_forget_a_newer_decision(self):
+    def test_an_old_view_does_not_replace_or_forget_a_newer_decision(self):
         notify.setting(self.store, True); old = notify.Watch(self.store); task = self.decision(); self.twice(old)
+        real, attempt = notify.waiting, 1
+        def waiting(store):  # another command tells the next attempt right after this one read the inbox
+            nonlocal attempt
+            found = real(store); attempt += 1
+            self.change(task, state="REVIEW_REQUIRED", attempt=attempt)
+            with patch.object(notify, "waiting", real): notify.Watch(store).check(last=True)
+            return found
+        self.change(task, attempt=2); attempt = 2; old.check()  # attempt 2 is seen once and not told yet
+        with patch.object(notify, "waiting", waiting): old.check()
+        self.assertEqual((attempt, len(self.sent)), (3, 2))
+        self.twice(old); self.assertEqual(len(self.sent), 2)
         self.change(task, state="RUNNING"); old.check()
-        real = notify._read
-        def read(store, key):  # another command tells attempt 2 right after this one read the record
-            value = real(store, key)
-            if key == notify.SENT and not self.sent[1:]:
-                self.sent.append("other")
-                with self.store.tx() as c: c.execute("UPDATE managed_settings SET value=? WHERE key=?", (json.dumps({"task:" + task: ["REVIEW_REQUIRED", "review_required", 2]}), key))
-            return value
-        with patch.object(notify, "_read", read): old.check()
-        self.change(task, state="REVIEW_REQUIRED", attempt=2); self.twice(old)
-        self.assertEqual(len(self.sent), 2)
+        with patch.object(notify, "waiting", waiting): old.check()
+        self.assertEqual((attempt, len(self.sent)), (4, 3))
+        self.twice(old); self.assertEqual(len(self.sent), 3)
 
     def test_commands_that_check_together_tell_once(self):
         notify.setting(self.store, True); self.decision()

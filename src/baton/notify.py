@@ -130,10 +130,11 @@ class Watch:
         try:
             if _read(self.store, SETTING) is not True:
                 self.seen, self.gone = {}, set(); return
+            before = _read(self.store, SENT) or {}
             found = waiting(self.store)
             ready = {key: item for key, item in found.items() if last or self.seen.get(key) == item["mark"]}
             self.seen = {key: item["mark"] for key, item in found.items()}
-            new = self._claim(ready, found)
+            new = self._claim(ready, found, before)
             if new:
                 try: send(notice(self.store.root, list(new.values())))
                 except BaseException:
@@ -145,16 +146,20 @@ class Watch:
                 reason = str(exc) if isinstance(exc, HarnessError) else "inbox_check_failed"
                 print(f"BATON 알림을 이 명령에서는 멈춥니다: {reason}", file=sys.stderr, flush=True)
 
-    def _claim(self, ready, found):
-        """Mark as told before telling, so that two commands never tell the same decision."""
-        told = _read(self.store, SENT) or {}
-        absent = set(told) - set(found)
-        forget, self.gone = {key: told[key] for key in absent & self.gone}, absent  # twice absent: another command may have seen it a moment later
-        if not forget and all(told.get(key) == item["mark"] for key, item in ready.items()): return {}
+    def _claim(self, ready, found, before):
+        """Mark as told before telling, so that two commands never tell the same decision.
+
+        `before` is the record from before the inbox was read. Where it changed since, another command
+        told something at least as new as `found`, so this older view neither replaces nor forgets it.
+        """
+        absent = set(before) - set(found)
+        forget, self.gone = absent & self.gone, absent  # twice absent: a decision may have come up between two reads
+        if not forget and all(before.get(key) == item["mark"] for key, item in ready.items()): return {}
         with self.store.tx() as c:
             told = self._told(c)
-            told = {key: mark for key, mark in told.items() if key not in forget or forget[key] != mark}
-            new = {key: item for key, item in ready.items() if told.get(key) != item["mark"]}
+            same = {key for key in set(before) | set(ready) if told.get(key) == before.get(key)}
+            for key in forget & same: del told[key]
+            new = {key: item for key, item in ready.items() if key in same and told.get(key) != item["mark"]}
             told.update({key: item["mark"] for key, item in new.items()})
             self._keep(c, told)
         return new
