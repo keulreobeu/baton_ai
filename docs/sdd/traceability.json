@@ -72,7 +72,11 @@
     "docs/specs/PROVIDER-001.md",
     "docs/plans/provider-chain.md",
     "docs/adr/ADR-PROVIDER-001.md",
-    "docs/tasks/TASK-PROVIDER-001.md"
+    "docs/tasks/TASK-PROVIDER-001.md",
+    "docs/specs/REVIEW-001.md",
+    "docs/plans/auto-review.md",
+    "docs/adr/ADR-REVIEW-001.md",
+    "docs/tasks/TASK-REVIEW-001.md"
   ],
   "features": [
     {
@@ -2611,6 +2615,150 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "REVIEW-001",
+      "spec": "docs/specs/REVIEW-001.md",
+      "requirements": [
+        {
+          "id": "REVIEW-001-REQ-01",
+          "acs": [
+            "REVIEW-001-AC-01",
+            "REVIEW-001-AC-02"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-02",
+          "acs": [
+            "REVIEW-001-AC-03",
+            "REVIEW-001-AC-04",
+            "REVIEW-001-AC-05"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-03",
+          "acs": [
+            "REVIEW-001-AC-06",
+            "REVIEW-001-AC-07"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-04",
+          "acs": [
+            "REVIEW-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "REVIEW-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_without_the_list_nothing_changes"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_registration_rejects_a_reviewer_that_is_the_only_author"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_every_author_is_excluded"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_reviewer_that_changes_files_is_void"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_real_adapters_review_read_only"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_reviewer_gets_a_copy_and_only_the_needed_material"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_material_that_does_not_fit_goes_to_a_person"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_unreadable_or_contradicting_answers_never_pass"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_findings_are_fixed_tested_and_reviewed_again"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_two_fix_rounds_then_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_fix_that_fails_its_tests_is_not_reviewed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_the_fix_count_survives_an_automatic_retry"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_an_author_that_changes_nothing_ends_the_loop"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_reviewer_switching_follows_the_first_stage_rules"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_pass_is_recorded_and_still_waits_for_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_later_validation_of_other_files_makes_the_review_stale"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_cancel_during_the_review_wins"
             }
           ]
         }

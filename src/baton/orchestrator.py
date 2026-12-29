@@ -301,6 +301,13 @@ class Orchestrator:
 
     def finish(self, task, lease, state, **result):
         wiki_due = False
+        if result.get("validation_passed") is True and "changed_files" in result:
+            # REVIEW-001: a review speaks only for the files it saw.
+            stored = self.store.get(task)["result"].get("auto_review")
+            if isinstance(stored, dict) and stored.get("status") != "stale":
+                from .auto_review import manifest_hash
+                if stored.get("manifest_hash") != manifest_hash(result["changed_files"]):
+                    result["auto_review"] = {**stored, "status": "stale"}
         if result.get("validation_passed") is True and result.get("validation_status") == "not_run":
             # 3rd review R03: no planner test ran, so nothing is recorded as verified.
             result["wiki"] = {"action": "SKIP", "reason": "validation_not_run", "blocking": False}
@@ -406,6 +413,8 @@ class Orchestrator:
             authors = list(row["result"].get("author_providers", []))
             history = list(row["result"].get("provider_attempts", []))
             switched = False
+            from .auto_review import fix_note
+            review = row["result"].get("auto_review")
 
             def handover():
                 """Tell a provider about unfinished files of an earlier one. Their HEAD and scope are checked."""
@@ -469,14 +478,14 @@ class Orchestrator:
                 remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
                 request["execution"]["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
-                purpose = ("fallback" if (switched if chain else request["_fallback"]) else "initial" if row["attempt"] == 1
+                purpose = ("fallback" if (switched if chain else request["_fallback"]) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
                     request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = provider.execute(request, handover(), tree, stop)
+                outcome = provider.execute(request, handover() + fix_note(review), tree, stop)
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
@@ -548,6 +557,18 @@ class Orchestrator:
                 passed = all(c["exit_code"] == 0 for c in validation)
                 if passed:
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
+                    if task["execution"].get("review_providers"):
+                        review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
+                                                   review, stop, metrics, lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
+                        reason = stop()
+                        if reason in {"pause", "cancel"}:
+                            return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION)
+                        if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
+                        if snapshot(tree) != final_changes: raise HarnessError("validation_state_changed")
+                        if review["status"] == "changes_requested" and not reason:
+                            # The author that wrote last fixes the findings; the checks then run again.
+                            before = final_changes
+                            continue
                     return self.finish(task_id, lease, state, validation=validation, validation_passed=True,
                                        changed_files=final_changes, **settled_validation(validation))
                 if row["attempt"] < task["execution"]["max_attempts"]:
@@ -575,6 +596,85 @@ class Orchestrator:
             return self.store.export(task_id)
         finally:
             close_metrics()
+
+    def _auto_review(self, task_id, lease, task, tree, base, manifest, checks, authors, previous, stop, metrics, remaining):
+        """REVIEW-001: the stored `auto_review` record of one review round.
+
+        `changes_requested` asks for a fix. Every other status ends the loop and leaves the
+        result to a person: `passed`, `unresolved` (fix limit) or `stopped` with its reason.
+        """
+        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, eligible, manifest_hash, parse_verdict, review_copy, review_prompt
+        previous = previous if isinstance(previous, dict) else {}
+        history = list(previous.get("history", []))
+        fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
+        identity = manifest_hash(manifest)
+
+        def settle(status, reason=None, entry=None, findings=()):
+            record = {"status": status, "reason": reason, "fixes": fixes, "manifest_hash": identity,
+                      "reviewer_provider": entry and entry["provider"], "reviewer_model": entry and entry.get("model"),
+                      "author_providers": list(authors), "findings": list(findings), "history": history[-20:]}
+            if stop() not in {"pause", "cancel"}:
+                self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record})
+            return record
+
+        if previous.get("status") == "changes_requested" and previous.get("manifest_hash") == identity:
+            return settle("stopped", "no_changes_after_findings", findings=previous["findings"])
+        if validation_status(checks) == "not_run":
+            return settle("stopped", "validation_not_run")
+        for entry in eligible(task["execution"]["review_providers"], authors):
+            name = entry["provider"]
+            if (reason := stop()): return settle("stopped", reason)
+            note = lambda outcome: history.append({"round": fixes, "provider": name, "outcome": outcome})
+            provider = self.providers.get(name)
+            if provider is None:
+                note("not_installed"); continue
+            try:
+                with review_copy(self.store, task_id, tree, base, manifest) as (copy, diff):
+                    context = review_prompt(task, diff, checks)
+                    if context is None: return settle("stopped", "review_material_too_large")
+                    check = getattr(provider, "preflight", None)
+                    kind, detail = check(copy, stop) if check else (None, "")
+                    if kind in {"not_installed", "auth"}:
+                        note(kind); continue
+                    if kind:
+                        note(kind)
+                        return settle("stopped", {"billing": "billing_path_blocked", "policy": "provider_policy_blocked"}.get(
+                            kind, "login_status_unverified") + ":" + persisted_text(detail)[:300], entry)
+                    request = {"objective": "Review objective of the change:\n" + task["objective"], "_review": True, "_attempt": 1,
+                               "_model": entry.get("model"), "_effort": entry.get("effort"),
+                               "execution": {"sandbox": "read-only", "providers": [entry],
+                                             "timeout_seconds": min(task["execution"]["timeout_seconds"], max(1, remaining()))}}
+                    invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
+                    if invocation:
+                        request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                    began = time.monotonic()
+                    outcome = provider.execute(request, context, copy, stop)
+                    if invocation:
+                        self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
+                    touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
+            except (HarnessError, OSError) as exc:
+                if isinstance(exc, HarnessError) and str(exc) not in COPY_ERRORS: raise
+                note("review_copy_unavailable")
+                return settle("stopped", "review_copy_unavailable", entry)
+            if touched:
+                note("changed_files")
+                return settle("stopped", "reviewer_changed_files", entry)
+            if outcome.status != "success":
+                error = outcome.error or "unknown"
+                note(error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown")
+                if error in {"quota", "quota_exhausted", "auth", "not_installed"}: continue
+                return settle("stopped", "review_failed:" + history[-1]["outcome"], entry)
+            answer = parse_verdict(outcome.summary)
+            if answer is None:
+                note("unreadable_verdict")
+                return settle("stopped", "unreadable_verdict", entry)
+            verdict, findings = answer
+            findings = [{**item, "file": persisted_text(item["file"]), "problem": persisted_text(item["problem"])} for item in findings]
+            note(verdict)
+            if verdict == "PASS": return settle("passed", None, entry)
+            return settle("changes_requested" if fixes < MAX_FIX_ROUNDS else "unresolved",
+                          None if fixes < MAX_FIX_ROUNDS else "fix_limit_reached", entry, findings)
+        return settle("stopped", "no_independent_reviewer")
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         from .execution import redact, run_process

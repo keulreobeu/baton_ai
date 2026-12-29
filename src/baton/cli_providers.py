@@ -12,6 +12,7 @@ import re
 import shutil
 import uuid
 
+from .auto_review import READ_ONLY
 from .execution import (ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
 from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
 
@@ -84,7 +85,7 @@ class _CLIProvider:
             if final is not None:
                 finals.append(final)
         try:
-            prompt = codex_prompt(task, context) + "\n\n" + FILE_ONLY
+            prompt = codex_prompt(task, context) + "\n\n" + (READ_ONLY if task.get("_review") else FILE_ONLY)
             rc, _, stderr, stop = run_process([*self._command(), *self._argv(task, sandbox)], cwd, self._input(prompt),
                                               settings.get("timeout_seconds", 600), should_stop,
                                               env_remove=self.strip_env, on_stdout_line=line,

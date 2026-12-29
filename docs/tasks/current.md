@@ -4,6 +4,10 @@
 
 [TASK-PROVIDER-001](TASK-PROVIDER-001.md) in_progress. Claude·Codex·Antigravity를 구독 로그인으로 실행하고 Task에 적힌 순서로만 전환한다. 원격 Windows CI와 사용자 PC의 첫 실제 실행이 남았다.
 
+## 자동 교차 검토
+
+[TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI는 사용자 결정으로 문서 3개의 구현이 끝날 때까지 보류한다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.

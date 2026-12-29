@@ -25,7 +25,7 @@ USAGE_FIELDS = {"input_tokens", "cached_input_tokens", "cache_write_input_tokens
                 "cache_read_input_tokens", "cache_creation_input_tokens",
                 "cache_read_tokens", "thinking_tokens"}
 GATES = ("ac", "regression", "security", "scope", "review", "approval")
-PURPOSES = {"initial", "repair", "retry", "fallback", "unknown"}
+PURPOSES = {"initial", "repair", "retry", "fallback", "review", "unknown"}
 FAILURES = {"quota", "quota_exhausted", "rate_limit", "timeout", "auth", "network", "permission",
             "pause", "cancel", "interrupted", "uncertain", "budget", "DEFERRED_GMS", "unknown"}
 CI_EVENT_FIELDS = {
@@ -332,7 +332,7 @@ class MetricsStore:
         surface = {"codex": "codex_cli_local", "claude": "claude_cli_local",
                    "antigravity": "antigravity_cli_local", "mock": "mock", "gms": "gms"}.get(provider, "not_integrated")
         self._append(ids["run_id"], "invocation.started", {"provider": identity(provider), "execution_surface": surface,
-                     "orchestration_owner": "jipdam", "primary_phase_id": "implementation", "purpose": purpose},
+                     "orchestration_owner": "jipdam", "primary_phase_id": "review" if purpose == "review" else "implementation", "purpose": purpose},
                      attempt_id=ids["attempt_id"], invocation_id=invocation_id)
         return invocation_id
 

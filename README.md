@@ -152,6 +152,17 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 설정 이름을 결과의 `provider_check`에 남긴다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
 [계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
 
+### 다른 공급자가 자동으로 검토 (REVIEW-001)
+
+위 `execution`에 검토자 목록을 더하면, 테스트를 통과한 뒤 작성에 참여하지 않은 첫 공급자가 읽기 전용으로 검토한다.
+
+```json
+"review_providers": [{"provider": "codex"}, {"provider": "antigravity"}]
+```
+
+지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
+완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며

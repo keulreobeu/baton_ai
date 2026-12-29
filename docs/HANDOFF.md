@@ -19,7 +19,11 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 
 ## 세 공급자 직접 실행 (1단계)
 
-[TASK-PROVIDER-001](tasks/TASK-PROVIDER-001.md)과 [검증 기록](validation/provider-chain.md)을 읽는다. 실제 모델은 아직 호출하지 않았다. 다음 단계는 원격 Windows CI와 사용자 PC의 첫 실제 실행이다. 자동 교차 검토, 한도 대기 후 재개, 연구 모드는 아직 승인되지 않았다.
+[TASK-PROVIDER-001](tasks/TASK-PROVIDER-001.md)과 [검증 기록](validation/provider-chain.md)을 읽는다. 실제 모델은 아직 호출하지 않았다. 다음 단계는 원격 Windows CI와 사용자 PC의 첫 실제 실행이다. 한도 대기 후 재개와 연구 모드는 아직 승인되지 않았다.
+
+## 자동 교차 검토 (2단계)
+
+[TASK-REVIEW-001](tasks/TASK-REVIEW-001.md)과 [검증 기록](validation/auto-review.md)을 읽는다. 실제 모델은 호출하지 않았다. 다음은 3단계(한도 대기와 재개) 계약이며 아직 승인되지 않았다.
 
 ## 다음 Orca Task의 역할 배정
 

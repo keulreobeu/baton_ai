@@ -29,26 +29,37 @@ def _validate_orca_settings(model, effort):
         raise HarnessError("invalid_orca_effort")
 
 
+def _entries(entries, error):
+    """Provider names of an ordered `[{provider, model?, effort?}]` list."""
+    if not isinstance(entries, list) or not entries or any(not isinstance(entry, dict) for entry in entries):
+        raise HarnessError(error)
+    names = [entry.get("provider") for entry in entries]
+    if any(name not in LOCAL_CLI_PROVIDERS for name in names):
+        raise HarnessError("unsupported_provider")
+    if len(set(names)) != len(names) or any(set(entry) - {"provider", "model", "effort"} for entry in entries):
+        raise HarnessError(error)
+    for entry in entries:
+        _validate_orca_settings(entry.get("model"), entry.get("effort"))
+    return names
+
+
 def _provider_chain(execution):
     """PROVIDER-001: the approved local providers in switching order; None without `providers`."""
     if "providers" not in execution:
         if "continue_partial" in execution:
             raise HarnessError("continue_partial_requires_providers")
+        if "review_providers" in execution:
+            raise HarnessError("review_providers_requires_providers")
         return None
     chain = execution["providers"]
     if execution.get("runtime", "local") != "local":
         raise HarnessError("provider_chain_requires_local_runtime")
     if "routing" in execution or "routing_selection" in execution:
         raise HarnessError("routing_conflicts_with_explicit_execution")
-    if not isinstance(chain, list) or not chain or any(not isinstance(entry, dict) for entry in chain):
-        raise HarnessError("invalid_provider_chain")
-    names = [entry.get("provider") for entry in chain]
-    if any(name not in LOCAL_CLI_PROVIDERS for name in names):
-        raise HarnessError("unsupported_provider")
-    if len(set(names)) != len(names) or any(set(entry) - {"provider", "model", "effort"} for entry in chain):
-        raise HarnessError("invalid_provider_chain")
-    for entry in chain:
-        _validate_orca_settings(entry.get("model"), entry.get("effort"))
+    names = _entries(chain, "invalid_provider_chain")
+    # REVIEW-001: the only possible author can never be the only reviewer.
+    if "review_providers" in execution and _entries(execution["review_providers"], "invalid_review_providers") == names[:1] == names:
+        raise HarnessError("review_requires_another_provider")
     if type(execution.setdefault("continue_partial", False)) is not bool:
         raise HarnessError("invalid_continue_partial")
     # The chain is the only switching rule of its Task; contradictory settings are rejected.
