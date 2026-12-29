@@ -36,6 +36,8 @@ Worker 실행은 Task별 승인 scope 안에서 일괄 승인하며 그 안의 W
 모델·effort는 기존 `execution.model/effort`와 `execution.orca.review_*`로 지정한다. 저비용/고성능 모드는 기본값 묶음일 뿐 별도 승인 체계가 아니다. 모델 ID는 문서에 고정하지 않고 설치된 CLI·Orca에서 확인하며 임의로 대체하지 않는다. 독립 검토는 다른 provider를 우선한다. Worker는 기본 작성자 1명과 검토자 1명이고 독립 scope만 병렬로 둔다.
 모델 불일치는 기록만 하며 실행을 막거나 모델을 바꾸지 않는다. Orca 보고 모델과 Provider 세션 검증 모델을 구분해 적고 확인할 수 없는 값은 unknown이다.
 재개 시 읽기 순서는 HANDOFF resume → current.md 해당 절 → Task TOML과 최신 절이며 긴 Task 전체를 기본으로 읽지 않는다. 스킬·Hook 파일 존재는 실행 가능을 뜻하지 않는다.
+구현 전 Spec·Plan·ADR 검토는 Task마다 최대 2회다(VERIFY-LITE-001). 구현은 실패하는 시험이나 시제품부터 시작하고, 두 번째 검토는 첫 검토 뒤 이를 실제로 실행했을 때만 한다. 검토는 Task의 `[[design_review]]`에 `result`·`evidence`로 적고 두 번째에는 실행한 명령을 `ran`에 적는다.
+두 번 뒤에도 남은 지적은 안전·권한·데이터 손실·승인 경계면 사용자에게 묻고, 나머지는 Task에 열린 질문으로 적어 실행 시험으로 확인한다. 재계획으로 설계가 바뀌어 검토가 더 필요하면 새 Task를 등록하고 거기서 횟수를 다시 센다. 이 상한은 구현 결과의 독립 검토·V3·사용자 승인을 줄이지 않는다.
 저장 위치: 실행 중 임시 메모=Memory(untrusted), 현재 상태=managed store와 Task, 승인된 결정=Spec revision·ADR, 반복 규칙=AGENTS/SDD, 실패 분석=Task `### 재계획 판단`, 인계=HANDOFF 카드. 같은 내용은 복사하지 않고 ID로 연결한다.
 
 ## 문서와 상태

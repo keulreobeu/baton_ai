@@ -224,13 +224,164 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                                                          "tests_run": len(done)}), encoding="utf-8")
                 return (0, "", "Ran 1 test\nOK", None)
             return run
-        result, process = self.run_validation(batch_runner([]), stage="in_progress", target_base="b" * 40)
+        with patch("baton.orchestrator.FAST_WORKERS", 1):
+            result, process = self.run_validation(batch_runner([]), stage="in_progress", target_base="b" * 40)
         self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
         self.assertEqual(result[0]["exit_code"], 0)
         result, _ = self.run_validation(batch_runner(["tests.test_value.T.shared"]), stage="in_progress",
                                         target_base="b" * 40)
         self.assertNotEqual(result[0]["exit_code"], 0)
         self.assertIn("duplicate:tests.test_value.T.shared", result[0]["planner"]["executed_checks"][-1]["output"])
+
+    def test_fast_batches_cover_every_test_once(self):
+        """VERIFY-LITE-001: the batches are the selection, dealt out in turn."""
+        from baton.orchestrator import fast_batches
+        for count, size in ((1, 4), (3, 4), (4, 4), (10, 4), (10, 1)):
+            ids = ["tests.test_value.T.t%02d" % i for i in range(count)]
+            batches = fast_batches(ids, size)
+            self.assertEqual(sorted(i for b in batches for i in b), ids)
+            self.assertEqual(len(batches), min(count, size))
+            self.assertLessEqual(max(map(len, batches)) - min(map(len, batches)), 1)
+        self.assertEqual(fast_batches([], 4), [])
+        self.assertEqual(fast_batches(["a" * 9, "b" * 9, "c" * 9], 1, limit=20), [["a" * 9, "b" * 9], ["c" * 9]])
+
+    def batched_runner(self, broken=None, meet=None):
+        """Fake batches: each proves its own IDs; `broken(ids, record)` may spoil one."""
+        def run(argv, *args, **kwargs):
+            if len(argv) > 5 and argv[3] == "-c":
+                ids = list(argv[6:])
+                if meet: meet()
+                record = {"schema": "unittest-record/1", "started": ids, "passed": ids, "failed": [], "skipped": [],
+                          "tests_run": len(ids), "failures": 0, "errors": 0, "skipped_count": 0,
+                          "expected_failures": 0, "unexpected_successes": 0, "successful": True}
+                code = broken(ids, record) if broken else 0
+                if code is not None:
+                    Path(argv[5]).write_text(json.dumps(record), encoding="utf-8")
+                return (code or 0, "", "", None)
+            return (0, "", "Ran 2 tests in 0.1s\nOK", None)
+        return run
+
+    def test_v1_batches_run_together_and_v2_does_not(self):
+        """VERIFY-LITE-001: every V1 batch is running before any finishes; V2 stays one run."""
+        import threading
+        ids = ["tests.test_value.T.t%d" % i for i in range(9)]
+        self.plan.update(selected_ids=ids)
+        barrier = threading.Barrier(3, timeout=10)
+        with patch("baton.orchestrator.FAST_WORKERS", 3):
+            result, process = self.run_validation(self.batched_runner(meet=barrier.wait), stage="in_progress",
+                                                  target_base="b" * 40)
+            self.assertEqual(result[0]["planner"]["actual_status"], "passed")
+            self.assertTrue(result[0]["planner"]["execution_complete"])
+            runs = [c.args[0] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
+            self.assertEqual(sorted(i for argv in runs for i in argv[6:]), ids)
+            self.assertEqual(len({argv[5] for argv in runs}), 3)
+            # A V2 selection over the argv bound splits, but its batches never overlap.
+            modules = ["tests.test_%03d_%s" % (i, "x" * 200) for i in range(130)]
+            self.plan.update(effective_tier="V2", selected_modules=modules, selected_ids=modules)
+            running, most, lock = [0], [0], threading.Lock()
+            def overlap():
+                with lock:
+                    running[0] += 1; most[0] = max(most[0], running[0])
+                threading.Event().wait(0.2)
+                with lock: running[0] -= 1
+            _, process = self.run_validation(self.batched_runner(meet=overlap), stage="checkpoint", target_base="b" * 40)
+        self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
+        self.assertEqual(most[0], 1)
+
+    def test_one_failed_or_unrecorded_batch_fails_v1(self):
+        """VERIFY-LITE-001: one bad batch fails the V1 and the other batches are still reported."""
+        ids = ["tests.test_value.T.t%d" % i for i in range(6)]
+        self.plan.update(selected_ids=ids)
+        def failed(batch, record):
+            if ids[4] not in batch: return 0
+            record.update(passed=[i for i in batch if i != ids[4]], failed=[ids[4]], failures=1, successful=False)
+            return 1
+        def unrecorded(batch, record):
+            return None if ids[4] in batch else 0
+        for broken in (failed, unrecorded):
+            with self.subTest(broken=broken.__name__), patch("baton.orchestrator.FAST_WORKERS", 3):
+                result, _ = self.run_validation(self.batched_runner(broken), stage="in_progress", target_base="b" * 40)
+                self.assertNotEqual(result[0]["exit_code"], 0)
+                self.assertEqual(result[0]["planner"]["actual_status"], "failed")
+                checks = [c for c in result[0]["planner"]["executed_checks"] if c["argv"][1:3] == ["-m", "unittest"]]
+                self.assertEqual([c["exit_code"] == 0 for c in checks].count(True), 2)
+                self.assertIn(ids[4], result[0]["planner"]["executed_checks"][-1]["output"])
+
+    def slow_batches(self):
+        """Two real 60 s tests that each leave a file when they start."""
+        tests = self.root / "tests"
+        tests.mkdir(exist_ok=True)
+        (tests / "__init__.py").write_text("", encoding="utf-8")
+        (tests / "test_slow.py").write_text(
+            "import pathlib, time, unittest\n"
+            "class S(unittest.TestCase):\n"
+            "    def wait(self):\n"
+            "        pathlib.Path(self._testMethodName).touch(); time.sleep(60)\n"
+            "    test_a = test_b = wait\n", encoding="utf-8")
+        self.plan.update(selected_ids=["tests.test_slow.S.test_a", "tests.test_slow.S.test_b"], direct_checks=[])
+        self.task["validation"] = [{"argv": ["python", "-c", "pass"], "acs": ["AC1"]}]
+
+    def test_a_stop_reaches_every_v1_batch(self):
+        """VERIFY-LITE-001, real processes: a pause ends all running batches and is no pass."""
+        import time
+        self.slow_batches()
+        started = time.monotonic()
+        both = lambda: "pause" if all((self.root / n).exists() for n in ("test_a", "test_b")) else None
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result = self.orchestrator.validate(self.task, self.root, both, stage="in_progress", target_base="b" * 40)
+        self.assertLess(time.monotonic() - started, 40)
+        from baton.orchestrator import validation_stop_reason
+        self.assertEqual(validation_stop_reason(result), "pause")
+        self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
+
+    def test_a_stop_returned_by_one_batch_ends_the_others(self):
+        """VERIFY-LITE-001: a batch that hits its own time limit stops the running batch with the
+        same reason, and the batches still waiting never start."""
+        import time
+        from baton.orchestrator import validation_stop_reason
+        ids = ["tests.test_value.T.t%d_%s" % (i, "x" * 9000) for i in range(6)]
+        self.plan.update(selected_ids=ids, direct_checks=[])
+        started = []
+        def run(argv, tree, text, timeout, stop, **kwargs):
+            if argv[3:4] != ["-c"]: return (0, "", "Ran 2 tests in 0.1s\nOK", None)
+            if stop(): return (-1, "", "", stop())
+            started.append(argv[6])
+            if ids[0] in argv: return (-1, "", "", "timeout")
+            limit = time.monotonic() + 20
+            while time.monotonic() < limit:
+                if stop(): return (-1, "", "", stop())
+                time.sleep(0.01)
+            self.fail("the other batch was not stopped")
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result, _ = self.run_validation(run, stage="in_progress", target_base="b" * 40)
+        self.assertLessEqual(len(started), 2)
+        self.assertEqual(validation_stop_reason(result), "timeout")
+        self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
+
+    def test_an_error_or_ctrl_c_ends_every_v1_batch(self):
+        """VERIFY-LITE-001, real processes: neither an error in one batch's stop check nor
+        Ctrl+C in the waiting thread leaves the other batches running."""
+        import threading
+        import time
+        from concurrent.futures import wait as real_wait
+        self.slow_batches()
+        both = lambda: all((self.root / n).exists() for n in ("test_a", "test_b"))
+        raised = []
+        def broken_stop():
+            if threading.current_thread() is not threading.main_thread() and both() and not raised:
+                raised.append(1)
+                raise HarnessError("storage_unavailable")
+        def interrupted_wait(futures, timeout=None):
+            if both(): raise KeyboardInterrupt
+            return real_wait(futures, timeout=timeout)
+        for stop, wait, error in ((broken_stop, real_wait, HarnessError), (lambda: None, interrupted_wait, KeyboardInterrupt)):
+            with self.subTest(error=error.__name__):
+                for name in ("test_a", "test_b"): (self.root / name).unlink(missing_ok=True)
+                started = time.monotonic()
+                with patch("baton.orchestrator.FAST_WORKERS", 2), patch("baton.orchestrator.wait", wait):
+                    with self.assertRaises(error):
+                        self.orchestrator.validate(self.task, self.root, stop, stage="in_progress", target_base="b" * 40)
+                self.assertLess(time.monotonic() - started, 40)
 
     def test_validation_status_separates_not_run_from_passed(self):
         """CI-VTIER-001 re-review N04: validation_passed is "no check failed"; whether the
