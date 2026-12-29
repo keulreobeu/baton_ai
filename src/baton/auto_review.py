@@ -74,8 +74,28 @@ def _check_staged(target, manifest):
             raise HarnessError("review_material_incomplete")
 
 
+def fill(target, source, base, manifest):
+    """Copy exactly `manifest` from `source` into the clean worktree `target` and stage it."""
+    for name in sorted(manifest, key=lambda name: manifest[name] != "deleted"):  # a file may replace a directory
+        origin, copy = Path(source) / name, target / name
+        if any(path.is_symlink() for path in (origin, *origin.parents) if path.is_relative_to(source) and path != Path(source)):
+            raise HarnessError("review_copy_unavailable")
+        if manifest[name] == "deleted":
+            copy.unlink(missing_ok=True)
+            for folder in copy.parents:
+                if folder == target or any(folder.iterdir()): break
+                folder.rmdir()
+        else:
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(origin, copy)  # with the mode, which Git also compares
+    if snapshot(target, base=base) != manifest:
+        raise HarnessError("review_copy_unavailable")
+    # The index belongs to this disposable worktree. Ignored files were validated too.
+    git(target, "add", "--all", "--force")
+
+
 @contextmanager
-def review_copy(store, task_id, source, base, manifest):
+def review_copy(store, task_id, source, base, manifest, against=None):
     """(directory, diff) of exactly the validated files; the author's workspace is not exposed."""
     # Short names: Windows limits a path, and the author's copy already fits next to this one.
     prefix = digest(task_id)[:8] + "-"
@@ -86,26 +106,11 @@ def review_copy(store, task_id, source, base, manifest):
             for old in target.parent.glob(prefix + "*"):  # left by a killed run; the caller holds the Task lock
                 _remove(store, old)
             git(store.root, "worktree", "add", "--detach", str(target), base)
-        for name in sorted(manifest, key=lambda name: manifest[name] != "deleted"):  # a file may replace a directory
-            origin, copy = Path(source) / name, target / name
-            if any(path.is_symlink() for path in (origin, *origin.parents) if path.is_relative_to(source) and path != Path(source)):
-                raise HarnessError("review_copy_unavailable")
-            if manifest[name] == "deleted":
-                copy.unlink(missing_ok=True)
-                for folder in copy.parents:
-                    if folder == target or any(folder.iterdir()): break
-                    folder.rmdir()
-            else:
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(origin, copy)  # with the mode, which Git also compares
-        if snapshot(target, base=base) != manifest:
-            raise HarnessError("review_copy_unavailable")
-        # The index belongs to this disposable worktree. Ignored files were validated too.
-        git(target, "add", "--all", "--force")
+        fill(target, source, base, manifest)
         _check_staged(target, manifest)
         # Fixed options: neither user configuration nor .gitattributes may hide or restyle content.
         diff = _raw(target, "-c", "core.quotePath=false", "diff", "--cached", "--text", "--no-color", "--no-ext-diff",
-                   "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U10", base)
+                    "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U10", against or base)
         try:
             diff = diff.decode("utf-8")
         except UnicodeDecodeError:
@@ -119,15 +124,24 @@ def review_copy(store, task_id, source, base, manifest):
             pass  # removed at the start of the next review
 
 
+def material_problem(diff, count):
+    """Why a diff of `count` files cannot be shown completely, or None."""
+    if len(diff.encode("utf-8")) > MAX_DIFF_BYTES:
+        return "review_material_too_large"
+    if "\0" in diff:
+        return "review_material_not_text"
+    # Every other line of a diff starts with a space, a sign or a hunk mark.
+    if sum(line.startswith("diff --git ") for line in diff.split("\n")) != count:
+        return "review_material_incomplete"
+    # The adapters mask credential-shaped text, and a mask can swallow code. Nothing may be masked in a review.
+    return "review_material_redacted" if redact(diff) != diff else None
+
+
 def review_prompt(task, manifest, diff, checks):
     """(request objective, context, None), or (None, None, reason) when any part would be missing."""
-    if len(diff.encode("utf-8")) > MAX_DIFF_BYTES:
-        return None, None, "review_material_too_large"
-    if "\0" in diff:
-        return None, None, "review_material_not_text"
-    # Every other line of a diff starts with a space, a sign or a hunk mark.
-    if sum(line.startswith("diff --git ") for line in diff.split("\n")) != len(manifest):
-        return None, None, "review_material_incomplete"
+    problem = material_problem(diff, len(manifest))
+    if problem:
+        return None, None, problem
     results = [{"argv": c.get("argv"), "exit_code": c.get("exit_code"), "test_count": c.get("test_count"),
                 "skipped": c.get("skipped")} for c in checks]
     context = "\n\n".join([
@@ -141,8 +155,7 @@ def review_prompt(task, manifest, diff, checks):
     objective = "Review objective of the change:\n" + task["objective"]
     if len(objective) + len(context) > MAX_PROMPT_CHARS:
         return None, None, "review_material_too_large"
-    # The adapters mask credential-shaped text, and a mask can swallow code. Nothing may be masked in a review.
-    if redact(diff) != diff or codex_prompt({"objective": objective}, context) != objective + "\n\n" + context:
+    if codex_prompt({"objective": objective}, context) != objective + "\n\n" + context:
         return None, None, "review_material_redacted"
     return objective, context, None
 
@@ -154,8 +167,8 @@ def _unique(pairs):
     return value
 
 
-def parse_verdict(text):
-    """(verdict, findings), or None for any answer that does not match the format exactly."""
+def json_answer(text):
+    """(object, whether other words surround it) of a bare or single fenced JSON answer, or (None, False)."""
     text = text.strip()
     blocks = re.findall(r"^```(?:json)?[ \t]*\n(.*?)^```[ \t]*$", text, flags=re.S | re.M)
     prose = False
@@ -163,9 +176,14 @@ def parse_verdict(text):
         prose = not (text.startswith("```") and text.endswith("```") and text.count("```") == 2)
         text = blocks[0]
     try:
-        value = json.loads(text, object_pairs_hook=_unique)
+        return json.loads(text, object_pairs_hook=_unique), prose
     except ValueError:
-        return None
+        return None, False
+
+
+def parse_verdict(text):
+    """(verdict, findings), or None for any answer that does not match the format exactly."""
+    value, prose = json_answer(text)
     if not isinstance(value, dict) or set(value) != {"verdict", "findings"} or not isinstance(value["findings"], list):
         return None
     findings = []

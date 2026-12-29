@@ -1135,6 +1135,8 @@ class Orchestrator:
     def worker(self, *, once=False, poll_seconds=2):
         from .quota_wait import resume_due, still_valid
         from .wiki import Wiki
+        from .rd import Experiments, run_ready
+        experiments = Experiments(self.store)
         last_maintenance = 0
         while True:
             if time.monotonic() - last_maintenance >= 3600:
@@ -1154,5 +1156,6 @@ class Orchestrator:
                 except HarnessError as exc:
                     if str(exc) not in {"worker_busy", "dependency_not_completed", "unknown_task", "execution_budget_exhausted", "task_not_ready",
                                         "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            run_ready(experiments, self.providers)
             if once: return self.store.tasks()
             time.sleep(poll_seconds)

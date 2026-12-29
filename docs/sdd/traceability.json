@@ -80,7 +80,11 @@
     "docs/specs/LIMIT-001.md",
     "docs/plans/quota-wait.md",
     "docs/adr/ADR-LIMIT-001.md",
-    "docs/tasks/TASK-LIMIT-001.md"
+    "docs/tasks/TASK-LIMIT-001.md",
+    "docs/specs/RD-001.md",
+    "docs/plans/rd-mode.md",
+    "docs/adr/ADR-RD-001.md",
+    "docs/tasks/TASK-RD-001.md"
   ],
   "features": [
     {
@@ -2619,6 +2623,154 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RD-001",
+      "spec": "docs/specs/RD-001.md",
+      "requirements": [
+        {
+          "id": "RD-001-REQ-01",
+          "acs": [
+            "RD-001-AC-01",
+            "RD-001-AC-02"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-02",
+          "acs": [
+            "RD-001-AC-03",
+            "RD-001-AC-04",
+            "RD-001-AC-05"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-03",
+          "acs": [
+            "RD-001-AC-06",
+            "RD-001-AC-07"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-04",
+          "acs": [
+            "RD-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "RD-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_limits_and_checkpoints"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_gain_above_the_noise_is_kept"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_evaluation_is_fixed"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_broken_baseline_stops_before_any_model_call"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_critic_is_blind_first_and_reads_only"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_no_agreement_after_two_round_trips_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_material_the_critic_cannot_see_goes_to_a_person"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_gain_above_the_noise_is_kept"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_failed_runs_are_never_kept_and_the_same_failure_twice_stops"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_refuted_idea_is_blocked"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_suspected_measurement_goes_to_a_person_also_on_a_gain"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_an_interrupted_experiment_continues_or_starts_over"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_refuted_idea_is_blocked"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_limits_and_checkpoints"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_failed_runs_are_never_kept_and_the_same_failure_twice_stops"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_used_up_limit_waits_and_the_worker_continues"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_promotion_writes_a_draft_and_never_merges"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_commands_and_a_dead_worker"
             }
           ]
         }

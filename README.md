@@ -182,6 +182,33 @@ baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
 거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
 [계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
 
+## 숫자 지표로 반복 실험 (RD-001)
+
+속도나 정확도처럼 숫자 하나로 비교할 수 있는 일을 실험한다. 한 공급자가 고치고 다른 공급자가 결과를 반박하며, 가장 좋은 기록보다
+잡음 폭을 넘게 좋아진 변경만 남긴다.
+
+```json
+{
+  "experiment_id": "EXP-1", "objective": "추론 시간을 줄인다",
+  "metric": {"name": "latency_ms", "direction": "min", "noise": 2.0},
+  "scope": {"allowed_paths": ["src/model"]},
+  "evaluation": {"argv": ["python", "bench/latency.py"], "timeout_seconds": 300},
+  "proposer": {"provider": "claude"}, "critic": {"provider": "codex"},
+  "limits": {"experiments": 10}
+}
+```
+
+```powershell
+baton rd start --request exp.json
+baton rd run --experiment EXP-1
+baton inbox --experiment EXP-1 --answer promote --token 보여준-token --by my-name
+```
+
+평가 스크립트는 커밋돼 있고 `allowed_paths` 밖에 있어야 하며, 마지막 줄에 `{"latency_ms": 12.3}`처럼 점수를 출력한다. 작업 폴더에
+파일을 남기면 안 된다. 에이전트가 고친 코드가 PC에서 실행되므로 테스트처럼 믿을 수 있는 프로젝트에서만 쓴다. 켜 둔 `baton worker`도
+등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
+등록, 병합, push를 하지 않는다. [계약](docs/specs/RD-001.md), [검증](docs/validation/rd-mode.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며

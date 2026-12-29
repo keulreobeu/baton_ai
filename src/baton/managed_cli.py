@@ -108,8 +108,14 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task.")
     sub.add_parser("providers")
-    s = sub.add_parser("inbox", help="Show the Tasks that need your decision, or answer one of them")
-    s.add_argument("--task"); s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel"))
+    rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
+    s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
+    rd.add_parser("list")
+    for name in ("show", "run", "pause", "resume", "stop"):
+        s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+    s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
+    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "promote", "stop"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
     runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
@@ -225,10 +231,14 @@ def main(argv=None, *, workspace=None):
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
         elif args.command == "inbox":
-            from . import inbox
+            from . import inbox, rd
+            experiments = rd.Experiments(store)
             if args.answer:
-                if not (args.task and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
-                if args.answer == "approve":
+                if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
+                if args.experiment:
+                    answered = rd.answer(experiments, args.experiment, args.answer, args.token, args.by)
+                    result = {"state": answered["status"], "draft": answered["result"].get("draft")}
+                elif args.answer == "approve":
                     # As `approve`: a local commit when auto-commit is on, never a merge or push.
                     from .autocommit import auto_commit_task
                     from .isolation import repository_lock
@@ -236,10 +246,23 @@ def main(argv=None, *, workspace=None):
                         inbox.answer(store, args.task, args.answer, args.token, args.by)
                         result = auto_commit_task(store, args.task)
                 else: result = inbox.answer(store, args.task, args.answer, args.token, args.by)
-                result = {"task": args.task, "answer": args.answer, "state": result["state"]}
+                result = {**({"experiment": args.experiment, "draft": result["draft"]} if args.experiment else {"task": args.task}),
+                          "answer": args.answer, "state": result["state"]}
             else:
                 if args.token or args.by: raise HarnessError("inbox_answer_required")
-                result = {"pending": [item for item in inbox.pending(store) if args.task in (None, item["task"])]}
+                result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
+                          "experiments": [] if args.task else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])]}
+        elif args.command == "rd":
+            from . import rd
+            experiments = rd.Experiments(store)
+            if args.rd_command == "start": result = rd.describe(experiments.create(read_json(args.request)))
+            elif args.rd_command == "list": result = [rd.describe(experiments.get(name)) for name in experiments.names()]
+            elif args.rd_command == "run": result = rd.describe(rd.run(experiments, providers, args.experiment))
+            elif args.rd_command == "resume": result = rd.describe(experiments.resume(args.experiment))
+            elif args.rd_command == "show":
+                row = experiments.get(args.experiment)
+                result = {**rd.describe(row), "experiments": row["nodes"]}
+            else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
         elif args.command == "codex-gms-check":
             from .codex_gms import probe

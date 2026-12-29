@@ -12,6 +12,10 @@
 
 [TASK-LIMIT-001](TASK-LIMIT-001.md) in_progress. 모두 한도에 걸리면 최대 3회, 24시간 안에서 기다렸다 재개하고 결정할 일은 `baton inbox`에 모은다. Windows CI는 같은 결정으로 보류한다.
 
+## R&D 모드
+
+[TASK-RD-001](TASK-RD-001.md) in_progress. 숫자 지표 하나로 최대 30회 실험하고 한 공급자가 제안하면 다른 공급자가 반박한다. 반영은 사람이 고른다. Windows CI는 같은 결정으로 보류한다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.
