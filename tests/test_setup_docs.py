@@ -82,6 +82,10 @@ class SetupDocsTests(unittest.TestCase):
         self.assertIn("`HANDOFF` 재개 요약, 관련 Task를 먼저 읽고", resume)
         self.assertIn("정책 변경 필요를 확인했거나 사용자가 재설정을 요청한 경우에만", resume)
         self.assertIn("Orca 작업 폴더의 디스크 선택", install)
+        self.assertIn("여러 프로젝트의 작업을 함께 모을 별도 폴더 한 곳으로 권장해 줘", prompt)
+        self.assertIn("**프로젝트 원본 폴더 밖의 한 곳**", install)
+        self.assertIn("프로젝트별로 정한 위치가 위의 전체 설정보다 우선한다", install)
+        self.assertIn("BATON이 Orca를 거치지 않고 만드는 격리 작업 폴더는 이 설정과 관계없이", install)
 
     def test_preset_table_preserves_the_five_independent_choices(self):
         policies = (ROOT / "docs/setup-policies.md").read_text(encoding="utf-8")
