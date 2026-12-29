@@ -196,7 +196,7 @@ class PrMainWorkflowTests(unittest.TestCase):
         for term in ("fail-fast: false", "os: [windows-latest]",
                      "python: ['3.11', '3.12']", "fetch-depth: 0",
                      "PYTHONPATH: src", "PYTHONDONTWRITEBYTECODE: '1'",
-                     "python -X utf8 -m unittest tests.test_gms_optional tests.test_managed_providers",
+                     "python -X utf8 -m unittest tests.test_credentials_optional tests.test_managed_providers",
                      'python -m pip install "cryptography>=42"', "scripts/ci_plan.py --remote run",
                      "BATON_CI_PLAN: ${{ needs.plan.outputs.plan }}",
                      "BATON_CI_DIGEST: ${{ needs.plan.outputs.digest }}"):

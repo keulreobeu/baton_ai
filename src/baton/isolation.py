@@ -160,7 +160,8 @@ def check_scope(task, changes):
             raise HarnessError("changed_files_outside_scope")
 
 
-def pack_context(task, root, previous=None):
+def pack_context(task, root, previous=None, *, keys=False):
+    """`keys` tells an author which API keys are registered, by name only (VAULT-001 REQ-03)."""
     sections = ["Task specification (trusted local operator input):", task["objective"],
                 "Acceptance criteria: " + str(task["acceptance_criteria"]),
                 "Allowed paths: " + str(task["scope"]["allowed_paths"]),
@@ -187,5 +188,9 @@ def pack_context(task, root, previous=None):
         sections.append("File: " + name + "\n" + text)
     context = "\n\n".join(sections)
     safe(context)
-    if len(context.encode("utf-8")) > 32000: raise HarnessError("context_too_large")
+    fits = lambda text: len(text.encode("utf-8")) <= 32000
+    if not fits(context): raise HarnessError("context_too_large")
+    if keys:
+        from .credential_registry import with_keys
+        return with_keys(context, fits)
     return context

@@ -18,7 +18,7 @@ def _credentials(args):
     try:
         from .credential_vault import CredentialVaultError
     except ImportError:
-        print(encode({"error": "gms_extra_required"}), file=sys.stderr)
+        print(encode({"error": "credentials_extra_required"}), file=sys.stderr)
         return 2
     try:
         if args.command == "credentials-import":
@@ -39,8 +39,7 @@ def _credentials(args):
         return 2
 
 
-_VALUED_GLOBALS = ("--state-dir", "--codex-bin", "--gms-port")
-_FLAG_GLOBALS = ("--enable-gms",)
+_VALUED_GLOBALS = ("--state-dir", "--codex-bin")
 
 
 def _memory_argv(raw):
@@ -50,10 +49,9 @@ def _memory_argv(raw):
     while index < len(raw) and raw[index].startswith("--"):
         name = raw[index].split("=", 1)[0]
         valued = [g for g in _VALUED_GLOBALS if g.startswith(name)]
-        flags = [g for g in _FLAG_GLOBALS if g.startswith(name)]
-        if len(valued) + len(flags) != 1:
+        if len(valued) != 1:
             return None
-        index += 2 if valued and "=" not in raw[index] else 1
+        index += 1 if "=" in raw[index] else 2
     return raw[index + 1:] if index < len(raw) and raw[index] == "memory" else None
 
 
@@ -67,8 +65,6 @@ def main(argv=None, *, workspace=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state-dir", default=".local_runtime/harness-managed")
     p.add_argument("--codex-bin", default=None)
-    p.add_argument("--gms-port", type=int, default=8786)
-    p.add_argument("--enable-gms", action="store_true", help="Register the GMS extension provider (off by default).")
     sub = p.add_subparsers(dest="command", required=True)
     from .wiki_cli import parser as wiki_parser
     wiki_parser(sub)
@@ -143,9 +139,9 @@ def main(argv=None, *, workspace=None):
             s.add_argument("--request", help="Exact candidate and reviewer approval for a stored author-only route.")
     evidence = sub.add_parser("evidence").add_subparsers(dest="evidence_command", required=True)
     s = evidence.add_parser("record"); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
-    sub.add_parser("codex-gms-check")
-    s = sub.add_parser("credentials", help="Open the local API key and GMS management pages")
+    s = sub.add_parser("credentials", help="Open the local API key page")
     s.add_argument("--port", type=int, default=8786); s.add_argument("--no-browser", action="store_true")
+    sub.add_parser("credentials-list", help="List the names of registered API keys; never their values")
     sub.add_parser("credentials-import", help="Copy the existing Jipdam vault into BATON once; the original is kept")
     s = sub.add_parser("autocommit")
     options = s.add_mutually_exclusive_group()
@@ -156,6 +152,11 @@ def main(argv=None, *, workspace=None):
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
             raise HarnessError("memory_invalid_arguments")
+        if args.command == "credentials-list":
+            from .credential_registry import registered
+            result = registered()
+            print(encode(result))
+            return 0 if result["status"] == "ok" else 3
         if args.command in {"credentials", "credentials-import"}:
             return _credentials(args)
         if args.command == "quota-window":
@@ -206,7 +207,7 @@ def main(argv=None, *, workspace=None):
             return 3 if result["failed"] else 0
         store = ManagedStore(directory, root)
         from .providers import create_providers
-        providers = create_providers(codex_bin=args.codex_bin, enable_gms=args.enable_gms, gms_port=args.gms_port, scratch=store.directory / "requests")
+        providers = create_providers(codex_bin=args.codex_bin)
         runner = Orchestrator(store, providers)
         if args.command == "wiki":
             from .wiki_cli import run_shared
@@ -275,9 +276,6 @@ def main(argv=None, *, workspace=None):
                 result = {**rd.describe(row), "experiments": row["nodes"]}
             else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
-        elif args.command == "codex-gms-check":
-            from .codex_gms import probe
-            result = probe(root, binary=args.codex_bin or "codex")
         elif args.command == "autocommit":
             if args.task:
                 from .autocommit import auto_commit_task

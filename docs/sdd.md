@@ -78,7 +78,7 @@ CI --ci는 push의 before/after 또는 PR base와 현재 HEAD를 사용하며 �
 `python -X utf8 -m unittest discover -s tests -t . -p test_sdd.py`
 `python -X utf8 scripts/verify_environment.py [--base REF | --ci]`
 
-마지막 명령의 기존 회귀에서 플랫폼/GMS optional skip이 있으면 숫자와
+마지막 명령의 기존 회귀에서 플랫폼/자격 증명 optional skip이 있으면 숫자와
 verified_evidence_eligible=false를 공개한다. exit0만으로 Task 전체를 verified로 만들지 않는다.
 CI 파일은 준비할 수 있지만 원격 push/PR/merge는 현재 별도 승인 전 실행하지 않는다.
 
@@ -104,7 +104,7 @@ Worker 입력은 Task·base·소유 scope·AC·정책·증거 경로로 제한�
 SDD 고급 기능보다 P0를 우선한다. P0는 quota-window(구현됨)이고, 마지막 단계로 TASK-POWER-001
 조건부 종료(default OFF)를 추가한다. 종료 판단에 필요한 작업·예약·승인 조회는 읽기 전용으로 POWER에
 포함하며 quota-window의 핑 타이밍 제어와 혼동하지 않는다. 작업 자동 실행·분배는 P1이다. 이후
-Provider, Backup, 외부 Policy 발견, 조건부 Review 순서다. 실제 핑/등록/종료·유료 API는 금지다. GMS는 GMS-001 범위에서 사용자가 직접 실행할 때만 허용한다.
+Provider, Backup, 외부 Policy 발견, 조건부 Review 순서다. 실제 핑/등록/종료·유료 API는 금지다. GMS 유료 실행은 VAULT-001로 없앴다.
 이 문서는 연결 프로젝트를 온보딩하거나 규칙/host 등록본을 수정하는 명령을 만들지 않는다.
 
 Windows 우선 안정화(2026-11-13 사용자 결정): 현재 CI는 windows-latest × Python 3.11/3.12 두 검증 조합이며 plan/gate도 Windows다. Linux/Ubuntu 검증은 후속 확장이고 로컬 Git 가속용 Ubuntu/WSL은 띄우지 않는다. 필수 Windows 검사의 nonzero/no-skip 규칙은 유지한다.

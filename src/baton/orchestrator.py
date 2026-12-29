@@ -435,7 +435,7 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
-            packed = pack_context(task, tree, row["result"].get("validation"))
+            packed = pack_context(task, tree, row["result"].get("validation"), keys=True)
             from . import knowledge_use
             if task["execution"].get("knowledge"):
                 packed, used = knowledge_use.attach(task, self.store.root, packed)
@@ -499,8 +499,8 @@ class Orchestrator:
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason)
                 provider, spec = self.providers.get(provider_name), PROVIDERS.get(provider_name)
                 if provider is None or spec is None:
-                    if spec and spec.opt_in:
-                        return self.finish(task_id, lease, "BLOCKED", reason="provider_disabled")
+                    if spec is None:  # a saved Task may name an AI that BATON no longer has; a person picks another
+                        return self.finish(task_id, lease, "BLOCKED", reason="provider_removed", blocked_provider=provider_name)
                     return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="provider_unavailable")
                 checked = check_provider(provider_name, provider, tree, stop, self.store.root)
                 kind, detail = checked.refused, checked.detail
@@ -517,13 +517,12 @@ class Orchestrator:
                 if provider_name not in authors: authors.append(provider_name)
                 if review and review.get("status") not in {"changes_requested", "stale"}:
                     review = {**review, "status": "stale"}  # the author is about to change what it covered
-                # Set before dispatch so a crash, Ctrl+C or late error still blocks a plain resume.
                 self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None,
                                   **({"blocked_provider": None, "provider_check": None} if row["result"].get("blocked_provider") else {}),
                                   "author_providers": authors, **({"auto_review": review} if review else {}),
                                   **({"provider_index": position} if chain else {}),
                                   # A session belongs to one provider and must not be resumed by another.
-                                  **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if spec.metered else {})})
+                                  **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None})})
                 fallback_run = provider_name != task["execution"]["preferred_provider"]
                 values = {"attempt": row["attempt"], "fallback": fallback_run}
                 if chain:
@@ -546,20 +545,16 @@ class Orchestrator:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
-                # A definite outcome clears the marker; an uncertain one outlives pause, timeout and cancel.
-                uncertain = {"uncertain_dispatch": outcome.error == "uncertain" or outcome.status == "draft"} if spec.metered else {}
-                if uncertain.get("uncertain_dispatch"):
-                    uncertain["summary"] = persisted_text(outcome.summary)[:12000]
                 reason = stop()
                 if reason:
-                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", changed_files=after, reason=reason, **uncertain)
+                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", changed_files=after, reason=reason)
                 # Provider output is sanitized a second time at the persistence boundary.
                 # The report is read before the summary is cut: it stands at the end of the answer.
                 report = author_report.read(outcome.summary) if reports else None
                 summary = persisted_text(author_report.without_dropped(outcome.summary, report) if report else outcome.summary)[:12000]
                 self.store.update(task_id, lease, "RUNNING", result={"session_id": outcome.session_id,
                                   "usage": outcome.usage, "summary": summary, "changed_files": after,
-                                  "provider_events": outcome.events[-100:], **uncertain,
+                                  "provider_events": outcome.events[-100:],
                                   **({"author_report": {**report, "provider": provider_name}} if report else {})})
                 if report:
                     notes = knowledge_use.keep_notes(self.store.root, task_id, provider_name, report, self.store.get(task_id)["result"].get("memory_notes"))
@@ -567,9 +562,6 @@ class Orchestrator:
                         if notes: self.store.update(task_id, lease, "RUNNING", result={"memory_notes": notes})
                     except HarnessError as exc:
                         if str(exc) != "unsafe_payload": raise  # a full record loses this note list, not the Task
-                if outcome.status == "draft":
-                    return self.finish(task_id, lease, "WAITING_FOR_APPROVAL", reason="draft_requires_manual_apply_and_validation", validation_passed=False,
-                                       **({"uncertain_dispatch": False} if uncertain else {}))
                 if outcome.status != "success":
                     error = outcome.error or "unknown"
                     if chain and error in {"quota", "quota_exhausted", "auth", "not_installed"}:
@@ -596,13 +588,13 @@ class Orchestrator:
                         if task["execution"]["allow_fallback"] and fallback not in self.providers and fallback != "none":
                             return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="fallback_provider_disabled")
                         return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="quota_or_changes_require_review")
-                    if error in {"rate_limit", "network"} and not spec.metered and after == before:
+                    if error in {"rate_limit", "network"} and after == before:
                         if row["attempt"] < task["execution"]["max_attempts"]:
                             self.store.update(task_id, lease, "RETRYING", result={"reason": error, "retry_cause": error}, release=True)
                             close_metrics()
                             self.store.ready(task_id, automatic=True)
                             return self._run(task_id)
-                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER" if spec.metered else "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error, **uncertain)
+                    return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)

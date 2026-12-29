@@ -16,22 +16,15 @@ from typing import Protocol
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import credential_registry
+from .credential_registry import PROVIDERS
+
 
 MASTER_KEY_TARGET = "Baton/ApiCredentialVault/MasterKey/v1"
 MASTER_KEY_BYTES = 32
 NONCE_BYTES = 12
 FORMAT_VERSION = 1
 MAX_SECRET_BYTES = 4096
-GMS_PROVIDER_ID = "gms"
-PROVIDERS = {
-    "generic": "별칭으로 관리",
-    GMS_PROVIDER_ID: "GMS",
-    "molit_rental": "국토교통부 아파트 전월세 실거래가",
-    "molit_trade": "국토교통부 아파트 매매 실거래가",
-    "molit_trade_detail": "국토교통부 아파트 매매 실거래가 상세",
-    "kakao_local": "Kakao Local",
-    "seoul_open_data": "서울 열린데이터광장",
-}
 
 
 class CredentialVaultError(Exception):
@@ -70,18 +63,11 @@ class MasterKeyStore(Protocol):
 
 def default_vault_path() -> Path:
     """Return the user-local database path, never a project-relative fallback."""
-    if sys.platform == "darwin":
-        root = Path.home() / "Library" / "Application Support" / "Baton"
-        return root / "credentials.sqlite3"
-    if os.name != "nt":
-        raise SecureStorageUnavailable("운영체제의 보안 자격증명 저장소가 필요합니다.")
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if not local_app_data:
-        raise SecureStorageUnavailable("Windows user-local storage is unavailable.")
-    root = Path(local_app_data).expanduser()
-    if not root.is_absolute():
-        raise SecureStorageUnavailable("Windows user-local storage is unavailable.")
-    return root / "Baton" / "credentials.sqlite3"
+    path = credential_registry.vault_path()
+    if path is None:
+        raise SecureStorageUnavailable("Windows user-local storage is unavailable." if os.name == "nt"
+                                       else "운영체제의 보안 자격증명 저장소가 필요합니다.")
+    return path
 
 
 class _FILETIME(ctypes.Structure):
@@ -485,6 +471,7 @@ class CredentialVault:
             for row in rows
         ]
         return {"folders": folders, "credentials": credentials,
+                "providers": [{"id": key, "name": name} for key, name in PROVIDERS.items()],
                 "secure_storage_ready": ready, "secure_storage_message": message}
 
     def add_credential(self, *, folder_id: object, provider_id: object = "generic",

@@ -11,7 +11,7 @@ import time
 import unittest
 
 from baton.contracts import HarnessError
-from baton.gateway import Gateway, MockProvider, Policy, Request, DisabledGMSProvider
+from baton.gateway import Gateway, MockProvider, Policy, Request
 from baton.state import Store
 
 
@@ -82,8 +82,10 @@ class HarnessGatewayTests(unittest.TestCase):
             with self.assertRaises(HarnessError):
                 self.gateway.complete(request)
         self.assertEqual(self.provider.calls, 0)
-        with self.assertRaises(HarnessError):
-            Gateway(self.store, DisabledGMSProvider()).complete(self.req)
+        class Live(MockProvider):
+            def capabilities(self): return {**super().capabilities(), "offline": False}
+        with self.assertRaisesRegex(HarnessError, "live_provider_disabled"):
+            Gateway(self.store, Live()).complete(self.req)
         data = self.store.path.read_bytes()
         self.assertNotIn(b"fixture-secret-value", data)
         self.assertNotIn(self.req.text.encode(), data)

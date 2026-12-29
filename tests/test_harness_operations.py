@@ -111,7 +111,6 @@ class AutoCommitTests(unittest.TestCase):
         self.assertEqual((self.root / "src/a.py").read_text(), "value = 2\n")
 
 
-# GMS LUNA bounded draft, locally reviewed.
 import unittest
 
 from baton.contracts import HarnessError
