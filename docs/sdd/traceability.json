@@ -68,7 +68,13 @@
     "docs/specs/SETUP-001.md",
     "docs/plans/setup-mvp.md",
     "docs/adr/ADR-SETUP-001.md",
-    "docs/tasks/TASK-SETUP-001.md"
+    "docs/tasks/TASK-SETUP-001.md",
+    "docs/specs/SWAP-001.md",
+    "docs/specs/SELECT-001.md",
+    "docs/specs/WIKIMEM-001.md",
+    "docs/adr/ADR-SWAP-001.md",
+    "docs/plans/swap-ports.md",
+    "docs/tasks/TASK-SWAP-DESIGN-001.md"
   ],
   "features": [
     {
