@@ -2837,6 +2837,14 @@
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_direct_approval_keeps_the_other_conditions"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_merged_change_is_recognised_and_an_unreadable_one_stops_nobody_else"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_an_approval_that_stops_after_its_commit_can_be_checked_again"
             }
           ]
         },

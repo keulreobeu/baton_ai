@@ -375,11 +375,15 @@ class ManagedStore:
         from .isolation import git
         missing = []
         for name in row["task"]["depends_on"]:
-            result = self.get(name)["result"]
-            if result.get("direct_approval") and result.get("commit_sha"):
-                # `+`: neither merged nor taken over as an equal change (cherry-pick, squash).
-                if any(line.startswith("+") for line in git(row["worktree"] or self.root, "cherry", "HEAD", result["commit_sha"]).splitlines()):
+            result = self.get(name)["result"]; sha = result.get("commit_sha")
+            if not result.get("direct_approval") or not sha: continue
+            tree = row["worktree"] if row["worktree"] and Path(row["worktree"]).is_dir() else self.root
+            try:
+                # Merged, or taken over as an equal change (cherry-pick), or the same files among others (squash).
+                if (git(tree, "cherry", "HEAD", sha, sha + "^").startswith("+")
+                        and git(tree, "diff", "--name-only", sha, "HEAD", "--", *(":(top,literal)" + n for n in git(tree, "diff", "--name-only", "--no-renames", "-z", sha + "^", sha).split("\0") if n)).strip()):
                     missing.append(name)
+            except HarnessError: missing.append(name)  # one unreadable commit must not stop the other Tasks
         return missing
 
     def claim(self, task, *, validation_only=False):

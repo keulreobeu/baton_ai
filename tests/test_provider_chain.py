@@ -225,6 +225,8 @@ class CLIProviderTests(Base):
         self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None)[3], "timeout")  # tests keep the full wait
         # The time limit passes while the helper is waited for: the finished answer still counts.
         self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None, linger=2)[3], None)
+        began = time.monotonic()
+        self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 30, lambda: "timeout" if time.monotonic() - began > 1 else None, linger=2)[3], None)
         # A helper outside the group survives: the last line counts although its line end never came.
         lines = []; away = code.replace("sleep(60)'", "sleep(8)'").replace("])", "],start_new_session=True)").replace(",flush=True", ",end='',flush=True")
         _, out, _, _ = run_process([sys.executable, "-c", away], self.root, None, 30, lambda: None, linger=.5, on_stdout_line=lines.append)

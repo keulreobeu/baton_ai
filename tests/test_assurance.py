@@ -134,6 +134,46 @@ class AssuranceTests(AutoReviewTests):
             (self.root / (take + ".md")).write_text("x", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "other")
             git(self.root, take, branch); self.assertEqual(self.store.claim(name)["state"], "PLANNING")
 
+    def test_a_merged_change_is_recognised_and_an_unreadable_one_stops_nobody_else(self):
+        def pair(name):
+            first = self.fast("tests/" + name); done = self.answered(first)["commit"]["branch"]
+            second = {**self.level("fast"), "depends_on": [first]}; self.store.create(second); return first, done, second["task_id"]
+        _, branch, waiting = pair("squash.txt")
+        git(self.root, "merge", "--squash", branch); (self.root / "more.md").write_text("x", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "both")
+        self.assertEqual(self.store.unmerged(self.store.get(waiting)), [])
+        first, branch, waiting = pair("amended.txt")
+        git(self.root, "commit", "--amend", "--allow-empty", "-m", "other base"); (self.root / "more.md").write_text("y", encoding="utf-8"); git(self.root, "commit", "-am", "more")
+        git(self.root, "cherry-pick", branch); (self.root / "tests/amended.txt").write_text("later", encoding="utf-8"); git(self.root, "commit", "-am", "later")
+        self.assertEqual(self.store.unmerged(self.store.get(waiting)), [])
+        other = self.fast()
+        with self.store.tx() as c:
+            row = json.loads(self.store.row(c, first)["result"]); row["commit_sha"] = "0" * 40
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), first))
+        Orchestrator(self.store, {}).worker(once=True)
+        self.assertEqual({i["task"]: i["reason"] for i in inbox.pending(self.store) if i["task"] in {waiting, other}}, {waiting: "dependency_not_merged", other: "review_required"})
+
+    def test_an_approval_that_stops_after_its_commit_can_be_checked_again(self):
+        from baton import evidence
+        real = evidence.direct_commit
+        for action, error in (("pause", "changes_since_validation"), (None, "changes_since_validation")):
+            task = self.fast()
+            def late(store, row):
+                done = real(store, row)
+                if action: store.control(task, action)
+                else:
+                    with store.tx() as c: c.execute("UPDATE managed_tasks SET result=json_set(result,'$.later',1) WHERE id=?", (task,))
+                return done
+            with patch("baton.evidence.direct_commit", late), self.assertRaisesRegex(HarnessError, error + "|approval_requires"): self.store.approve(task, "operator")
+            self.assertNotEqual(self.store.get(task)["state"], "COMPLETED")
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand\n", encoding="utf-8")
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
+        done = self.answered(task); self.assertEqual(git(self.root, "show", done["commit"]["branch"] + ":tests/new.txt"), "by hand\n")
+        # A pause that is requested but not yet carried out also stops the approval, before any commit.
+        task = self.fast()
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET control='pause' WHERE id=?", (task,))
+        with patch("baton.evidence.direct_commit") as commit, self.assertRaisesRegex(HarnessError, "changes_since_validation"): self.store.approve(task, "operator")
+        commit.assert_not_called()
+
     def test_direct_approval_keeps_the_other_conditions(self):
         task = self.fast()
         def stored(**values):

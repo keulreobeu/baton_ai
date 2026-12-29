@@ -89,6 +89,12 @@ def prepare_worktree(store, task):
         if not target.is_relative_to(store.directory / "worktrees") or not target.is_dir():
             raise HarnessError("worktree_unavailable")
         git(target, "rev-parse", "--is-inside-work-tree")
+        base = task["result"].get("base_commit")
+        if base and task["task"]["execution"].get("assurance") and git(target, "rev-parse", "HEAD").strip() != base:
+            # An approval that was interrupted or refused after its commit (POLICY-001 AC-09): the files
+            # and the branch stay, only this worktree goes back to its base, so that it can be checked again.
+            if "Harness-Receipt: " in git(target, "show", "-s", "--format=%B", "HEAD") and git(target, "rev-parse", "HEAD^").strip() == base:
+                git(target, "update-ref", "--no-deref", "HEAD", base); git(target, "reset", "--quiet")
         return target
     target = store.directory / "worktrees" / task["id"]
     target.parent.mkdir(exist_ok=True)

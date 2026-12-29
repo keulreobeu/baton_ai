@@ -237,6 +237,7 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                     _kill_tree(process, job)
                     break
             reason = should_stop()
+            if ended is not None and reason == "timeout": reason = None  # the answer came in time
             if not reason and ended is None and time.monotonic() - started >= timeout:
                 reason = "timeout"
             if reason:
