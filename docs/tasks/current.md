@@ -18,7 +18,7 @@
 
 ## 검증 강도 선택과 관제 화면
 
-[TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI는 같은 결정으로 보류한다.
+[TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI는 PR 33 병합 전에 한 번 돌린다.
 
 ## 다음 Task 모델 라우팅
 

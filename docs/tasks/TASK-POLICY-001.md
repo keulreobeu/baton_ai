@@ -31,4 +31,4 @@ Route A. 승인 조건과 로컬 HTTP 경계를 바꾸는 L3 작업이라 Spec·
 
 ## 남은 일
 
-사용자 PC의 첫 실제 실행, 그 뒤 PR 병합 전의 Windows CI. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+첫 실제 실행은 2026-12-29에 끝났다. PR 병합 전의 Windows CI와, 고친 내용의 사용자 PC 확인이 남았다. 끝나기 전에는 verified로 올리지 않는다.
