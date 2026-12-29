@@ -458,11 +458,22 @@ class ManagedStore:
             if r["state"] in TERMINAL:
                 raise HarnessError("terminal_task")
             self._decide(c, r, decision)
-            review = json.loads(r["result"]).get("review_runtime", {})
+            values = json.loads(r["result"])
+            review, wait = values.get("review_runtime", {}), values.get("quota_wait")
+            if decision and r["lease"]:
+                # LIMIT-001: the inbox shows a leased Task only when its local worker is gone, so nobody would settle this.
+                from .isolation import process_alive
+                if json.loads(r["body"])["execution"].get("runtime") == "orca" or process_alive(r["pid"]):
+                    raise HarnessError("worker_still_alive")
+                c.execute("UPDATE managed_tasks SET lease=NULL,pid=NULL WHERE id=?", (task,))
+                r = self.row(c, task)
             if r["lease"] or review and not review.get("settled"):
                 c.execute("UPDATE managed_tasks SET control=? WHERE id=?", (action, task))
             else:
-                c.execute("UPDATE managed_tasks SET state=?,control=? WHERE id=?", ("PAUSED" if action == "pause" else "CANCELLED", action, task))
+                if isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"}:
+                    values["quota_wait"] = {**wait, "status": "ended", "reason": action + "_requested"}
+                c.execute("UPDATE managed_tasks SET state=?,control=?,result=? WHERE id=?",
+                          ("PAUSED" if action == "pause" else "CANCELLED", action, encode(values), task))
             self.event(c, task, "control_requested", {"action": action})
         return self.observe_idle_state(task)
 
@@ -555,7 +566,7 @@ class ManagedStore:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
                 proof = approval_proof(self, row, reviewer)
-                return self._approve(task, reviewer, row, proof, decision)
+                return self._approve(task, reviewer, row, proof, **({"decision": decision} if decision else {}))
 
     def _approve(self, task, reviewer, checked, proof, decision=None):
         # Filesystem, candidate/test and wiki I/O have completed before BEGIN IMMEDIATE.

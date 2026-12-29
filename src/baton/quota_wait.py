@@ -18,15 +18,18 @@ from .isolation import git, snapshot
 MAX_WAITS = 3
 MAX_SPAN_SECONDS = 24 * 3600  # from the first stop of the Task
 DEFAULT_SECONDS = 5 * 3600
+PASSED_SECONDS = 15 * 60  # the stated time is already over, yet the limit still holds
 GRACE_SECONDS = 60
 _QUOTA = {"quota", "quota_exhausted"}
 _MONTHS = {name: number for number, name in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
-# "Resets in 157h40m21s"
-_SPAN = re.compile(r"\bresets? in ((?:\d{1,4}\s*[dhms]\s*){1,4})(?![a-z0-9])")
+# "Resets in 157h40m21s", "try again in 2 days 3 hours 5 minutes"
+_UNIT = r"(\d{1,4})\s*(d|h|m|s)(?:ays?|rs?|ours?|ins?|inutes?|ecs?|econds?)?(?![a-z])"
+_SPAN = re.compile(r"\b(?:resets?|try again) in ((?:" + _UNIT.replace("(\\d", "(?:\\d").replace("(d|", "(?:d|") + r"[\s,]*){1,4})")
 # "resets 3pm (Asia/Seoul)", "resets Oct 6, 1pm", "try again at 3:45 PM", "try again at Oct 10th, 2025 3:00 PM"
 _CLOCK = re.compile(r"\b(?:resets?(?: at)?|try again at) (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}),?)?(?: at)? )?"
-                    r"(\d{1,2})(?::(\d{2}))? ?([ap]m)\b(?: \(([a-z_/+0-9-]+)\))?")
+                    r"(\d{1,2})(?::(\d{2}))? ?([ap]m)\b(?: \(([a-z_/+0-9-]+)\)| (utc|gmt|[ecmp][sd]t|cest|cet|bst|ist|jst|kst)\b)?")
+_UTC = {"utc", "gmt", "etc/utc"}
 
 
 def now():
@@ -34,22 +37,24 @@ def now():
 
 
 def _clock(match, current):
-    month, day, year, hour, minute, half, zone = match.groups()
+    month, day, year, hour, minute, half, zone, bare = match.groups()
     hour, minute = int(hour), int(minute or 0)
     if not 1 <= hour <= 12 or minute > 59 or month and month not in _MONTHS:
         return None
+    if bare and bare not in _UTC:
+        return None  # an abbreviation says it is not the local time, but not which offset holds
     # The CLI prints the user's local time. Only UTC is told apart; other zone names need tzdata.
-    today = datetime.fromtimestamp(current, timezone.utc if zone in {"utc", "gmt", "etc/utc"} else None)
+    today = datetime.fromtimestamp(current, timezone.utc if (bare or zone) in _UTC else None)
     clock = {"hour": hour % 12 + (12 if half == "pm" else 0), "minute": minute, "second": 0, "microsecond": 0}
     try:
         if not month:
-            moment = today.replace(**clock)
-            # A time that has only just passed is this reset, not tomorrow's.
-            return (moment if moment.timestamp() > current - 600 else moment + timedelta(days=1)).timestamp()
+            # A time that has only just passed is this reset, not tomorrow's; also just after midnight.
+            return next(moment for moment in ((today + timedelta(days=day)).replace(**clock).timestamp() for day in (-1, 0, 1, 2))
+                        if moment > current - PASSED_SECONDS)
         years = [int(year)] if year else [today.year, today.year + 1]
         for value in years:
             moment = today.replace(year=value, month=_MONTHS[month], day=int(day), **clock).timestamp()
-            if moment > current - 600: return moment
+            if moment > current - PASSED_SECONDS: return moment
     except (ValueError, OverflowError, OSError):
         pass
     return None
@@ -61,8 +66,7 @@ def parse_reset(text, current=None):
     text = re.sub(r"\s+", " ", str(text)).lower()
     found = []
     for match in _SPAN.finditer(text):
-        seconds = sum(int(number) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
-                      for number, unit in re.findall(r"(\d+)\s*([dhms])", match[1]))
+        seconds = sum(int(number) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit] for number, unit in re.findall(_UNIT, match[1]))
         found.append(current + seconds)
     found += [value for value in (_clock(match, current) for match in _CLOCK.finditer(text)) if value is not None]
     return max(found) if found else None
@@ -94,24 +98,33 @@ def plan(task, previous, history, position, files, blocked, *, attempt, elapsed)
     times = []
     for name in names[first:]:
         entry = latest[name]
-        reported = entry.get("reset_at")
-        times.append((reported + GRACE_SECONDS if reported else entry.get("at", current) + DEFAULT_SECONDS, bool(reported)))
-    resume_at, reported = min(times)
+        reported, at = entry.get("reset_at"), entry.get("at", current)
+        if reported and reported > at:
+            times.append((reported + GRACE_SECONDS, "reported"))
+        elif reported and previous.get("basis") != "passed":
+            times.append((at + PASSED_SECONDS, "passed"))  # once: the next wait must not burn another try in minutes
+        else:
+            times.append((at + DEFAULT_SECONDS, "default"))
+    resume_at, basis = min(times)
     resume_at = max(resume_at, current + GRACE_SECONDS)
     if resume_at > record["first_stopped_at"] + MAX_SPAN_SECONDS:
         return ended("quota_reset_after_limit")
     return {**record, "status": "waiting", "reason": None, "count": record["count"] + 1, "resume_at": resume_at,
-            "basis": "reported" if reported else "default", "provider_index": first, "files_hash": digest(files)}
+            "basis": basis, "provider_index": first, "files_hash": digest(files)}
 
 
 def close(record, reason):
     return {**record, "status": "ended", "reason": reason}
 
 
-def _broken(store, row, record, current):
+def expired(record):
+    return now() > record["first_stopped_at"] + MAX_SPAN_SECONDS
+
+
+def _broken(store, row, record):
     """Why a due Task must go to a person instead, or None."""
     execution = row["task"]["execution"]
-    if current > record["first_stopped_at"] + MAX_SPAN_SECONDS:
+    if expired(record):
         return "quota_wait_expired"
     if row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]:
         return "execution_budget_exhausted"
@@ -128,9 +141,9 @@ def resume_due(store):
     """Queue every waiting Task whose time has come. Returns the queued ids."""
     queued = []
     for item in store.tasks("WAITING_FOR_PROVIDER"):
-        row = store.get(item["id"]); record = row["result"].get("quota_wait"); current = now()
-        if not isinstance(record, dict) or record.get("status") != "waiting" or current < record["resume_at"]: continue
-        reason = _broken(store, row, record, current)
+        row = store.get(item["id"]); record = row["result"].get("quota_wait")
+        if not isinstance(record, dict) or record.get("status") != "waiting" or now() < record["resume_at"]: continue
+        reason = _broken(store, row, record)
         with store.tx() as c:
             r = store.row(c, item["id"]); values = json.loads(r["result"])
             if r["state"] != "WAITING_FOR_PROVIDER" or r["lease"] or r["control"] or values.get("quota_wait") != record:

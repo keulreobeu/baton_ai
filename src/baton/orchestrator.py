@@ -309,6 +309,11 @@ class Orchestrator:
             if isinstance(review, dict) and (review.get("status") != "changes_requested" or result.get("validation_passed") is True):
                 stale = outdated(review, result["changed_files"], stored.get("base_commit"))
                 if stale: result["auto_review"] = stale
+        waited = self.store.get(task)["result"].get("quota_wait")
+        if "quota_wait" not in result and isinstance(waited, dict) and waited.get("status") == "resuming":
+            # LIMIT-001: the resumed run stopped before it began.
+            from .quota_wait import close
+            result["quota_wait"] = close(waited, result.get("reason") or "not_resumed")
         if result.get("validation_passed") is True and result.get("validation_status") == "not_run":
             # 3rd review R03: no planner test ran, so nothing is recorded as verified.
             result["wiki"] = {"action": "SKIP", "reason": "validation_not_run", "blocking": False}
@@ -417,9 +422,10 @@ class Orchestrator:
             from . import quota_wait
             waited = row["result"].get("quota_wait")
             if chain and isinstance(waited, dict) and waited.get("status") == "resuming":
-                # LIMIT-001: an automatic resume continues only the state that was stopped.
-                if digest(before) != waited["files_hash"]:
-                    reason = "quota_wait_workspace_changed"
+                # LIMIT-001: an automatic resume continues only the state that was stopped, inside its time limit.
+                reason = ("quota_wait_expired" if quota_wait.expired(waited) else
+                          "quota_wait_workspace_changed" if digest(before) != waited["files_hash"] else None)
+                if reason:
                     return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=reason, quota_wait=quota_wait.close(waited, reason))
                 position = waited["provider_index"]; provider_name = chain[position]["provider"]
                 self.store.update(task_id, lease, "PLANNING", result={"quota_wait": {**waited, "status": "resumed"}, "reason": None})

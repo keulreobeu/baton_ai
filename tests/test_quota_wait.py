@@ -116,6 +116,34 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
         self.assertEqual(quota_wait.resume_due(self.store), [])
         self.assertEqual(self.row(late)[1]["quota_wait"]["reason"], "quota_wait_expired")
 
+    def test_a_resume_that_starts_too_late_does_not_run(self):
+        """Independent review P2-1 and P2-2: also when the worker queued it in time, or never ran."""
+        self.plan(claude=LIMIT)
+        queued, unseen = self.stop()[0], self.stop()[0]
+        self.assertEqual(inbox.pending(self.store), [])
+        self.clock += 2.1 * HOUR
+        with patch.object(self.store, "tasks", side_effect=lambda state=None: [{"id": queued}] if state == "WAITING_FOR_PROVIDER" else []):
+            self.assertEqual(quota_wait.resume_due(self.store), [queued])
+        self.clock += 72 * HOUR
+        items = {item["task"]: item for item in inbox.pending(self.store)}
+        for task in (queued, unseen):
+            self.assertEqual((items[task]["reason"], set(items[task]["answers"])), ("quota_wait_expired", {"retry", "cancel"}))
+        self.tick()
+        for task in (queued, unseen):
+            state, result = self.row(task)
+            self.assertEqual((state, result["quota_wait"]["status"], result["quota_wait"]["reason"]), ("WAITING_FOR_PROVIDER", "ended", "quota_wait_expired"))
+        self.assertEqual(len(self.names()), 2)
+
+    def test_a_time_that_is_already_over_does_not_burn_the_waits(self):
+        self.plan(claude={"error": "You've hit your session limit · resets 12pm"})
+        self.clock += 300
+        task, _, wait = self.stop()
+        self.assertEqual((wait["basis"], wait["resume_at"]), ("passed", self.clock + 15 * 60))
+        self.tick(0.26)
+        wait = self.row(task)[1]["quota_wait"]
+        self.assertEqual((wait["count"], wait["status"]), (2, "waiting"))
+        self.assertGreater(wait["resume_at"], self.clock + 4 * HOUR)
+
     def test_the_existing_attempt_limit_still_applies(self):
         self.plan(claude=LIMIT)
         self.assertEqual(self.stop(self.wait_body(max_attempts=1))[2]["reason"], "execution_budget_exhausted")
@@ -163,6 +191,8 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
         self.plan(claude={})
         self.tick(3)
         self.assertEqual([self.row(t)[0] for t in (paused, cancelled, resumed)], ["PAUSED", "CANCELLED", "REVIEW_REQUIRED"])
+        self.assertEqual([self.row(t)[1]["quota_wait"]["reason"] for t in (paused, cancelled, resumed)],
+                         ["pause_requested", "cancel_requested", "resumed_by_person"])
 
     def test_reset_times_are_read_only_from_known_formats(self):
         at = lambda *parts: datetime(*parts).timestamp()
@@ -174,14 +204,16 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
                 ("try again at Jan 3rd, 2027 3:00 PM.", at(2027, 1, 3, 15)),
                 ("Individual quota reached. Resets in 157h40m21s.", self.clock + 157 * HOUR + 40 * 60 + 21),
                 ("resets 11:55am", at(2026, 12, 29, 11, 55)), ("resets 3pm, or resets 5pm", at(2026, 12, 29, 17)),
-                ("resets 3pm (UTC)", None), ("try again later", None), ("resets 25pm", None), ("resets Feb 30, 1pm", None),
+                ("Try again in 2 days 3 hours 5 minutes.", self.clock + 51 * HOUR + 300), ("resets in 2 hr 5 min", self.clock + 2 * HOUR + 300),
+                ("resets 3pm (UTC)", None), ("try again at 3:00 PM UTC", None), ("resets 3pm PST", None), ("try again later", None), ("resets 25pm", None), ("resets Feb 30, 1pm", None),
                 ("resets soon", None), ("try again at Jan 3rd, 2020 3:00 PM", None), ("the reset time is 3pm", None)):
             with self.subTest(text=text):
-                if "(UTC)" in text:
+                if "UTC" in text:
                     parsed = datetime.fromtimestamp(quota_wait.parse_reset(text), timezone.utc)
                     self.assertEqual((parsed.hour, parsed.minute), (15, 0))
                 else:
                     self.assertEqual(quota_wait.parse_reset(text), expected)
+        self.assertEqual(quota_wait.parse_reset("resets 11:58pm", at(2026, 12, 30, 0, 3)), at(2026, 12, 29, 23, 58))
 
     # -- inbox ---------------------------------------------------------------
 
@@ -278,10 +310,32 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
         gone = subprocess.Popen([sys.executable, "-c", ""]); gone.wait()
         with self.store.tx() as c: c.execute("UPDATE managed_tasks SET pid=? WHERE id=?", (gone.pid, task))
         item, = inbox.pending(self.store)
-        self.assertEqual((item["reason"], set(item["answers"])), ("worker_stopped", {"recover"}))
+        self.assertEqual((item["reason"], set(item["answers"])), ("worker_stopped", {"recover", "cancel"}))
         inbox.answer(self.store, task, "recover", item["token"], "operator")
         item, = inbox.pending(self.store)  # no attempt is left, so only cancelling remains
         self.assertEqual((item["state"], item["reason"], set(item["answers"])), ("READY", "execution_budget_exhausted", {"cancel"}))
+
+    def test_a_cancel_the_dead_worker_never_applied_can_be_finished(self):
+        body = self.body(("claude",)); self.store.create(body); task = body["task_id"]
+        lease = self.store.claim(task)["lease"]; self.store.control(task, "cancel")
+        gone = subprocess.Popen([sys.executable, "-c", ""]); gone.wait()
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET pid=? WHERE id=?", (gone.pid, task))
+        item, = inbox.pending(self.store)
+        self.assertEqual(item["requested"], "cancel")
+        self.assertEqual(inbox.answer(self.store, task, "cancel", item["token"], "operator")["state"], "CANCELLED")
+        self.assertIsNone(self.store.get(task)["lease"])
+        self.assertEqual(inbox.pending(self.store), [])
+        with self.assertRaisesRegex(HarnessError, "stale_lease"): self.store.update(task, lease, "RUNNING")
+
+    def test_tasks_no_worker_can_start_are_shown(self):
+        first = self.body(("claude",)); self.store.create(first)
+        second = {**self.body(("claude",)), "depends_on": [first["task_id"]]}; self.store.create(second)
+        self.assertEqual(inbox.pending(self.store), [])
+        self.store.control(first["task_id"], "cancel")
+        item, = inbox.pending(self.store)
+        self.assertEqual((item["task"], item["reason"], set(item["answers"])), (second["task_id"], "dependency_cancelled", {"cancel"}))
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET state='RETRYING' WHERE id=?", (first["task_id"],))
+        self.assertEqual({i["task"]: set(i["answers"]) for i in inbox.pending(self.store)}, {first["task_id"]: {"retry", "cancel"}})
 
 
 for _name in dir(chain_tests.ProviderChainTests):
