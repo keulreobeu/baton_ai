@@ -741,7 +741,7 @@ class Orchestrator:
         if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
         if failed:
             return self.finish(task_id, lease, "FAILED", reason="clean_check_failed", validation=checks, validation_passed=False,
-                               clean_check=record, **settled_validation(checks))
+                               clean_check=record, changed_files=manifest, **settled_validation(checks))
         self.store.update(task_id, lease, "VALIDATING", result={"clean_check": record})
         return None
 

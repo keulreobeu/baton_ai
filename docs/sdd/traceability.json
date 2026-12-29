@@ -2674,6 +2674,10 @@
           "tests": [
             {
               "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_review_of_older_files_does_not_count_for_standard"
+            },
+            {
+              "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_the_level_is_checked_at_registration"
             },
             {
@@ -2685,6 +2689,14 @@
         {
           "id": "POLICY-001-AC-03",
           "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_raising_to_strict_before_any_review_keeps_the_inbox_readable"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_clean_check_that_just_failed_is_shown_as_failed"
+            },
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_a_clean_check_proves_nothing_without_real_checks"

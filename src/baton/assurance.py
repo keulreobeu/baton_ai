@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 import re
 
-from .auto_review import manifest_hash
+from .auto_review import eligible, manifest_hash
 from .contracts import HarnessError, canonical_path
 from .isolation import git
 
@@ -57,13 +57,20 @@ def gap(task, result):
     return None
 
 
+def _reviewers(execution, result):
+    return eligible(execution.get("review_providers", []), result.get("author_providers") or [])
+
+
 def next_step(task, result):
     """What a person can do about `gap`: `validate`, `edit` the files first, or `new_task`."""
     reason = gap(task, result)
     if reason is None: return None
     if reason == "auto_review_not_passed":
-        if standing(result.get("auto_review"), result) in {"unresolved", "changes_requested"}: return "edit"
-        if result["auto_review"] and result["auto_review"].get("reason") == "no_independent_reviewer": return "new_task"
+        if not _reviewers(task["execution"], result): return "new_task"
+        status = standing(result.get("auto_review"), result)
+        if status in {"unresolved", "changes_requested"}: return "edit"
+        # The same files cannot be shown to a reviewer next time either.
+        if status == "stopped" and str(result["auto_review"].get("reason")).startswith(("review_material_", "no_changes_to_review")): return "edit"
     return "validate"
 
 
@@ -101,7 +108,7 @@ def measured(tree, base, files):
 def advice(row, root, files):
     """{level, reasons, files, lines, possible, validate} when a higher level is worth it, else None.
 
-    Never applied by itself. `possible` is false when this Task lists nobody who could review, and
+    Never applied by itself. `possible` is false when this Task lists nobody left who could review, and
     `validate` says whether the missing checks can be asked for in the present state.
     """
     task = row["task"]; level = task["execution"].get("assurance")
@@ -113,7 +120,7 @@ def advice(row, root, files):
     if not reasons: return None
     from .managed import validate
     higher = LEVELS[LEVELS.index(level) + 1]
-    try: validate({**task, "execution": raised(task["execution"], higher)}, root); possible = True
+    try: possible = bool(_reviewers(validate({**task, "execution": raised(task["execution"], higher)}, root)["execution"], row["result"]))
     except HarnessError: possible = False
     return {"level": higher, "reasons": reasons, "files": len(files), "lines": lines, "possible": possible,
             "validate": possible and not row["lease"] and row["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}}

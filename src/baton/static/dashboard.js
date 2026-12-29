@@ -120,7 +120,7 @@
       box.append(note);
     }
     if (item.next_step) {
-      const note = make("p", { validate: "빠진 확인을 받으려면 ", edit: "작업 폴더에서 지적을 고친 뒤 ", new_task: "검토할 공급자가 남지 않았습니다. 새 Task로 등록하고 검토자를 따로 적어 주세요." }[item.next_step], "advice");
+      const note = make("p", { validate: "빠진 확인을 받으려면 ", edit: "작업 폴더에서 지적이나 검토를 막은 내용을 고친 뒤 ", new_task: "검토할 공급자가 남지 않았습니다. 새 Task로 등록하고 검토자를 따로 적어 주세요." }[item.next_step], "advice");
       if (item.next_step !== "new_task") note.append(command(`baton validate --task ${item.task}`), " 명령을 실행하세요. 검토 공급자의 모델을 부를 수 있습니다.");
       box.append(note);
     }

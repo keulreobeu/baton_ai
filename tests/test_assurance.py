@@ -164,6 +164,39 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((self.item(task)["auto_review"]["reason"], self.item(task)["next_step"]), ("no_independent_reviewer", "new_task"))
         _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
         self.assertEqual(self.item(task)["next_step"], "edit")
+        # Files that no reviewer can be shown stay that way, while a reviewer without quota may come back.
+        class Binary(Scripted):
+            def execute(self, task, context, cwd, stop):
+                result = super().execute(task, context, cwd, stop); (Path(cwd) / "tests/new.bin").write_bytes(b"\0\xff"); return result
+        _, _, task = self.go(self.level("strict"), claude=Binary("claude", self.log), codex=self.scripted("codex"))
+        self.assertEqual((self.item(task)["auto_review"]["reason"], self.item(task)["next_step"]), ("review_material_not_text", "edit"))
+        _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", ExecutionResult("error", "quota")))
+        self.assertEqual((self.item(task)["auto_review"]["reason"], self.item(task)["next_step"]), ("no_independent_reviewer", "validate"))
+        # Nobody is left for a higher level when every listed provider wrote.
+        _, _, task = self.go(self.level("standard"), claude=quota, codex=self.scripted("codex"))
+        self.assertEqual((self.item(task)["advice"]["level"], self.item(task)["advice"]["possible"]), ("strict", False))
+
+    def test_raising_to_strict_before_any_review_keeps_the_inbox_readable(self):
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.store.configure(task, assurance="strict"); self.evidence(task)
+        self.assertEqual((self.item(task)["unavailable"], self.item(task)["next_step"]), ({"approve": "auto_review_not_passed"}, "validate"))
+        self.assertEqual(self.call(self.page(), "/api/state")[0], 200)
+
+    def test_a_review_of_older_files_does_not_count_for_standard(self):
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        Orchestrator(self.store, {}).verify(task, stage="in_progress"); self.evidence(task)
+        with self.assertRaisesRegex(HarnessError, "auto_review_missing"): self.approve(task)
+
+    def test_a_clean_check_that_just_failed_is_shown_as_failed(self):
+        _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        run, trees = Orchestrator.validate, []
+        def fails(runner, *args, **kwargs):
+            trees.append(1); checks = run(runner, *args, **kwargs)
+            return [{**checks[0], "exit_code": 1}] if len(trees) == 2 else checks
+        with patch.object(Orchestrator, "validate", fails): state, _ = self.again(task, codex=self.scripted("codex", PASS))
+        item = self.item(task); self.assertEqual((state, item["reason"], item["clean_check"]["status"]), ("FAILED", "clean_check_failed", "failed"))
 
     def test_findings_on_the_same_files_are_not_asked_again(self):
         _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
@@ -329,6 +362,7 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual(record("REVISED", [], 5, 8), {"calls": 1, "unclear": 0, "input": 100, "output": 8})
         self.assertEqual(record("CUT", ["incomplete_turn"], 5), {"calls": 1, "unclear": 1, "input": 100, "output": 5})
         self.store.observe(task, "no_such_action"); self.assertEqual(dashboard.unrecorded(self.store), {task})
+        self.assertEqual([row["usage_incomplete"] for row in dashboard.state(self.store, rd.Experiments(self.store), "operator")["tasks"] if row["task"] == task], [True])
         (self.store.directory / "metrics.sqlite3").write_bytes(b"broken" * 100)
         self.assertIsNone(dashboard.token_counts(self.store.directory))
 
