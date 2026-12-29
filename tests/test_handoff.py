@@ -75,7 +75,7 @@ class HandoffTests(unittest.TestCase):
     def test_wip_inventory_idempotency_index_and_no_models(self):
         self.wip()
         initial = _index_hash(self.root)
-        with patch("baton.execution.CodexCLIProvider.execute", side_effect=AssertionError("model")), patch("baton.execution.GMSProvider.execute", side_effect=AssertionError("model")):
+        with patch("baton.execution.CodexCLIProvider.execute", side_effect=AssertionError("model")):
             saved = self.saved()
             self.assertEqual(saved["status"], "local_saved")
             self.assertTrue(saved["unverified"])

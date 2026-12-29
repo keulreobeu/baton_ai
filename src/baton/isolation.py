@@ -160,7 +160,8 @@ def check_scope(task, changes):
             raise HarnessError("changed_files_outside_scope")
 
 
-def pack_context(task, root, previous=None):
+def pack_context(task, root, previous=None, *, keys=False):
+    """`keys` tells an author which API keys are registered, by name only (VAULT-001 REQ-03)."""
     sections = ["Task specification (trusted local operator input):", task["objective"],
                 "Acceptance criteria: " + str(task["acceptance_criteria"]),
                 "Allowed paths: " + str(task["scope"]["allowed_paths"]),
@@ -187,5 +188,11 @@ def pack_context(task, root, previous=None):
         sections.append("File: " + name + "\n" + text)
     context = "\n\n".join(sections)
     safe(context)
-    if len(context.encode("utf-8")) > 32000: raise HarnessError("context_too_large")
+    size = len(context.encode("utf-8"))
+    if size > 32000: raise HarnessError("context_too_large")
+    if keys:
+        # Last, and only in the room that is left: a long list must not stop a Task that fits without it.
+        from .credential_registry import MAX_SECTION_BYTES, task_section
+        section = task_section(min(MAX_SECTION_BYTES, 32000 - size - 2))
+        if section: context += "\n\n" + section
     return context

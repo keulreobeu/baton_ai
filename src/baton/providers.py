@@ -12,7 +12,7 @@ from typing import Callable
 
 from .cli_providers import AntigravityCLIProvider, ClaudeCLIProvider, antigravity_usage, claude_usage
 from .contracts import HarnessError
-from .execution import CodexCLIProvider, ExecutionResult, GMSProvider, MockProvider, RunRequest, StopCheck, codex_usage
+from .execution import CodexCLIProvider, ExecutionResult, MockProvider, RunRequest, StopCheck, codex_usage
 from .subscription import ANTIGRAVITY, CLAUDE, CODEX, Subscription
 
 # Why a check refused, and the reason a Task then shows. None of these selects a stronger model.
@@ -29,7 +29,6 @@ class ProviderSpec:
     name: str
     adapter: type
     options: Callable[[dict], dict] = field(default=lambda given: {})  # constructor arguments from the command line
-    opt_in: str | None = None  # the option that must be on before the provider exists at all
     roles: tuple[str, ...] = ("author", "review")  # both for an AI that a Task may list in `providers`
     single: bool = False       # may also run a Task without a `providers` list
     subscription: Subscription | None = None  # its billing, permission and login checks
@@ -37,7 +36,6 @@ class ProviderSpec:
     resumes: bool = False      # continues an earlier session of its own
     reports_reset: bool = False  # says when a used-up window opens again
     efforts: tuple[str, ...] = EFFORTS
-    metered: bool = False      # a run without a clear end may already be billed: never retried on its own
     # How its usage is read and shown
     usage: Callable[[dict], dict] | None = None
     total_without_cache: bool = False  # its own total leaves out cache reads
@@ -56,8 +54,8 @@ def registry(*specs: ProviderSpec) -> dict[str, ProviderSpec]:
     for spec in specs:
         if getattr(spec.adapter, "external_calls", True) is not False and not callable(getattr(spec.adapter, "preflight", None)):
             raise HarnessError("provider_preflight_required")
-        # GMS, the one paid exception, sits behind its own switch; everything else proves a subscription login.
-        if getattr(spec.adapter, "external_calls", True) is not False and spec.subscription is None and not spec.opt_in:
+        # Whatever calls out proves a subscription login; there is no paid exception.
+        if getattr(spec.adapter, "external_calls", True) is not False and spec.subscription is None:
             raise HarnessError("provider_preflight_required")
     table = {spec.name: spec for spec in specs}
     if len(table) != len(specs): raise HarnessError("duplicate_provider")
@@ -72,8 +70,6 @@ PROVIDERS = registry(
                  surface="claude_cli_local", usage_source="claude_cli_json"),
     ProviderSpec("antigravity", AntigravityCLIProvider, subscription=ANTIGRAVITY, reports_reset=True, usage=antigravity_usage,
                  total_without_cache=True, surface="antigravity_cli_local", usage_source="antigravity_cli_jsonl"),
-    ProviderSpec("gms", GMSProvider, lambda given: {key: given[name] for key, name in (("port", "gms_port"), ("scratch", "scratch")) if name in given},
-                 opt_in="enable_gms", roles=("author",), single=True, metered=True, surface="gms", coverage="not_integrated"),
     ProviderSpec("mock", MockProvider, roles=("author",), single=True, surface="mock", coverage="synthetic_only"),
 )
 
@@ -88,7 +84,7 @@ def single() -> list[str]:
 
 
 def create_providers(**given) -> dict:
-    return {name: spec.adapter(**spec.options(given)) for name, spec in PROVIDERS.items() if not spec.opt_in or given.get(spec.opt_in)}
+    return {name: spec.adapter(**spec.options(given)) for name, spec in PROVIDERS.items()}
 
 
 class Checked:

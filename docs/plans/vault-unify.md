@@ -3,7 +3,7 @@
 ```toml
 kind = "plan"
 id = "PLAN-VAULT-001"
-status = "draft"
+status = "active"
 owner = "Claude Code"
 specs = ["docs/specs/VAULT-001.md"]
 ```

@@ -3,7 +3,7 @@
 ```toml
 kind = "adr"
 id = "ADR-VAULT-001"
-status = "proposed"
+status = "accepted"
 owner = "Claude Code"
 specs = ["docs/specs/VAULT-001.md"]
 ```

@@ -1,4 +1,4 @@
-"""Offline provider boundary. Live GMS is deliberately not implemented here.
+"""Offline provider boundary. A live provider is deliberately not implemented here.
 
 No vault access, HTTP, environment credentials or executable model output.
 Only a provider-confirmed zero-spend throttle can be retried; unknown spend holds.
@@ -56,7 +56,7 @@ class Provider(Protocol):
 
 
 class MockProvider:
-    name = "mock-gms"
+    name = "mock"
 
     def __init__(self, mode="ok"):
         self.mode, self.calls = mode, 0
@@ -85,19 +85,6 @@ class MockProvider:
 
     def usage(self, response):
         return response.get("usage")
-
-
-class DisabledGMSProvider:
-    name = "gms"
-
-    def capabilities(self):
-        return {"offline": False, "operations": [], "models": [], "quota": "unverified", "enabled": False}
-
-    def complete(self, request, *, timeout):
-        raise HarnessError("live_gms_disabled")
-
-    def usage(self, response):
-        return None
 
 
 class Gateway:
@@ -143,8 +130,8 @@ class Gateway:
 
     def complete(self, request: Request):
         caps = self.provider.capabilities()
-        if not caps.get("offline") or self.provider.name != "mock-gms":
-            raise HarnessError("live_gms_disabled")
+        if not caps.get("offline") or self.provider.name != "mock":
+            raise HarnessError("live_provider_disabled")
         values = asdict(request)
         safe(values)
         identifier(request.request_id)

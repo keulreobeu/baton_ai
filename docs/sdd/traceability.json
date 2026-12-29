@@ -91,7 +91,10 @@
     "docs/tasks/TASK-POLICY-001.md",
     "docs/specs/NOTIFY-001.md",
     "docs/tasks/TASK-NOTIFY-001.md",
-    "docs/tasks/TASK-VAULT-DESIGN-001.md",
+    "docs/specs/VAULT-001.md",
+    "docs/plans/vault-unify.md",
+    "docs/adr/ADR-VAULT-001.md",
+    "docs/tasks/TASK-VAULT-001.md",
     "docs/specs/SWAP-001.md",
     "docs/specs/SELECT-001.md",
     "docs/specs/WIKIMEM-001.md",
@@ -1009,19 +1012,6 @@
           ]
         },
         {
-          "id": "GMS-001-REQ-02",
-          "acs": [
-            "GMS-001-AC-03",
-            "GMS-001-AC-04"
-          ]
-        },
-        {
-          "id": "GMS-001-REQ-03",
-          "acs": [
-            "GMS-001-AC-05"
-          ]
-        },
-        {
           "id": "GMS-001-REQ-04",
           "acs": [
             "GMS-001-AC-06",
@@ -1051,10 +1041,6 @@
           "id": "GMS-001-AC-02",
           "tests": [
             {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "PageTests.test_switch_requires_csrf"
-            },
-            {
               "file": "tests/test_credential_regressions.py",
               "symbol": "CredentialRegressionTests.test_non_ascii_csrf_is_rejected_without_disconnect"
             },
@@ -1065,113 +1051,22 @@
           ]
         },
         {
-          "id": "GMS-001-AC-03",
-          "tests": [
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "SwitchTests.test_default_is_off"
-            },
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "SwitchTests.test_on_requires_a_key_and_limits"
-            },
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "SwitchTests.test_on_rejects_a_key_without_limits"
-            },
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "SwitchTests.test_on_then_off_keeps_saved_limits"
-            },
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "SwitchTests.test_off_blocks_quotes_and_rejects_non_boolean"
-            }
-          ]
-        },
-        {
-          "id": "GMS-001-AC-04",
-          "tests": [
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "GMSOptionalTests.test_gms_provider_is_registered_only_with_the_flag"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "GMSOptionalTests.test_server_down_sends_nothing"
-            },
-            {
-              "file": "tests/test_managed_providers.py",
-              "symbol": "ManagedProviderTests.test_gms_off_blocks_direct_and_fallback_use_without_sending"
-            }
-          ]
-        },
-        {
-          "id": "GMS-001-AC-05",
-          "tests": [
-            {
-              "file": "tests/test_gms_budget.py",
-              "symbol": "GMSBudgetTests.test_reserve_cost_and_token_caps_block_generation"
-            },
-            {
-              "file": "tests/test_gms_budget.py",
-              "symbol": "GMSBudgetTests.test_uncertain_reservation_survives_restart"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_uncertain_failure_requires_operator_review"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_pause_keeps_the_uncertain_marker"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_interrupt_during_dispatch_keeps_the_marker"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_definite_failure_clears_the_marker"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_pause_after_a_draft_keeps_the_paid_result"
-            },
-            {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_delivered_draft_clears_the_marker"
-            },
-            {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "WorkTests.test_lost_connection_during_execute_is_uncertain"
-            },
-            {
-              "file": "tests/test_managed_providers.py",
-              "symbol": "ManagedProviderTests.test_gms_failure_is_uncertain_and_does_not_retry"
-            },
-            {
-              "file": "tests/test_managed_providers.py",
-              "symbol": "ManagedProviderTests.test_gms_delegates_existing_runner_once_and_returns_draft"
-            }
-          ]
-        },
-        {
           "id": "GMS-001-AC-06",
           "tests": [
             {
-              "file": "tests/test_gms_switch.py",
+              "file": "tests/test_credential_import.py",
               "symbol": "ImportTests.test_keys_keep_their_ids_and_decrypt_in_baton"
             },
             {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "ImportTests.test_result_holds_no_secret_and_gms_arrives_off"
+              "file": "tests/test_credential_import.py",
+              "symbol": "ImportTests.test_result_holds_counts_only"
             },
             {
-              "file": "tests/test_gms_switch.py",
-              "symbol": "ImportTests.test_original_is_left_unchanged"
+              "file": "tests/test_credential_import.py",
+              "symbol": "ImportTests.test_original_and_every_spending_record_are_left_alone"
             },
             {
-              "file": "tests/test_gms_switch.py",
+              "file": "tests/test_credential_import.py",
               "symbol": "ImportTests.test_refuses_to_overwrite_existing_baton_data"
             }
           ]
@@ -1180,12 +1075,12 @@
           "id": "GMS-001-AC-07",
           "tests": [
             {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "GMSOptionalTests.test_credentials_commands_report_the_missing_extra"
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "CredentialsOptionalTests.test_credentials_commands_report_the_missing_extra"
             },
             {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "GMSOptionalTests.test_execute_without_the_extra_sends_nothing"
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "CredentialsOptionalTests.test_the_list_works_without_the_extra"
             }
           ]
         }
@@ -3526,7 +3421,7 @@
             },
             {
               "file": "tests/test_run_contract.py",
-              "symbol": "CheckedRuns.test_the_same_providers_as_before_and_gms_only_with_its_flag"
+              "symbol": "CheckedRuns.test_the_same_providers_as_before_and_no_paid_one"
             }
           ]
         },
@@ -3542,8 +3437,8 @@
               "symbol": "CheckedRuns.test_a_run_needs_one_passed_check_of_the_same_folder"
             },
             {
-              "file": "tests/test_gms_optional.py",
-              "symbol": "UncertainDispatchTests.test_uncertain_failure_requires_operator_review"
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "SavedTaskTests.test_uncertain_failure_requires_operator_review"
             }
           ]
         },
@@ -3553,10 +3448,6 @@
             {
               "file": "tests/test_run_contract.py",
               "symbol": "CheckedRuns.test_a_provider_without_its_own_check_is_neither_listed_nor_run"
-            },
-            {
-              "file": "tests/test_run_contract.py",
-              "symbol": "CheckedRuns.test_the_gms_check_reads_only_the_local_switch"
             },
             {
               "file": "tests/test_adapter_contract.py",
@@ -3685,6 +3576,183 @@
             {
               "file": "tests/test_adapter_contract.py",
               "symbol": "Tasks.test_the_fourth_ai_writes_takes_over_and_reviews"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "VAULT-001",
+      "spec": "docs/specs/VAULT-001.md",
+      "requirements": [
+        {
+          "id": "VAULT-001-REQ-01",
+          "acs": [
+            "VAULT-001-AC-01",
+            "VAULT-001-AC-02"
+          ]
+        },
+        {
+          "id": "VAULT-001-REQ-02",
+          "acs": [
+            "VAULT-001-AC-03",
+            "VAULT-001-AC-04",
+            "VAULT-001-AC-05"
+          ]
+        },
+        {
+          "id": "VAULT-001-REQ-03",
+          "acs": [
+            "VAULT-001-AC-06",
+            "VAULT-001-AC-07",
+            "VAULT-001-AC-08",
+            "VAULT-001-AC-09"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "VAULT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_credential_server.py",
+              "symbol": "CredentialServerTests.test_one_page_offers_every_provider_and_no_gms_page_remains"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RealVaultTests.test_every_provider_is_managed_the_same_way_and_saved_gms_keys_stay"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RealVaultTests.test_every_provider_is_managed_the_same_way_and_saved_gms_keys_stay"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_credential_server.py",
+              "symbol": "CredentialServerTests.test_one_page_offers_every_provider_and_no_gms_page_remains"
+            },
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "CredentialsOptionalTests.test_no_option_or_command_reaches_a_paid_provider"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_the_same_providers_as_before_and_no_paid_one"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ManagedHarnessTests.test_the_default_fallback_is_none_and_unknown_providers_are_refused"
+            },
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "SavedTaskTests.test_a_saved_task_stops_and_is_not_handed_to_another_ai"
+            },
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "SavedTaskTests.test_a_saved_fallback_is_never_used_and_the_task_stays_editable"
+            },
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "SavedTaskTests.test_uncertain_failure_requires_operator_review"
+            },
+            {
+              "file": "tests/test_credential_import.py",
+              "symbol": "ImportTests.test_original_and_every_spending_record_are_left_alone"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "CredentialsOptionalTests.test_credentials_commands_report_the_missing_extra"
+            },
+            {
+              "file": "tests/test_credential_import.py",
+              "symbol": "ImportTests.test_original_and_every_spending_record_are_left_alone"
+            },
+            {
+              "file": "tests/test_credential_import.py",
+              "symbol": "ImportTests.test_refuses_to_overwrite_existing_baton_data"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_only_alias_provider_and_folder_are_told"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_names_that_look_like_secrets_are_hidden"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_a_long_list_becomes_a_count_and_never_stops_a_task"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "AuthorTests.test_the_author_is_told_on_the_next_run_and_gets_no_value"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_the_command_and_the_mcp_tool_tell_the_same"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_no_vault_changes_nothing_and_creates_nothing"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_no_vault_changes_nothing_and_creates_nothing"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RegistryTests.test_an_unreadable_vault_is_not_reported_as_empty"
+            },
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "RealVaultTests.test_the_list_reads_no_master_key_and_makes_none"
+            },
+            {
+              "file": "tests/test_credentials_optional.py",
+              "symbol": "CredentialsOptionalTests.test_the_list_works_without_the_extra"
+            }
+          ]
+        },
+        {
+          "id": "VAULT-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_credential_registry.py",
+              "symbol": "AuthorTests.test_registered_keys_do_not_change_the_billing_checks"
             }
           ]
         }

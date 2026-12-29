@@ -529,7 +529,7 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
                 raise HarnessError("orca_workspace_base_changed")
             assert_workspace_root(store, context_tree)
             check_scope(task, snapshot(context_tree, base=base))
-            prompt += pack_context(task, context_tree)
+            prompt += pack_context(task, context_tree, keys=not review)
             if review:
                 # SCOPE-PATH-001-AC-04: prompt text only; review_report and evidence checks stay as they are.
                 prompt += ("\nThis is verification, not implementation. Do not edit or commit. Send your worker_done report"

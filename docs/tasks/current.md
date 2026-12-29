@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## API 보관함 일원화
+
+[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. PR 35 위에서 구현했고 Windows CI를 기다린다.
+
 ## 승인함 알림
 
 [TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
