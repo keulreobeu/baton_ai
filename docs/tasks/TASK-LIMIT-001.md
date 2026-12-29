@@ -19,7 +19,7 @@ evidence = "docs/validation/quota-wait.md"
 acs = ["LIMIT-001-AC-01", "LIMIT-001-AC-02", "LIMIT-001-AC-03", "LIMIT-001-AC-04", "LIMIT-001-AC-05", "LIMIT-001-AC-06", "LIMIT-001-AC-07", "LIMIT-001-AC-08"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/validation/quota-wait.md#review"
 ```
 

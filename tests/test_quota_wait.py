@@ -132,7 +132,12 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
         for task in (queued, unseen):
             state, result = self.row(task)
             self.assertEqual((state, result["quota_wait"]["status"], result["quota_wait"]["reason"]), ("WAITING_FOR_PROVIDER", "ended", "quota_wait_expired"))
-        self.assertEqual(len(self.names()), 2)
+            self.assertEqual(self.store.get(task)["attempt"], 1)
+        # A run that is started directly checks the limit too.
+        self.plan(claude=LIMIT); direct = self.stop()[0]; self.clock += 2.1 * HOUR; quota_wait.resume_due(self.store); self.clock += 72 * HOUR
+        Orchestrator(self.store, self.providers).run(direct)
+        self.assertEqual(self.row(direct)[1]["quota_wait"]["reason"], "quota_wait_expired")
+        self.assertEqual(len(self.names()), 3)
 
     def test_a_time_that_is_already_over_does_not_burn_the_waits(self):
         self.plan(claude={"error": "You've hit your session limit · resets 12pm"})
@@ -143,6 +148,8 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
         wait = self.row(task)[1]["quota_wait"]
         self.assertEqual((wait["count"], wait["status"]), (2, "waiting"))
         self.assertGreater(wait["resume_at"], self.clock + 4 * HOUR)
+        self.plan(claude={"error": "You've hit your session limit · resets in 1m"})
+        self.assertEqual(self.stop()[2]["resume_at"], self.clock + 15 * 60)
 
     def test_the_existing_attempt_limit_still_applies(self):
         self.plan(claude=LIMIT)
@@ -205,7 +212,7 @@ class QuotaWaitTests(chain_tests.ProviderChainTests):
                 ("Individual quota reached. Resets in 157h40m21s.", self.clock + 157 * HOUR + 40 * 60 + 21),
                 ("resets 11:55am", at(2026, 12, 29, 11, 55)), ("resets 3pm, or resets 5pm", at(2026, 12, 29, 17)),
                 ("Try again in 2 days 3 hours 5 minutes.", self.clock + 51 * HOUR + 300), ("resets in 2 hr 5 min", self.clock + 2 * HOUR + 300),
-                ("resets 3pm (UTC)", None), ("try again at 3:00 PM UTC", None), ("resets 3pm PST", None), ("try again later", None), ("resets 25pm", None), ("resets Feb 30, 1pm", None),
+                ("resets 3pm (UTC)", None), ("try again at 3:00 PM UTC", None), ("resets 3pm PST", None), ("resets 3pm PT", None), ("resets 3pm AEST", None), ("try again later", None), ("resets 25pm", None), ("resets Feb 30, 1pm", None),
                 ("resets soon", None), ("try again at Jan 3rd, 2020 3:00 PM", None), ("the reset time is 3pm", None)):
             with self.subTest(text=text):
                 if "UTC" in text:

@@ -1133,7 +1133,7 @@ class Orchestrator:
             return self.store.export(task_id)
 
     def worker(self, *, once=False, poll_seconds=2):
-        from .quota_wait import resume_due
+        from .quota_wait import resume_due, still_valid
         from .wiki import Wiki
         last_maintenance = 0
         while True:
@@ -1148,6 +1148,7 @@ class Orchestrator:
             for task in self.store.tasks("READY"):
                 if not once and self.store.get(task["id"])["task"]["execution"].get("runtime") == "orca":
                     continue  # Delegated tasks are advanced by coordinator notifications, not this polling daemon.
+                if not still_valid(self.store, task["id"]): continue
                 try:
                     self.run(task["id"])
                 except HarnessError as exc:

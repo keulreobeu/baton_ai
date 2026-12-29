@@ -18,7 +18,7 @@ from .isolation import git, snapshot
 MAX_WAITS = 3
 MAX_SPAN_SECONDS = 24 * 3600  # from the first stop of the Task
 DEFAULT_SECONDS = 5 * 3600
-PASSED_SECONDS = 15 * 60  # the stated time is already over, yet the limit still holds
+PASSED_SECONDS = 15 * 60  # the shortest wait, also when the stated time is already over
 GRACE_SECONDS = 60
 _QUOTA = {"quota", "quota_exhausted"}
 _MONTHS = {name: number for number, name in enumerate(
@@ -28,7 +28,7 @@ _UNIT = r"(\d{1,4})\s*(d|h|m|s)(?:ays?|rs?|ours?|ins?|inutes?|ecs?|econds?)?(?![
 _SPAN = re.compile(r"\b(?:resets?|try again) in ((?:" + _UNIT.replace("(\\d", "(?:\\d").replace("(d|", "(?:d|") + r"[\s,]*){1,4})")
 # "resets 3pm (Asia/Seoul)", "resets Oct 6, 1pm", "try again at 3:45 PM", "try again at Oct 10th, 2025 3:00 PM"
 _CLOCK = re.compile(r"\b(?:resets?(?: at)?|try again at) (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}),?)?(?: at)? )?"
-                    r"(\d{1,2})(?::(\d{2}))? ?([ap]m)\b(?: \(([a-z_/+0-9-]+)\)| (utc|gmt|[ecmp][sd]t|cest|cet|bst|ist|jst|kst)\b)?")
+                    r"(\d{1,2})(?::(\d{2}))? ?([ap]m)\b(?: \(([a-z_/+0-9-]+)\)| (?!or\b|and\b)([a-z]+)\b)?")
 _UTC = {"utc", "gmt", "etc/utc"}
 
 
@@ -42,7 +42,7 @@ def _clock(match, current):
     if not 1 <= hour <= 12 or minute > 59 or month and month not in _MONTHS:
         return None
     if bare and bare not in _UTC:
-        return None  # an abbreviation says it is not the local time, but not which offset holds
+        return None  # it may name a zone, and then this is not the local time
     # The CLI prints the user's local time. Only UTC is told apart; other zone names need tzdata.
     today = datetime.fromtimestamp(current, timezone.utc if (bare or zone) in _UTC else None)
     clock = {"hour": hour % 12 + (12 if half == "pm" else 0), "minute": minute, "second": 0, "microsecond": 0}
@@ -100,7 +100,8 @@ def plan(task, previous, history, position, files, blocked, *, attempt, elapsed)
         entry = latest[name]
         reported, at = entry.get("reset_at"), entry.get("at", current)
         if reported and reported > at:
-            times.append((reported + GRACE_SECONDS, "reported"))
+            # A subscription window does not open again within minutes.
+            times.append((max(reported + GRACE_SECONDS, at + PASSED_SECONDS), "reported"))
         elif reported and previous.get("basis") != "passed":
             times.append((at + PASSED_SECONDS, "passed"))  # once: the next wait must not burn another try in minutes
         else:
@@ -137,6 +138,21 @@ def _broken(store, row, record):
     return None if same else "quota_wait_workspace_changed"
 
 
+def _settle(store, task, record, reason, state="WAITING_FOR_PROVIDER"):
+    """Move a Task that nobody touched since `record` was read. False when someone was faster."""
+    with store.tx() as c:
+        r = store.row(c, task); values = json.loads(r["result"])
+        if (r["state"] not in {"WAITING_FOR_PROVIDER", "READY"} or r["lease"] or r["control"]
+                or values.get("quota_wait") != record):
+            return False
+        values["quota_wait"] = close(record, reason) if reason else {**record, "status": "resuming"}
+        if reason: values["reason"] = reason
+        c.execute("UPDATE managed_tasks SET state=?,result=? WHERE id=?", (state, encode(values), task))
+        store.event(c, task, state, {"reason": reason or "quota_wait_over"})
+    store.observe_idle_state(task)
+    return True
+
+
 def resume_due(store):
     """Queue every waiting Task whose time has come. Returns the queued ids."""
     queued = []
@@ -144,15 +160,15 @@ def resume_due(store):
         row = store.get(item["id"]); record = row["result"].get("quota_wait")
         if not isinstance(record, dict) or record.get("status") != "waiting" or now() < record["resume_at"]: continue
         reason = _broken(store, row, record)
-        with store.tx() as c:
-            r = store.row(c, item["id"]); values = json.loads(r["result"])
-            if r["state"] != "WAITING_FOR_PROVIDER" or r["lease"] or r["control"] or values.get("quota_wait") != record:
-                continue  # a person or another worker was faster
-            values["quota_wait"] = close(record, reason) if reason else {**record, "status": "resuming"}
-            if reason: values["reason"] = reason
-            state = "WAITING_FOR_PROVIDER" if reason else "READY"
-            c.execute("UPDATE managed_tasks SET state=?,result=? WHERE id=?", (state, encode(values), item["id"]))
-            store.event(c, item["id"], state, {"reason": reason or "quota_wait_over"})
-        store.observe_idle_state(item["id"])
-        if not reason: queued.append(item["id"])
+        if _settle(store, item["id"], record, reason, "WAITING_FOR_PROVIDER" if reason else "READY") and not reason:
+            queued.append(item["id"])
     return queued
+
+
+def still_valid(store, task):
+    """Check a queued resume again before it is claimed: a refused one must not use up an attempt."""
+    row = store.get(task); record = row["result"].get("quota_wait")
+    if row["state"] != "READY" or not isinstance(record, dict) or record.get("status") != "resuming": return True
+    reason = _broken(store, row, record)
+    if reason: _settle(store, task, record, reason)
+    return not reason
