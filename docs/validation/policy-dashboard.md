@@ -33,7 +33,8 @@ Linux에서 원래 실패하는 4개 모듈은 `test_verification_shadow`, `test
 - 측정 기록의 프로젝트 이름이 늘 `jipdam`이었다. 저장소 경로의 해시로 바꿨다.
 - 고친 코드(d398fb1)의 오프라인 시험을 PC에서 돌리니 1개가 실패했다. venv의 `python.exe`처럼 곧바로 자식을 띄우는 프로그램은 작업 그룹에 들어가기
   전에 띄운 자식이 그룹 밖에 남았다. GitHub의 Windows 시험은 venv가 아니라 드러나지 않았다. 프로그램을 멈춘 상태로 만들어 그룹에 넣은 뒤
-  시작하도록 고쳤다.
+  시작하도록 고쳤다. 5749bb8을 같은 PC에서 확인했다: 실패하던 시험 3회, `test_provider_chain` 35개, `test_harness_operations` 10개,
+  `test_managed_providers` 20개 통과, 남은 프로세스 없음, 연습 Task 두 개의 승인 가능 표시.
 
 Codex를 작성자로 쓰는 실제 실행과 고친 뒤의 재실행은 아직 하지 않았다.
 
