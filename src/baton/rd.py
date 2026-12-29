@@ -19,9 +19,10 @@ import uuid
 from . import quota_wait
 from .auto_review import (COPY_ERRORS, _raw, _remove, fill, json_answer, material_problem, review_copy)
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe
-from .execution import codex_prompt, redact, run_process
+from .execution import RunRequest, redact, run_process, run_prompt
 from .isolation import check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
+from .providers import REFUSED, check_provider
 from .subscription import ANTIGRAVITY_STRIP_ENV
 
 CAUSES = ("hypothesis", "implementation", "resources", "measurement")
@@ -358,19 +359,14 @@ class _Run:
         entry = self.charter[role]; provider = self.providers.get(entry["provider"])
         self.check()
         if provider is None: raise _Stop("paused", "provider_unavailable")
-        check = getattr(provider, "preflight", None)
-        kind = check(cwd, self.stop)[0] if check else None
+        checked = check_provider(provider, cwd, self.stop)
         self.check()
-        if kind:
-            raise _Stop("paused", {"not_installed": "provider_unavailable", "auth": "auth", "billing": "billing_path_blocked",
-                                   "policy": "provider_policy_blocked"}.get(kind, "login_status_unverified"))
-        request = {"objective": objective, "_attempt": 1, "_model": entry.get("model"), "_effort": entry.get("effort"),
-                   **({} if write else {"_review": True}),
-                   "execution": {"sandbox": "workspace-write" if write else "read-only", "providers": [entry],
-                                 "timeout_seconds": self.seconds(self.charter["limits"]["timeout_seconds"])}}
+        if checked.refused: raise _Stop("paused", REFUSED[checked.refused])
         from .observability import count_usage
-        seen = []; request["_usage_sink"] = seen.append
-        outcome = provider.execute(request, context, cwd, self.stop)
+        seen = []
+        outcome = checked.run(RunRequest(objective, context, cwd, "workspace-write" if write else "read-only",
+                                         self.seconds(self.charter["limits"]["timeout_seconds"]), entry.get("model"), entry.get("effort"),
+                                         review=not write, listed=True, usage_sink=seen.append))
         flags = set((outcome.measurement or {}).get("flags", [])) - {"unsupported_version"}
         self.save(usage=count_usage(self.result.get("usage") or {}, entry["provider"], seen, not flags))
         self.check()
@@ -530,7 +526,7 @@ class _Run:
 
         def talk(role, cwd, *parts):
             context = "\n\n".join([question, results, *parts, form])
-            if codex_prompt({"objective": objective}, context) != objective + "\n\n" + context: raise HarnessError("review_material_redacted")
+            if run_prompt(objective, context) != objective + "\n\n" + context: raise HarnessError("review_material_redacted")
             answer = json_answer(self.ask(role, cwd, objective, context))[0]
             valid = (isinstance(answer, dict) and set(answer) == {"cause", "reason"} and answer["cause"] in json.loads(choices)
                      and isinstance(answer["reason"], str) and answer["reason"].strip())

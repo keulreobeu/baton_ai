@@ -12,7 +12,9 @@ import uuid
 
 from .contracts import HarnessError, safe, digest, encode
 from .isolation import check_scope, git, pack_context, prepare_worktree, repository_lock, snapshot
+from .execution import RunRequest
 from .managed import ACTIVE, ManagedStore
+from .providers import REFUSED, check_provider
 
 
 # CI-VTIER-001 re-review N01: planner unittest checks record what actually ran through
@@ -286,11 +288,8 @@ class Orchestrator:
     def __init__(self, store: ManagedStore, providers=None, runtime_client=None):
         self.store = store
         if providers is None:
-            # GMS is an opt-in extension: it is registered only by an explicit --enable-gms.
-            from .cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
-            from .execution import CodexCLIProvider, MockProvider
-            providers = {"claude": ClaudeCLIProvider(), "antigravity": AntigravityCLIProvider(),
-                         "codex": CodexCLIProvider(), "mock": MockProvider()}
+            from .providers import create_providers
+            providers = create_providers()
         self.providers = providers
         self.runtime_client = runtime_client
 
@@ -472,18 +471,16 @@ class Orchestrator:
                     if provider_name == "gms":
                         return self.finish(task_id, lease, "BLOCKED", reason="provider_disabled")
                     return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="provider_unavailable")
-                check = getattr(provider, "preflight", None)
-                kind, detail = check(tree, stop) if check else (None, "")
+                checked = check_provider(provider, tree, stop)
+                kind, detail = checked.refused, checked.detail
                 if kind and not stop():  # a control or timeout during the check is handled above
                     detail = persisted_text(detail)[:500]
                     if chain and kind in {"not_installed", "auth"}:
                         blocked = leave(kind, detail)
                         if not blocked: continue
                         return exhausted(blocked)
-                    state, reason = {"not_installed": ("WAITING_FOR_PROVIDER", "provider_unavailable"),
-                                     "auth": ("BLOCKED", "auth"), "billing": ("BLOCKED", "billing_path_blocked"),
-                                     "policy": ("BLOCKED", "provider_policy_blocked")}.get(kind, ("BLOCKED", "login_status_unverified"))
-                    return self.finish(task_id, lease, state, reason=reason, blocked_provider=provider_name, provider_check=detail)
+                    state = "WAITING_FOR_PROVIDER" if kind in {"not_installed", "unavailable"} else "BLOCKED"
+                    return self.finish(task_id, lease, state, reason=REFUSED[kind], blocked_provider=provider_name, provider_check=detail)
                 if kind: continue
                 earlier_authors = list(authors)
                 if provider_name not in authors: authors.append(provider_name)
@@ -496,25 +493,24 @@ class Orchestrator:
                                   **({"provider_index": position} if chain else {}),
                                   # A session belongs to one provider and must not be resumed by another.
                                   **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if provider_name == "gms" else {})})
-                request = json.loads(json.dumps(task))
-                request["_attempt"] = row["attempt"]
-                request["_fallback"] = provider_name != task["execution"]["preferred_provider"]
+                fallback_run = provider_name != task["execution"]["preferred_provider"]
+                values = {"attempt": row["attempt"], "fallback": fallback_run}
                 if chain:
-                    request["_model"], request["_effort"] = chain[position].get("model"), chain[position].get("effort")
+                    values.update(model=chain[position].get("model"), effort=chain[position].get("effort"))
                 if (provider_name == "codex" and not switched and row["result"].get("provider") == "codex"
                         and row["result"].get("session_id") and task["execution"].get("resume_session", True)):
-                    request["execution"]["session_id"] = row["result"]["session_id"]
+                    values["session_id"] = row["result"]["session_id"]
                 remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
-                request["execution"]["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
+                values["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
-                purpose = ("fallback" if (switched if chain else request["_fallback"]) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
+                purpose = ("fallback" if (switched if chain else fallback_run) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
-                    request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                    values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = provider.execute(request, handover() + fix_note(review), tree, stop)
+                outcome = checked.run(RunRequest.from_task(task, handover() + fix_note(review), tree, **values))
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
@@ -666,23 +662,19 @@ class Orchestrator:
                 with review_copy(self.store, task_id, tree, base, manifest) as (copy, diff):
                     objective, context, missing = review_prompt(task, manifest, diff, checks)
                     if missing: return settle("stopped", missing)
-                    check = getattr(provider, "preflight", None)
-                    kind, detail = check(copy, stop) if check else (None, "")
+                    checked = check_provider(provider, copy, stop)
+                    kind, detail = checked.refused, checked.detail
                     if kind in {"not_installed", "auth"}:
                         note(kind); continue
                     if kind:
                         note(kind)
-                        return settle("stopped", {"billing": "billing_path_blocked", "policy": "provider_policy_blocked"}.get(
-                            kind, "login_status_unverified") + ":" + persisted_text(detail)[:300], entry)
-                    request = {"objective": objective, "_review": True, "_attempt": 1,
-                               "_model": entry.get("model"), "_effort": entry.get("effort"),
-                               "execution": {"sandbox": "read-only", "providers": [entry],
-                                             "timeout_seconds": min(task["execution"]["timeout_seconds"], max(1, remaining()))}}
+                        return settle("stopped", REFUSED[kind] + ":" + persisted_text(detail)[:300], entry)
                     invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
-                    if invocation:
-                        request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                    record_usage = (lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)) if invocation else None
+                    request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
+                                         entry.get("model"), entry.get("effort"), review=True, listed=True, usage_sink=record_usage)
                     began = time.monotonic()
-                    outcome = provider.execute(request, context, copy, stop)
+                    outcome = checked.run(request)
                     if invocation:
                         self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
                     touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base

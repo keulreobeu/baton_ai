@@ -13,7 +13,7 @@ from contextlib import redirect_stdout
 
 from baton.cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
 from baton.contracts import HarnessError
-from baton.execution import CodexCLIProvider, ExecutionResult, classify_error
+from baton.execution import CodexCLIProvider, ExecutionResult, RunRequest, classify_error
 from baton.isolation import git
 from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
@@ -104,7 +104,7 @@ class Base(unittest.TestCase):
 class CLIProviderTests(Base):
     def run_one(self, name, task=None):
         task = {"objective": "bounded task", **(task or {})}
-        return self.providers[name].execute(task, "context", self.root, lambda: None)
+        return self.providers[name].execute(RunRequest.from_task(task, "context", self.root, **{key[1:]: task[key] for key in task if key[0] == "_"}), lambda: None)
 
     def test_claude_gets_file_tools_only_and_its_own_login(self):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x", "OPENAI_BASE_URL": "x"}):
@@ -183,7 +183,7 @@ class CLIProviderTests(Base):
                 result = self.run_one(name)
                 self.assertEqual((result.status, result.error), ("error", expected))
                 self.assertNotIn("abcdefghijklmnop", result.summary)
-        stopped = self.providers["claude"].execute({"objective": "x"}, "", self.root, lambda: "cancel")
+        stopped = self.providers["claude"].execute(RunRequest.from_task({"objective": "x"}, "", self.root), lambda: "cancel")
         self.assertEqual((stopped.status, stopped.error), ("error", "cancel"))
 
     def test_subscription_limit_messages_are_quota_not_unknown(self):
@@ -266,9 +266,9 @@ class CLIProviderTests(Base):
         seen = []
         with patch("baton.cli_providers.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "", "", None)):
             for provider in (ClaudeCLIProvider(), AntigravityCLIProvider()):
-                with patch.object(provider, "_command", return_value=["x"]): provider.execute({"objective": "o"}, "", self.root, lambda: None)
+                with patch.object(provider, "_command", return_value=["x"]): provider.execute(RunRequest.from_task({"objective": "o"}, "", self.root), lambda: None)
         with patch("baton.execution.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "codex-cli 1.2.3", "", None)):
-            CodexCLIProvider("x").execute({"objective": "o"}, "", self.root, lambda: None)
+            CodexCLIProvider("x").execute(RunRequest.from_task({"objective": "o"}, "", self.root), lambda: None)
         self.assertEqual(seen, [5, 5, None, 5])
 
     def test_usage_is_normalized_without_claiming_completeness(self):
@@ -541,15 +541,15 @@ class ProviderChainTests(Base):
         """A failed validation leaves files; the retry's quota must not hand them over silently."""
         for enabled, expected in ((False, "WAITING_FOR_PROVIDER"), (True, "REVIEW_REQUIRED")):
             calls = []
-            def claude(task, context, cwd, stop):
+            def claude(request, stop):
                 calls.append("claude")
                 if len(calls) == 1:
-                    (cwd / "tests/test_bad.py").write_text("import unittest\nclass B(unittest.TestCase):\n def test_b(self): self.fail()\n", encoding="utf-8")
+                    (request.cwd / "tests/test_bad.py").write_text("import unittest\nclass B(unittest.TestCase):\n def test_b(self): self.fail()\n", encoding="utf-8")
                     return ExecutionResult()
                 return ExecutionResult("error", "quota")
-            def codex(task, context, cwd, stop):
-                (cwd / "tests/test_bad.py").unlink(); return ExecutionResult()
-            fake = lambda call: type("Fake", (), {"execute": staticmethod(call)})()
+            def codex(request, stop):
+                (request.cwd / "tests/test_bad.py").unlink(); return ExecutionResult()
+            fake = lambda call: type("Fake", (), {"execute": staticmethod(call), "external_calls": False})()
             state, _, _ = self.run_chain(self.body(("claude", "codex"), continue_partial=enabled),
                                          {"claude": fake(claude), "codex": fake(codex)})
             self.assertEqual(state, expected)

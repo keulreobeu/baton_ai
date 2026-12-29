@@ -80,6 +80,10 @@ def main(argv=None, *, workspace=None):
     quota_parser(sub)
     from .memory_cli import parser as memory_parser
     memory_parser(sub)
+    s = sub.add_parser("knowledge", help="Search shared memory, the wiki and the R&D history together, read-only")
+    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
+    s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--source", action="append", choices=("memory", "wiki", "rd"), help="Only this source; may be repeated")
     for name in ("status", "tasks"):
         s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
     for name in ("new-task", "create"):
@@ -188,13 +192,14 @@ def main(argv=None, *, workspace=None):
             from .metrics_cli import run as metrics_run
             print(encode(metrics_run(args, directory, root=root)))
             return 0
+        if args.command == "knowledge":
+            from .knowledge import SOURCES, search
+            result = search(root, args.query, limit=args.limit, sources=args.source or SOURCES, directory=directory)
+            print(encode(result))
+            return 3 if result["failed"] else 0
         store = ManagedStore(directory, root)
-        from .cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
-        from .execution import CodexCLIProvider, GMSProvider, MockProvider
-        providers = {"claude": ClaudeCLIProvider(), "antigravity": AntigravityCLIProvider(),
-                     "codex": CodexCLIProvider(**({"binary": args.codex_bin} if args.codex_bin else {})), "mock": MockProvider()}
-        if args.enable_gms:
-            providers["gms"] = GMSProvider(port=args.gms_port, scratch=store.directory / "requests")
+        from .providers import create_providers
+        providers = create_providers(codex_bin=args.codex_bin, enable_gms=args.enable_gms, gms_port=args.gms_port, scratch=store.directory / "requests")
         runner = Orchestrator(store, providers)
         if args.command == "runtime":
             from .runtime import ingest, dispatch, reconcile

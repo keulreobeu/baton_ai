@@ -27,17 +27,17 @@ class Scripted:
 
     def preflight(self, cwd, stop): return self.check or (None, "")
 
-    def execute(self, task, context, cwd, stop):
-        role = "review" if task.get("_review") else "author"
-        self.log.append({"name": self.name, "role": role, "context": context, "cwd": Path(cwd), "task": task,
-                         "files": sorted(p.name for p in (Path(cwd) / "tests").iterdir())})
+    def execute(self, request, stop):
+        role = "review" if request.review else "author"
+        self.log.append({"name": self.name, "role": role, "context": request.context, "cwd": Path(request.cwd), "task": request,
+                         "files": sorted(p.name for p in (Path(request.cwd) / "tests").iterdir())})
         if role == "review":
-            if self.on_review: self.on_review(Path(cwd))
+            if self.on_review: self.on_review(Path(request.cwd))
             answer = self.answers.pop(0)
             return answer if isinstance(answer, ExecutionResult) else ExecutionResult(summary=answer)
         if self.write:
             self.writes += 1
-            (Path(cwd) / "tests/new.txt").write_text(f"{self.name} {self.writes}", encoding="utf-8")
+            (Path(request.cwd) / "tests/new.txt").write_text(f"{self.name} {self.writes}", encoding="utf-8")
         return ExecutionResult(summary="author secret conversation")
 
 
@@ -77,9 +77,9 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         author, review = self.log
         self.assertNotEqual(author["cwd"], review["cwd"])
         self.assertIn("new.txt", review["files"])
-        self.assertEqual(review["task"]["execution"]["sandbox"], "read-only")
+        self.assertEqual(review["task"].sandbox, "read-only")
         self.assertIn("+claude 1", review["context"])
-        shown = review["task"]["objective"] + review["context"]
+        shown = review["task"].objective + review["context"]
         for text in ("Offline chain", "AC1", '"exit_code": 0', "tests/new.txt"): self.assertIn(text, shown)
         for text in ("author secret conversation", "antigravity", "codex", str(author["cwd"])): self.assertNotIn(text, shown)
 
@@ -115,10 +115,10 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
 
     def test_a_fix_that_fails_its_tests_is_not_reviewed(self):
         class Breaks(Scripted):
-            def execute(self, task, context, cwd, stop):
-                result = super().execute(task, context, cwd, stop)
-                if not task.get("_review") and self.writes == 2:
-                    (Path(cwd) / "tests/test_bad.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
+            def execute(self, request, stop):
+                result = super().execute(request, stop)
+                if not request.review and self.writes == 2:
+                    (Path(request.cwd) / "tests/test_bad.py").write_text("raise SystemExit(1)\n", encoding="utf-8")
                 return result
         state, result, _ = self.go(self.review_body(max_attempts=1), claude=Breaks("claude", self.log), codex=self.scripted("codex", CHANGES, PASS))
         self.assertEqual((state, result["validation_passed"]), ("FAILED", False))
@@ -126,11 +126,11 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
 
     def test_the_fix_count_survives_an_automatic_retry(self):
         class BreaksOnce(Scripted):
-            def execute(self, task, context, cwd, stop):
-                result = super().execute(task, context, cwd, stop)
-                bad = Path(cwd) / "tests/test_bad.py"
-                if not task.get("_review") and self.writes == 2: bad.write_text("raise SystemExit(1)\n", encoding="utf-8")
-                elif not task.get("_review"): bad.unlink(missing_ok=True)
+            def execute(self, request, stop):
+                result = super().execute(request, stop)
+                bad = Path(request.cwd) / "tests/test_bad.py"
+                if not request.review and self.writes == 2: bad.write_text("raise SystemExit(1)\n", encoding="utf-8")
+                elif not request.review: bad.unlink(missing_ok=True)
                 return result
         _, result, _ = self.go(claude=BreaksOnce("claude", self.log), codex=self.scripted("codex", *[CHANGES] * 5))
         self.assertIn("empty input is not handled", self.log[3]["context"])
@@ -139,9 +139,9 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
 
     def test_an_author_that_changes_nothing_ends_the_loop(self):
         class Once(Scripted):
-            def execute(self, task, context, cwd, stop):
+            def execute(self, request, stop):
                 self.write = self.writes == 0
-                return super().execute(task, context, cwd, stop)
+                return super().execute(request, stop)
         _, result, _ = self.go(claude=Once("claude", self.log), codex=self.scripted("codex", CHANGES))
         self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"]), ("stopped", "no_changes_after_findings"))
         self.assertEqual(result["auto_review"]["findings"], [FINDING])
@@ -220,8 +220,8 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
     def author(self, action):
         """A Claude author whose edit is `action(cwd)`."""
         provider = self.scripted("claude", write=False); original = provider.execute
-        def execute(task, context, cwd, stop):
-            action(Path(cwd)); return original(task, context, cwd, stop)
+        def execute(request, stop):
+            action(Path(request.cwd)); return original(request, stop)
         provider.execute = execute
         return provider
 

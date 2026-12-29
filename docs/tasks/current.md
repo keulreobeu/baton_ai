@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 교체 규격
+
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행 규격과 등록표(S1), 읽기 전용 지식 검색(S4)만 미리 구현한다. PR은 PR 33 병합 뒤에 연다.
+
 ## 세 공급자 직접 실행과 순차 전환
 
 [TASK-PROVIDER-001](TASK-PROVIDER-001.md) in_progress. Claude·Codex·Antigravity를 구독 로그인으로 실행하고 Task에 적힌 순서로만 전환한다. Windows CI와 첫 실제 실행을 통과했다.

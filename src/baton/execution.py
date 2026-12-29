@@ -292,6 +292,38 @@ class ExecutionResult:
     reset_at: float | None = None  # when the CLI said its subscription window opens again
 
 
+@dataclass(frozen=True)
+class RunRequest:
+    """One model run, with every value an adapter may use under its own name (SWAP-001 AC-02)."""
+    objective: str = ""
+    context: str = ""
+    cwd: Path = field(default_factory=Path.cwd)
+    sandbox: str = "workspace-write"
+    timeout_seconds: float = 600
+    model: str | None = None
+    effort: str | None = None
+    review: bool = False  # read-only role: reviewer or R&D critic
+    attempt: int = 1
+    fallback: bool = False
+    session_id: str | None = None
+    objective_mode: str = "repeat"
+    listed: bool = False  # the run comes from `providers`: Codex errors then need the CLI's own message
+    usage_sink: Callable[[dict], object] | None = None
+    mock_outcomes: object = ("success",)
+    draft: dict = field(default_factory=dict)  # GMS only: what its bounded draft request may contain
+
+    @classmethod
+    def from_task(cls, task: dict, context: str, cwd: Path, **values) -> "RunRequest":
+        """The Task's own settings; `values` are the decisions of this one run."""
+        settings = task.get("execution", {})
+        draft = {"task_id": task.get("id", task.get("task_id")), "context_files": task.get("context_files", []),
+                 "acceptance_criteria": task.get("acceptance_criteria", task.get("acs", [])),
+                 **{key: settings[key] for key in ("difficulty", "model", "max_output_tokens") if key in settings}}
+        taken = {key: settings[key] for key in ("sandbox", "timeout_seconds", "objective_mode", "mock_outcomes", "session_id") if key in settings}
+        return cls(**{"objective": task.get("objective", ""), "context": context, "cwd": cwd, **taken,
+                      "listed": bool(settings.get("providers")), "draft": draft, **values})
+
+
 def _usage(value) -> dict | None:
     if not isinstance(value, dict):
         return None
@@ -334,21 +366,20 @@ class CodexCLIProvider:
                          lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
                                                   env_remove=STRIP_ENV), project=cwd)
 
-    def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
-        settings = task.get("execution", {})
-        sandbox = settings.get("sandbox", "workspace-write")
+    def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
+        cwd, sandbox = request.cwd, request.sandbox
         if sandbox not in {"read-only", "workspace-write"}:
             return ExecutionResult("error", "permission", summary="Unsupported sandbox policy.")
         try:
             command = self._command()
             from .observability import CodexUsageCollector
             from .subscription import STRIP_ENV
-            model, effort = task.get("_model") or self.model, task.get("_effort")
+            model, effort = request.model or self.model, request.effort
             options = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
             version_code, version_text, _, version_stop = run_process([*command, "--version"], cwd, None, 10, should_stop)
             match = re.fullmatch(r"codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*", version_text) if version_code == 0 and not version_stop else None
-            collector = CodexUsageCollector(match[1] if match else None, task.get("_usage_sink"))
-            session = settings.get("session_id")
+            collector = CodexUsageCollector(match[1] if match else None, request.usage_sink)
+            session = request.session_id
             if session:
                 if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session):
                     return ExecutionResult("error", "permission", summary="Invalid resume session identifier.")
@@ -357,7 +388,7 @@ class CodexCLIProvider:
                     return ExecutionResult("error", "unknown", summary="Installed Codex does not support safe JSON resume.")
                 # Resume lacks --sandbox/--cd in supported releases. Root config and cwd
                 # preserve the requested sandbox without unsupported resume flags.
-                if task.get("_model"):
+                if request.model:
                     options += ["-c", f'model="{model}"']
                 argv = [*command, "-c", f'sandbox_mode="{sandbox}"', *options, "exec", "resume", "--json", session, "-"]
             else:
@@ -365,12 +396,12 @@ class CodexCLIProvider:
                 if model:
                     argv.extend(["--model", model])
                 argv.append("-")
-            prompt = codex_prompt(task, context)
-            rc, stdout, stderr, stop = run_process(argv, cwd, prompt, settings.get("timeout_seconds", 600), should_stop,
+            prompt = run_prompt(request.objective, request.context, request.objective_mode)
+            rc, stdout, stderr, stop = run_process(argv, cwd, prompt, request.timeout_seconds, should_stop,
                                                   env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem,
                                                   linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
-            missing = isinstance(exc, FileNotFoundError) and settings.get("providers")
+            missing = isinstance(exc, FileNotFoundError) and request.listed
             return ExecutionResult("error", "not_installed" if missing else "unknown", summary="Codex process could not be started.")
         result = ExecutionResult()
         failed = False
@@ -405,10 +436,10 @@ class CodexCLIProvider:
             result.status, result.error, result.summary = "error", stop, "Codex execution stopped: " + redact(stop)
         elif rc != 0 or failed:
             result.status, result.error = "error", (
-                classify_run("\n".join(error_parts[1:]), stderr) if settings.get("providers") else
+                classify_run("\n".join(error_parts[1:]), stderr) if request.listed else
                 classify_error("\n".join(error_parts)))
             result.summary = "Codex execution failed: " + result.error
-            if result.error == "quota" and settings.get("providers"):
+            if result.error == "quota" and request.listed:
                 from .quota_wait import parse_reset
                 result.reset_at = parse_reset("\n".join(error_parts[1:]))
         elif not completed:
@@ -427,12 +458,11 @@ class CodexCLIProvider:
         return result
 
 
-def codex_prompt(task, context):
+def run_prompt(objective, context, mode="repeat") -> str:
     """Opt-in deduplication only for the exact trusted pack_context prefix."""
-    mode = task.get("execution", {}).get("objective_mode", "repeat")
     if mode not in ("repeat", "once"):
         raise ValueError("invalid_objective_mode")
-    objective = str(task.get("objective", ""))
+    objective = str(objective)
     packed_prefix = "Task specification (trusted local operator input):\n\n" + objective + "\n\nAcceptance criteria:"
     if mode == "once" and context.startswith(packed_prefix):
         return redact(context)
@@ -440,18 +470,20 @@ def codex_prompt(task, context):
 
 
 class MockProvider:
+    external_calls = False  # the only providers that may lack a preflight say so themselves
+
     def availability(self) -> dict:
         return {"provider": "mock", "available": True, "external_calls": False}
 
-    def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
+    def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
         if reason := should_stop():
             return ExecutionResult("error", reason, summary="Mock execution stopped.")
-        outcomes = task.get("execution", {}).get("mock_outcomes", ["success"])
-        if not isinstance(outcomes, list) or not outcomes:
+        outcomes = request.mock_outcomes
+        if not isinstance(outcomes, (list, tuple)) or not outcomes:
             outcomes = ["success"]
-        index = max(0, int(task.get("_attempt", 1)) - 1)
+        index = max(0, int(request.attempt) - 1)
         outcome = outcomes[min(index, len(outcomes) - 1)]
-        if task.get("_fallback"):
+        if request.fallback:
             outcome = "success"
         if outcome == "success":
             return ExecutionResult(summary="Offline mock completed.", usage={"input_tokens": 0, "output_tokens": 0},
@@ -486,7 +518,19 @@ class GMSProvider:
         finally:
             connection.close()
 
-    def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
+    def preflight(self, cwd: Path, should_stop: StopCheck):
+        """The switch, the local server and the extra only: counting tokens may already cost money."""
+        state = self.availability()
+        if not state.get("available"):
+            return "unavailable", str(state.get("reason", "gms_disabled"))
+        try:
+            _load_gms()
+        except ImportError:
+            return "unavailable", "gms_extra_required"
+        return None, "local_switch_on"
+
+    def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
+        cwd, task = request.cwd, request.draft
         if reason := should_stop():
             return ExecutionResult("error", reason, summary="GMS did not start.")
         # The switch applies to preferred and fallback use alike: nothing is sent while off.
@@ -510,19 +554,18 @@ class GMSProvider:
                 if not target.is_relative_to(root.resolve()):
                     raise ValueError("Context outside product")
                 files.append(target.relative_to(root.resolve()).as_posix())
-            execution = task.get("execution", {})
-            values = {"task_id": task.get("id", task.get("task_id")), "objective": task.get("objective"),
-                      "acceptance_criteria": task.get("acceptance_criteria", task.get("acs", [])), "files": files}
+            values = {"task_id": task.get("task_id"), "objective": request.objective,
+                      "acceptance_criteria": task.get("acceptance_criteria", []), "files": files}
             for key in ("difficulty", "model", "max_output_tokens"):
-                if key in execution:
-                    values[key] = execution[key]
+                if key in task:
+                    values[key] = task[key]
             if self.scratch is not None:
                 self.scratch.mkdir(parents=True, exist_ok=True)
             # Scratch belongs to the manager, never inside the execution worktree.
             with tempfile.TemporaryDirectory(prefix="gms-request-", dir=self.scratch) as temp:
-                request = Path(temp) / "request.json"
-                request.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
-                prepared = prepare_work(request, app_root=root)
+                saved = Path(temp) / "request.json"
+                saved.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
+                prepared = prepare_work(saved, app_root=root)
             if reason := should_stop():
                 return ExecutionResult("error", reason, summary="GMS did not start.")
             # Exactly one delegation. LocalGMSWork owns selected credentials, counting,
@@ -534,7 +577,7 @@ class GMSProvider:
                          ");from baton.execution import _gms_delegate;"
                          "import json;print(json.dumps(_gms_delegate(json.loads(sys.stdin.buffer.read().decode('utf-8')),int(sys.argv[1]))))")
             rc, stdout, _, stop = run_process([sys.executable, "-c", bootstrap, str(self.port)], cwd,
-                json.dumps(prepared, ensure_ascii=False), execution.get("timeout_seconds", 600), should_stop)
+                json.dumps(prepared, ensure_ascii=False), request.timeout_seconds, should_stop)
             if stop or rc != 0:
                 return ExecutionResult("error", "uncertain", summary="GMS dispatch stopped or failed; reconcile the shared ledger before retrying.")
             result = json.loads(stdout)

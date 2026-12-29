@@ -16,7 +16,7 @@ import subprocess
 import uuid
 
 from .contracts import HarnessError, digest
-from .execution import codex_prompt, redact
+from .execution import redact, run_prompt
 from .isolation import git, git_names, repository_lock, snapshot
 
 MAX_FIX_ROUNDS = 2
@@ -160,7 +160,7 @@ def review_prompt(task, manifest, diff, checks):
     objective = "Review objective of the change:\n" + task["objective"]
     if len(objective) + len(context) > MAX_PROMPT_CHARS:
         return None, None, "review_material_too_large"
-    if codex_prompt({"objective": objective}, context) != objective + "\n\n" + context:
+    if run_prompt(objective, context) != objective + "\n\n" + context:
         return None, None, "review_material_redacted"
     return objective, context, None
 

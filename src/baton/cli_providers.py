@@ -13,7 +13,7 @@ import shutil
 import uuid
 
 from .auto_review import READ_ONLY
-from .execution import (LINGER_SECONDS, ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
+from .execution import (LINGER_SECONDS, ExecutionResult, RunRequest, StopCheck, _usage, classify_run, redact, run_process, run_prompt)
 from .quota_wait import parse_reset
 from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
 
@@ -56,7 +56,7 @@ class _CLIProvider:
                          lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
                                                   env_remove=self.strip_env), project=cwd)
 
-    def _argv(self, task, sandbox):
+    def _argv(self, request, sandbox):
         raise NotImplementedError
 
     def _input(self, prompt):
@@ -70,9 +70,8 @@ class _CLIProvider:
         """(succeeded, text, the error the CLI itself reported) of the final payload."""
         raise NotImplementedError
 
-    def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
-        settings = task.get("execution", {})
-        sandbox = settings.get("sandbox", "workspace-write")
+    def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
+        sandbox = request.sandbox
         if sandbox not in {"read-only", "workspace-write"}:
             return ExecutionResult("error", "permission", summary="Unsupported sandbox policy.")
         finals, problems = [], []
@@ -86,9 +85,9 @@ class _CLIProvider:
             if final is not None:
                 finals.append(final)
         try:
-            prompt = codex_prompt(task, context) + "\n\n" + (READ_ONLY if task.get("_review") else FILE_ONLY)
-            rc, _, stderr, stop = run_process([*self._command(), *self._argv(task, sandbox)], cwd, self._input(prompt),
-                                              settings.get("timeout_seconds", 600), should_stop,
+            prompt = run_prompt(request.objective, request.context, request.objective_mode) + "\n\n" + (READ_ONLY if request.review else FILE_ONLY)
+            rc, _, stderr, stop = run_process([*self._command(), *self._argv(request, sandbox)], request.cwd, self._input(prompt),
+                                              request.timeout_seconds, should_stop,
                                               env_remove=self.strip_env, on_stdout_line=line,
                                               on_stream_error=problems.append, linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
@@ -114,11 +113,11 @@ class _CLIProvider:
             if kind == "quota":
                 result.reset_at = parse_reset(diagnostic)
         observed = bool(result.usage)
-        if observed and task.get("_usage_sink"):
+        if observed and request.usage_sink:
             try:
-                task["_usage_sink"]({"event_id": uuid.uuid4().hex, "provider": self.name,
-                                     "accounting_semantics": "unknown", "request_local_id": "turn-1",
-                                     "provider_session_id": result.session_id, "usage": result.usage})
+                request.usage_sink({"event_id": uuid.uuid4().hex, "provider": self.name,
+                                 "accounting_semantics": "unknown", "request_local_id": "turn-1",
+                                 "provider_session_id": result.session_id, "usage": result.usage})
             except Exception:
                 observed = False
         # Usage of these CLIs is recorded but never claimed as complete accounting.
@@ -132,15 +131,15 @@ class ClaudeCLIProvider(_CLIProvider):
     title = "Claude"
     shim = ("node_modules/@anthropic-ai/claude-code/bin/claude.exe", "node_modules/@anthropic-ai/claude-code/cli.js")
 
-    def _argv(self, task, sandbox):
+    def _argv(self, request, sandbox):
         # Never --bare (API key only), --fallback-model or a permission bypass. Project settings
         # are not loaded: a worktree must not bring its own hooks, MCP servers or base URL.
         write = sandbox == "workspace-write"
         argv = ["-p", "--output-format", "json", "--tools", "Read,Edit,Write,Glob,Grep" if write else "Read,Glob,Grep",
                 "--disallowedTools", "mcp__*", "--strict-mcp-config", "--setting-sources", "user",
                 "--permission-mode", "acceptEdits" if write else "dontAsk", "--no-session-persistence"]
-        if task.get("_model"): argv += ["--model", task["_model"]]
-        if task.get("_effort"): argv += ["--effort", task["_effort"]]
+        if request.model: argv += ["--model", request.model]
+        if request.effort: argv += ["--effort", request.effort]
         return argv
 
     def _final(self, record):
@@ -161,12 +160,12 @@ class AntigravityCLIProvider(_CLIProvider):
     title = "Antigravity"
     strip_env = ANTIGRAVITY_STRIP_ENV
 
-    def _argv(self, task, sandbox):
+    def _argv(self, request, sandbox):
         # The prompt goes through stdin: Windows limits a command line to 32K characters.
         argv = ["--input-format", "stream-json", "--output-format", "stream-json", "--sandbox",
                 "--mode", "accept-edits" if sandbox == "workspace-write" else "plan"]
-        if task.get("_model"): argv += ["--model", task["_model"]]
-        if task.get("_effort"): argv += ["--effort", task["_effort"]]
+        if request.model: argv += ["--model", request.model]
+        if request.effort: argv += ["--effort", request.effort]
         return argv
 
     def _input(self, prompt):
