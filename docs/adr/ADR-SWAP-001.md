@@ -8,18 +8,18 @@ owner = "Claude Code"
 specs = ["docs/specs/SWAP-001.md", "docs/specs/SELECT-001.md", "docs/specs/WIKIMEM-001.md"]
 ```
 
-기준 코드는 PR 33의 `1dbd412`다. 줄 번호는 그 커밋 기준이며 구현을 시작할 때 다시 확인한다.
+기준 코드는 PR 33의 `e1ebfcf`다. 줄 번호는 그 커밋 기준이며 구현을 시작할 때 다시 확인한다.
 
 ## 지금 흩어진 곳
 
 | 내용 | 위치 | 옮길 곳 |
 |---|---|---|
 | 공급자 생성 목록 2벌 | `orchestrator.py:292`, `managed_cli.py:194` | 등록표 |
-| 이름 목록 | `managed.py:21,153,160,180,544`, `managed_cli.py:100`, `contracts.py:16`, `memory.py:25`, `memory_mcp.py:81-86`, `memory_cli.py:67`, `scripts/install_flow_skill.py:19-20` | 등록표에서 만든다. 생성 함수는 `--codex-bin`, `--gms-port`를 받는다 |
+| 이름 목록 | `managed.py:21,153,160,180,562`, `managed_cli.py:100`, `contracts.py:16`, `memory.py:25`, `memory_mcp.py:81-86`, `memory_cli.py:67`, `scripts/install_flow_skill.py:19-20` | 등록표에서 만든다. 생성 함수는 `--codex-bin`, `--gms-port`를 받는다 |
 | R&D의 별도 실행 경로 | `rd.py:356-381,430` | 작성·검토와 같은 핵심 실행 함수 |
 | 배정표의 AI별 열과 요금제 | `routing.py` `PLANS`, `LATEST_PREFIXES`, `_profile`, `_proposal`, `_host_reason` | 이름은 등록표, 열 구성은 SELECT-001에서 |
 | 과금·권한·로그인 판정 | `subscription.py`의 이름 분기 | 각 어댑터 파일. 공통 규칙 검사 함수는 유지 |
-| 사용량 해석과 측정 이름 | `observability.py:133-147,346,363-366,673` | 설명서의 정규화 함수와 표시 이름 |
+| 사용량 해석과 측정 이름 | `observability.py:133-153,164,348,365-368,675` | 설명서의 정규화 함수와 표시 이름 |
 | 세션 이어 하기 | `orchestrator.py:504`의 `codex` 비교 | 능력 `resume_session` |
 | 불확실한 전송 표시 | `orchestrator.py`의 `gms` 비교 | 능력 `uncertain_dispatch`. 동작은 그대로 |
 | 검토 실행 | `orchestrator.py` `_auto_review`와 `auto_review.py` | 프롬프트·판정 해석은 검토기, 나머지는 핵심 |
