@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="__BATON_CSRF_TOKEN__">
+  <meta name="color-scheme" content="light">
+  <title>BATON 관제</title>
+  <link rel="stylesheet" href="static/credentials.css">
+  <link rel="stylesheet" href="static/dashboard.css">
+  <script src="static/common.js" defer></script>
+  <script src="static/dashboard.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="page-head">
+      <div>
+        <h1>BATON 관제</h1>
+        <p class="lead">이 화면은 모델 실행, 병합, push를 하지 않습니다. 답은 <strong id="by"></strong> 이름으로 기록됩니다.</p>
+      </div>
+      <button id="refresh" class="button button-secondary" type="button">새로 고침</button>
+    </header>
+    <p id="message" class="message" role="status" aria-live="polite"></p>
+    <section aria-labelledby="inbox-heading">
+      <h2 id="inbox-heading">결정할 일</h2>
+      <div id="inbox"></div>
+    </section>
+    <section aria-labelledby="tasks-heading">
+      <h2 id="tasks-heading">Task</h2>
+      <div id="tasks"></div>
+    </section>
+    <section aria-labelledby="experiments-heading">
+      <h2 id="experiments-heading">실험</h2>
+      <div id="experiments"></div>
+    </section>
+    <p class="muted">토큰 수는 각 CLI가 실행 결과에 적어 준 값만 더합니다. 캐시로 읽은 입력도 포함하며, 구독의 남은 한도나 금액이 아닙니다.</p>
+  </main>
+</body>
+</html>

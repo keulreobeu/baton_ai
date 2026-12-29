@@ -113,6 +113,11 @@ def main(argv=None, *, workspace=None):
     rd.add_parser("list")
     for name in ("show", "run", "pause", "resume", "stop"):
         s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+    s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
+    s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
+    s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
+    s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
+    s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
     target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
     s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "discard", "promote", "stop"))
@@ -235,19 +240,7 @@ def main(argv=None, *, workspace=None):
             experiments = rd.Experiments(store)
             if args.answer:
                 if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
-                if args.experiment:
-                    answered = rd.answer(experiments, args.experiment, args.answer, args.token, args.by)
-                    result = {"state": answered["status"], "draft": answered["result"].get("draft")}
-                elif args.answer == "approve":
-                    # As `approve`: a local commit when auto-commit is on, never a merge or push.
-                    from .autocommit import auto_commit_task
-                    from .isolation import repository_lock
-                    with repository_lock(store.root):
-                        inbox.answer(store, args.task, args.answer, args.token, args.by)
-                        result = auto_commit_task(store, args.task)
-                else: result = inbox.answer(store, args.task, args.answer, args.token, args.by)
-                result = {**({"experiment": args.experiment, "draft": result["draft"]} if args.experiment else {"task": args.task}),
-                          "answer": args.answer, "state": result["state"]}
+                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by)
             else:
                 if args.token or args.by: raise HarnessError("inbox_answer_required")
                 result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
@@ -290,6 +283,10 @@ def main(argv=None, *, workspace=None):
                 result = auto_commit_task(store, args.task)
         elif args.command == "provider":
             result = store.configure(args.task, provider=args.name, model=args.model, effort=args.effort)
+        elif args.command == "assurance": result = store.configure(args.task, assurance=args.value)
+        elif args.command == "dashboard":
+            from .dashboard import serve
+            serve(store, args.by, port=args.port, open_browser=not args.no_browser); return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
         print(encode(result))

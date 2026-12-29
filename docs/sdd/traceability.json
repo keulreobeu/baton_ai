@@ -84,7 +84,11 @@
     "docs/specs/RD-001.md",
     "docs/plans/rd-mode.md",
     "docs/adr/ADR-RD-001.md",
-    "docs/tasks/TASK-RD-001.md"
+    "docs/tasks/TASK-RD-001.md",
+    "docs/specs/POLICY-001.md",
+    "docs/plans/policy-dashboard.md",
+    "docs/adr/ADR-POLICY-001.md",
+    "docs/tasks/TASK-POLICY-001.md"
   ],
   "features": [
     {
@@ -2623,6 +2627,148 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "POLICY-001",
+      "spec": "docs/specs/POLICY-001.md",
+      "requirements": [
+        {
+          "id": "POLICY-001-REQ-01",
+          "acs": [
+            "POLICY-001-AC-01",
+            "POLICY-001-AC-02",
+            "POLICY-001-AC-03",
+            "POLICY-001-AC-04",
+            "POLICY-001-AC-05"
+          ]
+        },
+        {
+          "id": "POLICY-001-REQ-02",
+          "acs": [
+            "POLICY-001-AC-06",
+            "POLICY-001-AC-07",
+            "POLICY-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "POLICY-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_is_checked_at_registration"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_fast_stops_after_the_tests"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_is_checked_at_registration"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_standard_adds_one_review_by_another_provider"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_repeats_the_checks_in_a_new_folder"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_fails_when_only_the_author_workspace_passes"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_cannot_be_approved_without_both"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_findings_on_the_same_files_are_not_asked_again"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_cancel_during_the_clean_check_wins"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_only_goes_up_and_only_by_a_person"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_what_counts_as_large_or_sensitive"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_commands"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_repeats_the_checks_in_a_new_folder"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_is_local_and_needs_its_address"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_shows_experiments_and_their_tokens"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_answers_like_the_command"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_is_local_and_needs_its_address"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_token_counts_never_guess"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_shows_experiments_and_their_tokens"
             }
           ]
         }

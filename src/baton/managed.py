@@ -45,6 +45,8 @@ def _entries(entries, error):
 
 def _provider_chain(execution):
     """PROVIDER-001: the approved local providers in switching order; None without `providers`."""
+    from .assurance import settle
+    settle(execution)  # POLICY-001: may name the reviewers
     if "providers" not in execution:
         if "continue_partial" in execution:
             raise HarnessError("continue_partial_requires_providers")
@@ -519,7 +521,7 @@ class ManagedStore:
             self.event(c, task, "READY", {"recovered": recover})
         return self.observe_idle_state(task)
 
-    def configure(self, task, *, priority=None, provider=None, model=None, effort=None):
+    def configure(self, task, *, priority=None, provider=None, model=None, effort=None, assurance=None):
         from .runtime import execution_lock
         if provider is None and (model is not None or effort is not None):
             raise HarnessError("provider_required")
@@ -551,6 +553,10 @@ class ManagedStore:
                 body["execution"]["preferred_provider"] = provider
                 if route_change:
                     _require_orca_model(body["execution"])
+            if assurance is not None:
+                from .assurance import raised
+                body = validate({**body, "execution": raised(body["execution"], assurance)}, self.root)
+                route_change = {"assurance": assurance}
             safe(body)
             c.execute("UPDATE managed_tasks SET body=?,hash=?,priority=? WHERE id=?", (encode(body), digest(body), PRIORITIES[body["priority"]], task))
             self.event(c, task, "configured", {"priority": body["priority"], "provider": body["execution"]["preferred_provider"], **route_change})
@@ -579,6 +585,9 @@ class ManagedStore:
             if result.get("official_v3_unresolved") is True:
                 # CI-VTIER-001 5th review R504: an unresolved official V3 failure blocks approval.
                 raise HarnessError("official_v3_unresolved")
+            from .assurance import gap
+            if missing := gap(json.loads(r["body"]), result):
+                raise HarnessError(missing)
             from .evidence import validate_member_records
             validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
             self._decide(c, r, decision)

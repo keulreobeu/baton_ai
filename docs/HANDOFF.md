@@ -31,7 +31,11 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 
 ## R&D 모드 (4단계)
 
-[TASK-RD-001](tasks/TASK-RD-001.md)과 [검증 기록](validation/rd-mode.md)을 읽는다. 실제 모델은 호출하지 않았다. 다음은 5단계(정책 화면과 관제) 계약이며 아직 승인되지 않았다.
+[TASK-RD-001](tasks/TASK-RD-001.md)과 [검증 기록](validation/rd-mode.md)을 읽는다. 실제 모델은 호출하지 않았다.
+
+## 검증 강도와 관제 화면 (5단계)
+
+[TASK-POLICY-001](tasks/TASK-POLICY-001.md)과 [검증 기록](validation/policy-dashboard.md)을 읽는다. 다음은 6단계(검증 경량화)이며 사용자가 추가에 동의했지만 세부 계약은 아직 승인되지 않았다.
 
 ## 다음 Orca Task의 역할 배정
 

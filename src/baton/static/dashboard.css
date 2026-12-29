@@ -1,0 +1,24 @@
+section { margin-bottom: 34px; }
+section > h2 { margin-bottom: 12px; }
+.muted { margin: 0; color: var(--muted); font-size: 13px; }
+.item { margin-bottom: 12px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.item h3 { margin: 0 0 4px; font-size: 16px; overflow-wrap: anywhere; }
+.item p { margin-bottom: 8px; overflow-wrap: anywhere; }
+.item ul { margin: 0 0 10px; padding-left: 20px; }
+.item li { overflow-wrap: anywhere; }
+.item code { font-size: 12px; overflow-wrap: anywhere; }
+.advice { padding: 10px 13px; border-radius: 8px; background: #fff6df; color: #6d4c00; font-size: 13px; }
+.answers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.answers .button { white-space: normal; }
+.confirm { flex-basis: 100%; margin: 0 !important; font-weight: 700; }
+.item table { margin-top: 10px; }
+#tasks { overflow-x: auto; }
+body { word-break: keep-all; }
+#tasks td, .item td { vertical-align: top; }
+#tasks table { min-width: 860px; }
+#tasks td:first-child { min-width: 200px; overflow-wrap: anywhere; }
+.item .table-wrap table { min-width: 460px; }
+#tasks td small { display: block; color: var(--muted); }
+.kept { color: var(--green-dark); font-weight: 750; }
+.number { font-variant-numeric: tabular-nums; }
+button:focus-visible { outline: 3px solid rgba(64, 135, 104, .45); outline-offset: 2px; }

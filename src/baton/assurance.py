@@ -1,0 +1,89 @@
+"""POLICY-001: how strictly one Task is checked, chosen by a person.
+
+fast: the Task's tests. standard: also one review by a provider that did not write the change.
+strict: also the same tests in a new worktree that holds only the change; approval needs both.
+Without a level a Task behaves as before. Nothing here changes a chosen level; it only advises.
+"""
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+import re
+
+from .auto_review import manifest_hash
+from .contracts import HarnessError
+from .isolation import git
+
+LEVELS = ("fast", "standard", "strict")
+MANY_FILES, MANY_LINES, MAX_COUNTED_BYTES = 3, 80, 4 * 1024 * 1024
+_AUTH = {"auth", "oauth", "login", "logout", "password", "credential", "credentials", "permission", "permissions", "security", "token", "tokens"}
+_DATABASE = {"db", "database", "databases", "migration", "migrations", "schema", "schemas", "sql", "sqlite"}
+_CI = {"ci", "jenkinsfile", "pipelines"}
+
+
+def settle(execution):
+    """Check the level of a Task body and fill what it implies. Returns nothing; raises on a conflict."""
+    if "assurance" not in execution: return
+    level = execution["assurance"]
+    if level not in LEVELS: raise HarnessError("invalid_assurance")
+    if execution.get("runtime", "local") != "local": raise HarnessError("assurance_requires_local_runtime")
+    if level == "fast":
+        if "review_providers" in execution: raise HarnessError("fast_excludes_review_providers")
+    elif "providers" not in execution: raise HarnessError("assurance_requires_providers")
+    else: execution.setdefault("review_providers", execution["providers"])  # whoever writes it is left out later
+
+
+def raised(execution, level):
+    """The execution settings with a higher level. A lower one would hide a check that did not pass."""
+    if level not in LEVELS: raise HarnessError("invalid_assurance")
+    current = execution.get("assurance")
+    if LEVELS.index(level) <= (LEVELS.index(current) if current else 0): raise HarnessError("assurance_can_only_be_raised")
+    return {**execution, "assurance": level}
+
+
+def gap(task, result):
+    """Why a strict result cannot be approved yet, or None. Both records must be about the validated files."""
+    if task["execution"].get("assurance") != "strict": return None
+    identity = manifest_hash(result.get("changed_files"), result.get("base_commit"))
+    for name, reason in (("auto_review", "auto_review_not_passed"), ("clean_check", "clean_check_not_passed")):
+        record = result.get(name)
+        if not isinstance(record, dict) or record.get("status") != "passed" or record.get("manifest_hash") != identity: return reason
+    return None
+
+
+def touched(name):
+    """Which sensitive areas a path belongs to, judged from its words alone."""
+    path = PurePosixPath(name.replace("\\", "/"))
+    words = {word for part in path.parts for word in re.findall(r"[a-z]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", part).lower())}
+    parts = {part.lower() for part in path.parts}
+    areas = []
+    if words & {"test", "tests", "conftest"} or ".spec." in path.name.lower(): areas.append("tests")
+    if words & _AUTH: areas.append("auth")
+    if words & _DATABASE: areas.append("database")
+    if words & _CI or parts & {".github", ".circleci"}: areas.append("ci")
+    return areas
+
+
+def changed_lines(tree, base, files):
+    """Added plus removed lines; content that is not text, or is very large, counts as many lines."""
+    total, tracked = 0, set()
+    for record in git(tree, "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base).split("\0"):
+        if record:
+            added, removed, name = record.split("\t", 2); tracked.add(name)
+            total += MANY_LINES if added == "-" else int(added) + int(removed)
+    for name in files:
+        path = Path(tree) / name
+        if name in tracked or files[name] == "deleted" or not path.is_file(): continue
+        data = path.read_bytes() if path.stat().st_size <= MAX_COUNTED_BYTES else b"\0"
+        total += MANY_LINES if b"\0" in data else len(data.splitlines())
+    return total
+
+
+def advice(task, tree, base, files):
+    """{level, reasons, files, lines} when a higher level is worth it, else None. Never applied by itself."""
+    level = task["execution"].get("assurance")
+    if level not in LEVELS[:-1] or not files or not tree: return None
+    try: lines = changed_lines(tree, base or "HEAD", files)
+    except (HarnessError, OSError, ValueError): lines = None
+    reasons = [*(["many_files"] if len(files) >= MANY_FILES else []), *(["many_lines"] if lines is not None and lines >= MANY_LINES else []),
+               *sorted({area for name in files for area in touched(name)})]
+    return {"level": LEVELS[LEVELS.index(level) + 1], "reasons": reasons, "files": len(files), "lines": lines} if reasons else None

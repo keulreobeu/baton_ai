@@ -1,0 +1,283 @@
+"""POLICY-001: the level of a Task and the local page. Fake providers; no model is called."""
+import http.client
+import json
+from pathlib import Path
+import threading
+from unittest.mock import patch
+
+from baton import assurance, dashboard, inbox, rd
+from baton.contracts import HarnessError
+from baton.execution import ExecutionResult
+from baton.isolation import git
+from baton.managed import validate
+from baton.managed_cli import main
+from baton.observability import count_usage
+from baton.orchestrator import Orchestrator
+from tests.test_auto_review import CHANGES, PASS, AutoReviewTests, Scripted
+
+
+class AssuranceTests(AutoReviewTests):
+    """Reuses the review fixture only; its own tests are removed below."""
+    def level(self, name, authors=("claude", "codex"), **execution): return self.body(authors, assurance=name, **execution)
+
+    def again(self, task, **providers):
+        runner = Orchestrator(self.store, providers); runner.verify(task)
+        row = self.store.get(task); return row["state"], row["result"]
+
+    def item(self, task): return next(i for i in inbox.pending(self.store) if i["task"] == task)
+
+    def evidence(self, task):
+        """Evidence that only looks complete, so that nothing but the level can refuse an approval."""
+        with self.store.tx() as c:
+            row = json.loads(self.store.row(c, task)["result"]); row.update(review_evidence={"x": 1}, integration_evidence={"members": {}})
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
+
+    def approve(self, task):
+        with patch("baton.evidence.approval_proof", return_value={}), patch("baton.evidence.validate_member_records"):
+            return self.store.approve(task, "operator")["state"]
+
+    def test_the_level_is_checked_at_registration(self):
+        none = validate(self.body(("claude",)), self.root)["execution"]
+        self.assertNotIn("assurance", none); self.assertNotIn("review_providers", none)
+        self.assertNotIn("review_providers", validate(self.level("fast"), self.root)["execution"])
+        for name in ("standard", "strict"):
+            body = validate(self.level(name), self.root)
+            self.assertEqual([e["provider"] for e in body["execution"]["review_providers"]], ["claude", "codex"])
+            self.assertEqual(validate(body, self.root), body)
+        listed = self.level("standard", ("claude",), review_providers=[{"provider": "antigravity"}])
+        self.assertEqual(validate(listed, self.root)["execution"]["review_providers"], [{"provider": "antigravity"}])
+        single = self.body(("claude",)); single["execution"] = {"assurance": "strict"}
+        orca = self.body(("claude",)); orca["execution"] = {"assurance": "fast", "runtime": "orca"}
+        for body, error in ((self.level("other"), "invalid_assurance"), (self.level("standard", ("claude",)), "review_requires_another_provider"),
+                            (self.level("fast", review_providers=[{"provider": "codex"}]), "fast_excludes_review_providers"),
+                            (single, "assurance_requires_providers"), (orca, "assurance_requires_local_runtime")):
+            with self.assertRaisesRegex(HarnessError, error): validate(body, self.root)
+
+    def test_fast_stops_after_the_tests(self):
+        state, result, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual((state, self.roles()), ("REVIEW_REQUIRED", [("claude", "author")]))
+        self.assertNotIn("auto_review", result); self.assertNotIn("clean_check", result)
+        self.evidence(task); self.assertEqual(self.approve(task), "COMPLETED")
+
+    def test_standard_adds_one_review_by_another_provider(self):
+        state, result, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
+        self.assertEqual((state, result["auto_review"]["status"], result["auto_review"]["reviewer_provider"]), ("REVIEW_REQUIRED", "unresolved", "codex"))
+        self.assertNotIn("clean_check", result)
+        self.evidence(task); self.assertEqual(self.approve(task), "COMPLETED")  # the review is advice; a person decides
+
+    def test_strict_repeats_the_checks_in_a_new_folder(self):
+        seen = []; run = Orchestrator.validate
+        def note(runner, task, tree, *args, **kwargs):
+            seen.append((Path(tree), sorted(p.name for p in (Path(tree) / "tests").iterdir()), git(tree, "diff", "--cached", "--name-only")))
+            return run(runner, task, tree, *args, **kwargs)
+        with patch.object(Orchestrator, "validate", note):
+            state, result, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["clean_check"]["status"]), ("REVIEW_REQUIRED", "passed", "passed"))
+        self.assertEqual(len(seen), 2); self.assertNotEqual(seen[0][0], seen[1][0])
+        self.assertIn("new.txt", seen[1][1]); self.assertEqual(seen[1][2], "")
+        self.assertEqual(self.leftovers(), [])
+        self.assertTrue(result["clean_check"]["checks"])
+        self.evidence(task); self.assertIn("approve", self.item(task)["answers"]); self.assertEqual(self.approve(task), "COMPLETED")
+
+    def test_strict_fails_when_only_the_author_workspace_passes(self):
+        class Leaves(Scripted):
+            """The test passes through a compiled module that no manifest lists."""
+            def execute(self, task, context, cwd, stop):
+                result = super().execute(task, context, cwd, stop)
+                if not task.get("_review"):
+                    import importlib.util, py_compile
+                    source = Path(cwd).parent / "helper.py"; source.write_text("OK = True\n", encoding="utf-8")
+                    helper = Path(cwd) / "tests/helper.py"; helper.write_text("OK = False\n", encoding="utf-8")
+                    py_compile.compile(str(source), importlib.util.cache_from_source(str(helper)), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+                    (Path(cwd) / "tests/test_help.py").write_text("import unittest\nfrom tests import helper\nclass T(unittest.TestCase):\n"
+                                                                 "    def test_ok(self): self.assertTrue(helper.OK)\n", encoding="utf-8")
+                return result
+        (self.root / ".gitignore").write_text((self.root / ".gitignore").read_text(encoding="utf-8") + "\n__pycache__/\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "ignore caches")
+        state, result, task = self.go(self.level("strict"), claude=Leaves("claude", self.log), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["reason"], result["clean_check"]["status"], result["validation_passed"]), ("FAILED", "clean_check_failed", "failed", False))
+        self.assertEqual(set(self.item(task)["answers"]), {"retry", "cancel"})
+        with self.assertRaises(HarnessError): self.approve(task)
+
+    def test_strict_cannot_be_approved_without_both(self):
+        body = self.level("strict")
+        state, result, task = self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", ExecutionResult("error", "network")))
+        self.assertEqual((state, result["auto_review"]["status"]), ("REVIEW_REQUIRED", "stopped")); self.assertNotIn("clean_check", result)
+        self.evidence(task)
+        self.assertEqual((set(self.item(task)["answers"]), self.item(task)["unavailable"]), ({"cancel"}, {"approve": "auto_review_not_passed"}))
+        with self.assertRaisesRegex(HarnessError, "auto_review_not_passed"): self.approve(task)
+        # A person asks again: the review and the clean check that are missing run, nothing is written.
+        with patch("baton.auto_review.review_copy", side_effect=HarnessError("review_copy_unavailable")):
+            self.assertEqual(self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))[1]["auto_review"]["reason"], "review_copy_unavailable")
+        real = Orchestrator._clean_check
+        def no_copy(*args):
+            with patch("baton.auto_review.review_copy", side_effect=HarnessError("review_copy_unavailable")): return real(*args)
+        with patch.object(Orchestrator, "_clean_check", no_copy):
+            state, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["clean_check"]["reason"]), ("REVIEW_REQUIRED", "passed", "clean_copy_unavailable"))
+        self.evidence(task)
+        with self.assertRaisesRegex(HarnessError, "clean_check_not_passed"): self.approve(task)
+        self.log.clear()
+        state, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual((state, result["clean_check"]["status"], self.log), ("REVIEW_REQUIRED", "passed", []))  # the passed review still counts
+        # Other files make both stale, and a quick validation runs neither again.
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        Orchestrator(self.store, {}).verify(task, stage="in_progress"); self.evidence(task)
+        with self.assertRaisesRegex(HarnessError, "auto_review_not_passed"): self.approve(task)
+        with self.store.tx() as c:
+            row = json.loads(self.store.row(c, task)["result"])
+            row["auto_review"].update(status="passed", manifest_hash=assurance.manifest_hash(row["changed_files"], row["base_commit"]))
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
+        with self.assertRaisesRegex(HarnessError, "clean_check_not_passed"): self.approve(task)
+
+    def test_findings_on_the_same_files_are_not_asked_again(self):
+        _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
+        self.log.clear()
+        _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((result["auto_review"]["status"], self.log), ("unresolved", []))
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("fixed by hand", encoding="utf-8")
+        _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((result["auto_review"]["status"], result["clean_check"]["status"], self.roles()), ("passed", "passed", [("codex", "review")]))
+
+    def test_cancel_during_the_clean_check_wins(self):
+        real = Orchestrator._clean_check
+        def cancelled(runner, task, *args):
+            self.store.control(task, "cancel"); return real(runner, task, *args)
+        with patch.object(Orchestrator, "_clean_check", cancelled):
+            state, result, _ = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["validation_passed"]), ("CANCELLED", False)); self.assertEqual(self.leftovers(), [])
+
+    def test_the_level_only_goes_up_and_only_by_a_person(self):
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        item = self.item(task)  # tests/new.txt belongs to the tests
+        self.assertEqual((item["assurance"], item["advice"]["level"], item["advice"]["reasons"]), ("fast", "standard", ["tests"]))
+        self.assertEqual(self.store.get(task)["task"]["execution"]["assurance"], "fast")
+        self.assertEqual(self.store.configure(task, assurance="standard")["task"]["execution"]["review_providers"], [{"provider": "claude"}, {"provider": "codex"}])
+        for level in ("standard", "fast"):
+            with self.assertRaisesRegex(HarnessError, "assurance_can_only_be_raised"): self.store.configure(task, assurance=level)
+        _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((result["auto_review"]["status"], "clean_check" in result), ("passed", False))
+        self.store.configure(task, assurance="strict")
+        _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual(result["clean_check"]["status"], "passed"); self.assertIsNone(self.item(task)["advice"])
+        _, _, plain = self.go({**self.body(("claude",)), "task_id": "PLAIN"}, claude=self.scripted("claude"))
+        self.assertIsNone(self.item(plain)["advice"])
+        with self.assertRaisesRegex(HarnessError, "review_requires_another_provider"): self.store.configure(plain, assurance="standard")
+
+    def test_what_counts_as_large_or_sensitive(self):
+        for name, areas in (("src/app.py", []), ("src/author.py", []), ("src/latest.py", []), ("tests/new.txt", ["tests"]), ("web/app.spec.ts", ["tests"]),
+                            ("src/userLogin.ts", ["auth"]), ("app/auth/views.py", ["auth"]), ("db/0001_add.py", ["database"]), ("a/schema.sql", ["database"]),
+                            (".github/workflows/x.yml", ["ci"]), (".gitlab-ci.yml", ["ci"])):
+            self.assertEqual(assurance.touched(name), areas, name)
+        task = {"execution": {"assurance": "fast"}}; base = git(self.root, "rev-parse", "HEAD").strip()
+        def ask(files):
+            for name, text in files.items(): (self.root / name).write_text(text, encoding="utf-8")
+            result = assurance.advice(task, self.root, base, dict.fromkeys(files, "x"))
+            for name in files: (self.root / name).unlink()
+            return result and (result["reasons"], result["lines"])
+        self.assertIsNone(ask({"a.py": "x\n" * 79})); self.assertEqual(ask({"a.py": "x\n" * 80}), (["many_lines"], 80))
+        self.assertIsNone(ask({"a.py": "", "b.py": ""})); self.assertEqual(ask({"a.py": "", "b.py": "", "c.py": ""}), (["many_files"], 0))
+
+    # -- the page
+
+    def page(self):
+        server = dashboard.create_server(self.store, "operator")
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        def close(): server.shutdown(); server.server_close(); thread.join()
+        self.addCleanup(close); return server
+
+    def call(self, server, path, body=None, *, inside=True, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20)
+        send = {"Host": f"127.0.0.1:{server.server_port}"}
+        if body is not None: send.update({"Content-Type": "application/json", "Origin": server.origin, "X-Baton-CSRF": server.csrf_token})
+        send.update({key.replace("_", "-"): value for key, value in headers.items()})
+        c.request("GET" if body is None else "POST", ("/" + server.secret if inside else "") + path, None if body is None else json.dumps(body), send)
+        r = c.getresponse(); data = r.read(); c.close()
+        return r.status, json.loads(data) if r.headers["Content-Type"].startswith("application/json") else data.decode("utf-8")
+
+    def test_the_page_answers_like_the_command(self):
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        server = self.page(); status, shown = self.call(server, "/api/state")
+        self.assertEqual((status, shown["by"], [i["task"] for i in shown["pending"]]), (200, "operator", [task]))
+        row, = shown["tasks"]
+        self.assertEqual((row["assurance"], row["state"], row["running"], row["usage"]), ("fast", "REVIEW_REQUIRED", False, {"claude": {"calls": 1, "unclear": 1, "input": 0, "output": 0}}))
+        answer = {"task": task, "answer": "cancel", "token": shown["pending"][0]["token"]}
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "token": "0" * 16}), (409, {"error": "state_changed_since_shown"}))
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "answer": "approve"}), (409, {"error": "independent_review_required"}))
+        self.assertEqual(self.call(server, "/api/answer", answer), (200, {"task": task, "answer": "cancel", "state": "CANCELLED"}))
+        self.assertEqual(self.call(server, "/api/answer", answer)[0], 409)
+        decision, = [e["body"] for e in self.store.events(task) if e["kind"] == "decision"]
+        self.assertEqual((decision["answer"], decision["by"]), ("cancel", "operator"))
+
+    def test_the_page_is_local_and_needs_its_address(self):
+        self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        server = self.page(); good = {"task": "x", "answer": "cancel", "token": "t"}
+        self.assertEqual(server.server_address[0], "127.0.0.1")
+        status, page = self.call(server, "/"); self.assertEqual(status, 200); self.assertIn(server.csrf_token, page)
+        for path in ("/static/dashboard.js", "/static/dashboard.css", "/static/common.js", "/static/credentials.css"): self.assertEqual(self.call(server, path)[0], 200)
+        for path in ("/", "/api/state", "/static/dashboard.js", "/" + "x" * len(server.secret) + "/", "/" + server.secret + "x/"):
+            self.assertEqual(self.call(server, path, inside=False)[0], 404, path)
+        self.assertEqual(self.call(server, "/static/gms.js")[0], 404); self.assertEqual(self.call(server, "/../rd.py")[0], 404)
+        self.assertEqual(self.call(server, "/api/state", Host="evil.example")[0], 421)
+        self.assertEqual(self.call(server, "/api/answer", good, Origin="http://evil.example")[0], 403)
+        self.assertEqual(self.call(server, "/api/answer", good, X_Baton_CSRF="wrong")[0], 403)
+        self.assertEqual(self.call(server, "/api/answer", good, inside=False)[0], 404)
+        for body in ({**good, "by": "someone"}, {**good, "experiment": "x"}, {"answer": "cancel", "token": "t"}, {**good, "answer": 1}, [good]):
+            self.assertEqual(self.call(server, "/api/answer", body)[0], 400)
+        for path in ("/api/run", "/api/tasks"): self.assertEqual(self.call(server, path, good)[0], 404)
+        with self.assertRaises(HarnessError): dashboard.create_server(self.store, "not a name")
+
+    def test_the_page_shows_experiments_and_their_tokens(self):
+        experiments = rd.Experiments(self.store)
+        (self.root / "bench").mkdir(); (self.root / "bench/e.py").write_text("import json\nprint(json.dumps({'s': len(open('tests/new.txt').read()) if __import__('os').path.exists('tests/new.txt') else 0}))\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "bench")
+        class Both:
+            def __init__(self, usage): self.usage = usage
+            def execute(self, task, context, cwd, stop):
+                if self.usage: task["_usage_sink"]({"usage": self.usage})
+                if task.get("_review"): return ExecutionResult(summary=json.dumps({"cause": "measurement", "reason": "r"}))
+                (Path(cwd) / "tests/new.txt").write_text("longer", encoding="utf-8")
+                return ExecutionResult(summary=json.dumps({"hypothesis": "h", "change": "c"}))
+        experiments.create({"experiment_id": "EXP-1", "objective": "o", "metric": {"name": "s", "direction": "max", "noise": 0}, "scope": {"allowed_paths": ["tests"]},
+                            "evaluation": {"argv": ["python", "bench/e.py"]}, "proposer": {"provider": "codex"}, "critic": {"provider": "claude"}})
+        rd.run(experiments, {"codex": Both({"input_tokens": 10, "output_tokens": 2}), "claude": Both(None)}, "EXP-1")
+        server = self.page(); _, shown = self.call(server, "/api/state")
+        item, = shown["experiments"]; waiting, = shown["pending_experiments"]
+        self.assertEqual((item["baseline"], item["best"]["score"], [n["score"] for n in item["nodes"]], waiting["reason"]), (0, 6, [6], "measurement_suspected"))
+        self.assertEqual(item["usage"], {"codex": {"calls": 1, "unclear": 0, "input": 10, "output": 2}, "claude": {"calls": 2, "unclear": 2, "input": 0, "output": 0}})
+        status, done = self.call(server, "/api/answer", {"experiment": "EXP-1", "answer": "promote", "token": waiting["token"]})
+        self.assertEqual((status, done["state"], Path(done["draft"]["task"]).is_file()), (200, "closed", True))
+
+    def test_token_counts_never_guess(self):
+        claude = {"usage": {"input_tokens": 5, "cache_read_input_tokens": 90, "cache_creation_input_tokens": 5, "output_tokens": 7}}
+        total = count_usage({}, "claude", [claude])
+        self.assertEqual(total, {"claude": {"calls": 1, "unclear": 0, "input": 100, "output": 7}})
+        total = count_usage(total, "claude", []); total = count_usage(total, "claude", [{"usage": {"output_tokens": 3}}]); total = count_usage(total, "claude", [claude], False)
+        self.assertEqual(total, {"claude": {"calls": 4, "unclear": 3, "input": 200, "output": 14}})
+        class Prints(Scripted):
+            def execute(self, task, context, cwd, stop):
+                task["_usage_sink"]({"provider": "claude", "request_local_id": "turn-1", **claude}); return super().execute(task, context, cwd, stop)
+        _, _, task = self.go(self.level("fast"), claude=Prints("claude", self.log), codex=self.scripted("codex"))
+        self.assertEqual(dashboard.token_counts(self.store.directory)[task], {"claude": {"calls": 1, "unclear": 0, "input": 100, "output": 7}})
+        (self.store.directory / "metrics.sqlite3").write_bytes(b"broken" * 100)
+        self.assertIsNone(dashboard.token_counts(self.store.directory))
+
+    def test_commands(self):
+        import io
+        from contextlib import redirect_stdout
+        body = self.level("fast"); path = self.root / ".local_runtime/r.json"; path.parent.mkdir(exist_ok=True); path.write_text(json.dumps(body), encoding="utf-8")
+        def cli(*arguments):
+            out = io.StringIO()
+            with redirect_stdout(out): code = main(["--state-dir", str(self.store.directory), *arguments], workspace=self.root)
+            return code, out.getvalue()
+        self.assertEqual(cli("create", "--request", str(path))[0], 0)
+        code, out = cli("assurance", "--task", body["task_id"], "--value", "strict")
+        self.assertEqual((code, json.loads(out)["task"]["execution"]["assurance"]), (0, "strict"))
+        with patch.object(dashboard._Server, "serve_forever", side_effect=KeyboardInterrupt), patch.object(dashboard.webbrowser, "open") as opened:
+            code, out = cli("dashboard", "--by", "operator")
+        self.assertEqual(code, 0); self.assertIn(opened.call_args.args[0], out)
+
+
+for name in [n for n in dir(AutoReviewTests) if n.startswith("test_")]:
+    if name not in vars(AssuranceTests): setattr(AssuranceTests, name, None)
+del AutoReviewTests

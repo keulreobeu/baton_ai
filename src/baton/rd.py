@@ -368,7 +368,11 @@ class _Run:
                    **({} if write else {"_review": True}),
                    "execution": {"sandbox": "workspace-write" if write else "read-only", "providers": [entry],
                                  "timeout_seconds": self.seconds(self.charter["limits"]["timeout_seconds"])}}
+        from .observability import count_usage
+        seen = []; request["_usage_sink"] = seen.append
         outcome = provider.execute(request, context, cwd, self.stop)
+        flags = set((outcome.measurement or {}).get("flags", [])) - {"unsupported_version"}
+        self.save(usage=count_usage(self.result.get("usage") or {}, entry["provider"], seen, not flags))
         self.check()
         if outcome.status != "success":
             error = outcome.error if re.fullmatch(r"[A-Za-z_]{1,40}", outcome.error or "") else "unknown"

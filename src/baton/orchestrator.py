@@ -598,6 +598,9 @@ class Orchestrator:
                             # The author that wrote last fixes the findings; the checks then run again.
                             before = final_changes
                             continue
+                        if task["execution"].get("assurance") == "strict" and review["status"] == "passed":
+                            stopped = self._clean_check(task_id, lease, task, tree, base, final_changes, stop, "in_progress")
+                            if stopped: return stopped
                     return self.finish(task_id, lease, state, validation=validation, validation_passed=True,
                                        changed_files=final_changes, **settled_validation(validation))
                 if row["attempt"] < task["execution"]["max_attempts"]:
@@ -710,6 +713,60 @@ class Orchestrator:
             return settle("changes_requested" if fixes < MAX_FIX_ROUNDS else "unresolved",
                           None if fixes < MAX_FIX_ROUNDS else "fix_limit_reached", entry, findings)
         return settle("stopped", "no_independent_reviewer")
+
+    def _clean_check(self, task_id, lease, task, tree, base, manifest, stop, stage):
+        """POLICY-001: run the Task's checks again in a new worktree that holds only the change.
+
+        Stores the `clean_check` record. Returns the finished Task when the run must end here: on a
+        pause or cancel, or when the checks fail without the files left in the author's workspace.
+        """
+        from .auto_review import COPY_ERRORS, manifest_hash, review_copy
+        checks, reason = [], None
+        try:
+            with review_copy(self.store, task_id, tree, base, manifest, patch=True) as (copy, _):
+                git(copy, "reset", "--quiet")  # `git diff --check` must see the change, as in the author's workspace
+                checks = self.validate(task, copy, stop, stage=stage, target_base=base)
+                if snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
+        except HarnessError as exc:
+            if str(exc) not in COPY_ERRORS: raise
+            reason = "clean_copy_unavailable"
+        halted = stop() or validation_stop_reason(checks)
+        if halted in {"pause", "cancel"}:
+            return self.finish(task_id, lease, "PAUSED" if halted == "pause" else "CANCELLED", reason=halted, **CLEARED_VALIDATION)
+        failed = any(check["exit_code"] != 0 for check in checks) and not halted
+        status = "failed" if failed else "stopped" if halted or reason or not checks or validation_status(checks) == "not_run" else "passed"
+        record = {"status": status, "reason": None if status in {"passed", "failed"} else halted or reason or "validation_not_run",
+                  "manifest_hash": manifest_hash(manifest, base),
+                  "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")} for check in checks][:20]}
+        if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
+        if failed:
+            return self.finish(task_id, lease, "FAILED", reason="clean_check_failed", validation=checks, validation_passed=False,
+                               clean_check=record, **settled_validation(checks))
+        self.store.update(task_id, lease, "VALIDATING", result={"clean_check": record})
+        return None
+
+    def _assure(self, task_id, lease, task, tree, base, manifest, checks, stop, stage, remaining):
+        """The review and the clean check a chosen level still lacks for these files, on a person's `validate`."""
+        level = task["execution"].get("assurance")
+        if level not in {"standard", "strict"}: return None
+        from .auto_review import manifest_hash
+        stored = self.store.get(task_id); review = stored["result"].get("auto_review")
+        if (not isinstance(review, dict) or review.get("status") in {"stopped", "stale"}
+                or review.get("manifest_hash") != manifest_hash(manifest, base)):
+            metrics = self.store.observe(task_id, "begin", stored, tree); began = time.monotonic()
+            if metrics: self.store.update(task_id, lease, "VALIDATING", result={"metrics_run_id": metrics["run_id"]})
+            try:
+                review = self._auto_review(task_id, lease, task, tree, base, manifest, checks,
+                                           list(stored["result"].get("author_providers", [])), review, stop, metrics, remaining)
+            finally:
+                if metrics: self.store.observe(task_id, "end_attempt", metrics, self.store.get(task_id), time.monotonic() - began)
+            reason = stop()
+            if reason in {"pause", "cancel"}:
+                return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION)
+            if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
+        if level == "strict" and review["status"] == "passed":
+            return self._clean_check(task_id, lease, task, tree, base, manifest, stop, stage)
+        return None
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         from .execution import redact, run_process
@@ -1122,6 +1179,10 @@ class Orchestrator:
             if changes != before:
                 raise HarnessError("validation_state_changed")  # 8th review R801, as in _run.
             passed = bool(checks) and all(check["exit_code"] == 0 for check in checks)
+            if passed and stage == "task_complete":
+                done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
+                                    lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
+                if done: return done
             return self.finish(task_id, lease, "REVIEW_REQUIRED" if passed else "FAILED", validation=checks, validation_passed=passed,
                                changed_files=changes, **settled_validation(checks))
         except HarnessError as exc:

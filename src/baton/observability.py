@@ -170,6 +170,20 @@ def normalize_usage(provider, value):
             "coverage_state": state, "normalizer_version": VERSION, "unit": "tokens"}
 
 
+def count_usage(totals, provider, observations, whole=True):
+    """`totals` plus one model call: {provider: {calls, unclear, input, output}}.
+
+    Only numbers a CLI printed are added. A call without them, or with a part missing, is `unclear`.
+    """
+    row = dict(totals.get(provider) or {"calls": 0, "unclear": 0, "input": 0, "output": 0})
+    row["calls"] += 1
+    known = [normalize_usage(provider, item.get("usage")) for item in observations if item.get("invalid_usage") is not True]
+    clear = [item["normalized_usage"] for item in known if item["coverage_state"] == "observed"]
+    for item in clear: row["input"] += item["input_total"]; row["output"] += item["output_total"]
+    if not whole or not clear or len(clear) != len(observations): row["unclear"] += 1
+    return {**totals, provider: row}
+
+
 class CodexUsageCollector:
     """Turn ordinals are local receipt identities, never invented provider IDs."""
     def __init__(self, version=None, sink=None):

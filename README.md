@@ -209,6 +209,26 @@ baton inbox --experiment EXP-1 --answer promote --token 보여준-token --by my-
 등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. 측정이 의심되는 변경은 승인함에서 `discard`로 버리고 이어 갈 수 있다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
 등록, 병합, push를 하지 않는다. [계약](docs/specs/RD-001.md), [검증](docs/validation/rd-mode.md).
 
+## 검증 강도와 관제 화면 (POLICY-001)
+
+`providers`를 적은 Task에 `"assurance"`를 더해 강도를 고른다. 적지 않으면 지금까지와 똑같이 동작한다.
+
+| 값 | 승인 전에 하는 일 |
+|---|---|
+| `fast` (빠름) | Task의 테스트 |
+| `standard` (표준) | 테스트, 작성하지 않은 공급자의 검토 |
+| `strict` (엄격) | 표준에 더해 변경만 옮긴 새 폴더에서 테스트 반복. 둘 다 통과해야 승인 가능 |
+
+```powershell
+baton dashboard --by my-name
+baton assurance --task TASK-1 --value strict
+baton validate --task TASK-1
+```
+
+`dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
+`assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
+[계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며

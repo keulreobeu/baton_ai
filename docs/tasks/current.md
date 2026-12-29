@@ -16,6 +16,10 @@
 
 [TASK-RD-001](TASK-RD-001.md) in_progress. 숫자 지표 하나로 최대 30회 실험하고 한 공급자가 제안하면 다른 공급자가 반박한다. 반영은 사람이 고른다. Windows CI는 같은 결정으로 보류한다.
 
+## 검증 강도 선택과 관제 화면
+
+[TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI는 같은 결정으로 보류한다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.

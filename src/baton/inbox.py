@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from . import assurance
 from .contracts import HarnessError, digest, identifier
 from .isolation import process_alive, snapshot
 from .quota_wait import expired
@@ -40,6 +41,7 @@ def _options(row):
     if state == "REVIEW_REQUIRED":
         missing = ("validation_required" if result.get("validation_passed") is not True else
                    "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
+                   assurance.gap(row["task"], result) if assurance.gap(row["task"], result) else
                    "independent_review_required" if not result.get("review_evidence") else
                    "integration_evidence_required" if not result.get("integration_evidence") else None)
         return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
@@ -86,7 +88,7 @@ def _describe(store, row):
     reason = ("worker_stopped" if row["lease"] else "quota_wait_expired" if _overdue(row) else
               _stuck(store, row) if row["state"] == "READY" else
               "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
-    review, wait = result.get("auto_review"), result.get("quota_wait")
+    review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
     answers, refused = _options(row)
     return {"task": row["id"], "state": row["state"], "reason": reason,
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
@@ -100,6 +102,9 @@ def _describe(store, row):
                        for check in result.get("validation") or [] if isinstance(check, dict)],
             "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
             if isinstance(review, dict) else None,
+            "assurance": row["task"]["execution"].get("assurance"),
+            "clean_check": {key: clean.get(key) for key in ("status", "reason")} if isinstance(clean, dict) else None,
+            "advice": assurance.advice(row["task"], row["worktree"], result.get("base_commit"), files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
             "answers": {name: ANSWERS[name] for name in answers}, "unavailable": refused,
@@ -131,6 +136,23 @@ def answer(store, task, choice, token, by):
     if choice == "cancel":
         return store.control(task, "cancel", decision=decision)
     return store.ready(task, recover=choice == "recover", decision=decision)
+
+
+def respond(store, experiments, *, task=None, experiment=None, choice, token, by):
+    """One answer from the command or the screen, with the same rules: never a merge or push."""
+    from . import rd
+    if experiment:
+        row = rd.answer(experiments, experiment, choice, token, by)
+        return {"experiment": experiment, "answer": choice, "state": row["status"], "draft": row["result"].get("draft")}
+    if choice == "approve":
+        # As `approve`: a local commit when auto-commit is on.
+        from .autocommit import auto_commit_task
+        from .isolation import repository_lock
+        with repository_lock(store.root):
+            answer(store, task, choice, token, by)
+            row = auto_commit_task(store, task)
+    else: row = answer(store, task, choice, token, by)
+    return {"task": task, "answer": choice, "state": row["state"]}
 
 
 def record(store, c, row, decision):
