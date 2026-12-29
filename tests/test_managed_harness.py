@@ -23,9 +23,11 @@ from baton.orchestrator import Orchestrator
 
 class Provider:
     def __init__(self, call): self.call = call; self.calls = 0
-    def execute(self, task, context, cwd, stop):
+    external_calls = False
+
+    def execute(self, request, stop):
         self.calls += 1
-        return self.call(self.calls, task, cwd, stop)
+        return self.call(self.calls, request, request.cwd, stop)
 
 
 class ValidationPlannerIntegrationTests(unittest.TestCase):

@@ -58,8 +58,9 @@ class FlowFixture:
 
     def author(self):
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         return Orchestrator(self.store, {"mock": Author()}).run("FLOW")
 
@@ -91,16 +92,17 @@ class FlowFixture:
         body["validation"] = [{"argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_other.py"], "acs": ["AC2"]}]
         self.store.create(body)
         class Author:
-            def execute(_, task, context, tree, stop):
+            external_calls = False
+            def execute(_, request, stop):
                 if same_file:
-                    (tree / "src/value.py").write_text("value = 3\n", encoding="utf-8")
+                    (request.cwd / "src/value.py").write_text("value = 3\n", encoding="utf-8")
                     check = "from value import value\nclass OtherTests(unittest.TestCase):\n def test_other(self): self.assertEqual(value, 3)\n"
                 else:
-                    (tree / "src/other.py").write_text("other = 1\n", encoding="utf-8")
+                    (request.cwd / "src/other.py").write_text("other = 1\n", encoding="utf-8")
                     check = ("from value import value\nfrom other import other\nclass OtherTests(unittest.TestCase):\n"
                              + (" def test_other(self): self.assertNotEqual(value + other, 3)\n" if semantic_failure else
                                 " def test_other(self): self.assertEqual(other, 1)\n"))
-                (tree / "tests/test_other.py").write_text("import unittest\n" + check, encoding="utf-8")
+                (request.cwd / "tests/test_other.py").write_text("import unittest\n" + check, encoding="utf-8")
                 return ExecutionResult()
         row = Orchestrator(self.store, {"mock": Author()}).run("FLOW-TWO")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
@@ -298,9 +300,10 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
 
     def test_candidate_that_deletes_a_file_integrates_and_completes(self):
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
-                (tree / "src/legacy.py").unlink()
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+                (request.cwd / "src/legacy.py").unlink()
                 return ExecutionResult()
         row = Orchestrator(self.store, {"mock": Author()}).run("FLOW")
         self.assertEqual(row["result"]["changed_files"]["src/legacy.py"], "deleted")

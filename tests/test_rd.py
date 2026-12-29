@@ -36,15 +36,17 @@ class Proposer:
     def __init__(self, log, values, causes=()):
         self.log, self.values, self.causes, self.count = log, list(values), list(causes), 0
 
-    def execute(self, task, context, cwd, stop):
-        role = "diagnose" if task.get("_review") else "propose"
-        self.log.append({"who": "proposer", "role": role, "context": context, "cwd": Path(cwd), "task": task})
+    external_calls = False
+
+    def execute(self, request, stop):
+        role = "diagnose" if request.review else "propose"
+        self.log.append({"who": "proposer", "role": role, "context": request.context, "cwd": Path(request.cwd), "task": request})
         if role == "diagnose": return ExecutionResult(summary=said(self.causes.pop(0) if self.causes else "hypothesis"))
         value = self.values.pop(0); self.count += 1
         if isinstance(value, ExecutionResult): return value
         idea = f"idea {self.count}"
-        if callable(value): idea = value(Path(cwd)) or idea
-        elif value is not None: (Path(cwd) / "model/value.txt").write_text(str(value), encoding="utf-8")
+        if callable(value): idea = value(Path(request.cwd)) or idea
+        elif value is not None: (Path(request.cwd) / "model/value.txt").write_text(str(value), encoding="utf-8")
         return ExecutionResult(summary=json.dumps({"hypothesis": idea, "change": "value"}))
 
 
@@ -52,10 +54,12 @@ class Critic:
     def __init__(self, log, causes=()):
         self.log, self.causes = log, list(causes)
 
-    def execute(self, task, context, cwd, stop):
-        self.log.append({"who": "critic", "role": "diagnose", "context": context, "cwd": Path(cwd), "task": task,
-                         "value": (Path(cwd) / "model/value.txt").read_text(encoding="utf-8")})
-        cause = self.causes.pop(0) if self.causes else ("none" if "The score improved." in context else "hypothesis")
+    external_calls = False
+
+    def execute(self, request, stop):
+        self.log.append({"who": "critic", "role": "diagnose", "context": request.context, "cwd": Path(request.cwd), "task": request,
+                         "value": (Path(request.cwd) / "model/value.txt").read_text(encoding="utf-8")})
+        cause = self.causes.pop(0) if self.causes else ("none" if "The score improved." in request.context else "hypothesis")
         return cause if isinstance(cause, ExecutionResult) else ExecutionResult(summary=cause if cause.startswith("{") or " " in cause else said(cause))
 
 
@@ -142,7 +146,7 @@ class RDTests(unittest.TestCase):
         for hidden in ("idea 1", "diff --git", "What was tried"): self.assertNotIn(hidden, blind["context"])
         for shown in ("idea 1", "+1.5", "Your own first view"): self.assertIn(shown, second["context"])
         self.assertEqual(critics[2]["value"], "1.5")  # the files the second experiment started from
-        self.assertTrue(all(e["task"]["execution"]["sandbox"] == "read-only" and e["task"]["_review"] for e in self.log if e["role"] == "diagnose"))
+        self.assertTrue(all(e["task"].sandbox == "read-only" and e["task"].review for e in self.log if e["role"] == "diagnose"))
         self.assertTrue(all(str(e["cwd"]).startswith(str(self.store.directory / "reviews")) for e in critics))
         # On a failure the proposer states its own view before it hears the critic.
         order = [e["who"] for e in self.log if e["role"] == "diagnose"][2:]

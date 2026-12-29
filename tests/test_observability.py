@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from baton.execution import CodexCLIProvider, ExecutionResult, run_process
+from baton.execution import CodexCLIProvider, ExecutionResult, RunRequest, run_process
 from baton.managed import ManagedStore
 from baton.managed_cli import main
 from baton.observability import (CodexUsageCollector, GATES, MetricsStore,
@@ -70,7 +70,7 @@ class StreamingTests(unittest.TestCase):
         p = self.provider("sys.stdin.read()\nprint(json.dumps({'type':'thread.started','thread_id':'session-one'}))\n"
                           "for i in range(3):\n print(json.dumps({'type':'turn.started'}))\n print(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'cached_input_tokens':3,'output_tokens':2}}))\n print(json.dumps({'type':'item.completed','item':{'type':'command_execution','output':'x'*180000}}))\n")
         observed = []
-        result = p.execute({"objective": "synthetic", "execution": {"timeout_seconds": 10}, "_usage_sink": observed.append}, "context", self.root, lambda: None)
+        result = p.execute(RunRequest.from_task({"objective": "synthetic", "execution": {"timeout_seconds": 10}}, "context", self.root, usage_sink=observed.append), lambda: None)
         self.assertEqual(result.status, "success")
         self.assertEqual(result.measurement["coverage_state"], "complete")
         self.assertEqual(len(observed), 3)
@@ -81,13 +81,13 @@ class StreamingTests(unittest.TestCase):
         p = self.provider("sys.stdin.read()\nprint(json.dumps({'type':'turn.completed','usage':{'input_tokens':1,'output_tokens':2}}),flush=True)\ntime.sleep(2)\n")
         observed = []
         started = time.monotonic()
-        result = p.execute({"objective": "fixture", "execution": {"timeout_seconds": 5}, "_usage_sink": lambda o: observed.append(time.monotonic() - started)}, "", self.root, lambda: None)
+        result = p.execute(RunRequest.from_task({"objective": "fixture", "execution": {"timeout_seconds": 5}}, "", self.root, usage_sink=lambda o: observed.append(time.monotonic() - started)), lambda: None)
         self.assertEqual(result.status, "success")
         self.assertLess(observed[0], 1.5)
 
     def test_timeout_preserves_earlier_usage_as_partial(self):
         p = self.provider("sys.stdin.read()\nprint(json.dumps({'type':'turn.completed','usage':{'input_tokens':10,'output_tokens':2}}),flush=True)\nprint(json.dumps({'type':'turn.started'}),flush=True)\ntime.sleep(3)\n")
-        result = p.execute({"objective": "fixture", "execution": {"timeout_seconds": .3}}, "", self.root, lambda: None)
+        result = p.execute(RunRequest.from_task({"objective": "fixture", "execution": {"timeout_seconds": .3}}, "", self.root), lambda: None)
         self.assertEqual(result.error, "timeout")
         self.assertEqual(result.measurement["coverage_state"], "partial")
         self.assertEqual(len(result.usage_observations), 1)
@@ -505,8 +505,9 @@ class ManagedObservationTests(unittest.TestCase):
 
     def provider(self):
         class Provider:
-            def execute(provider, task, context, cwd, stop):
-                collector = CodexUsageCollector("0.164.0", task.get("_usage_sink"))
+            external_calls = False
+            def execute(provider, request, stop):
+                collector = CodexUsageCollector("0.164.0", request.usage_sink)
                 collector.line('{"type":"turn.started"}')
                 collector.line('{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}')
                 return ExecutionResult(usage_observations=collector.observations, measurement=collector.measurement())
@@ -515,9 +516,9 @@ class ManagedObservationTests(unittest.TestCase):
     def test_shadow_keeps_approval_semantics_and_reports_after_restart(self):
         provider = self.provider()
         original = provider.execute
-        def execute(task, context, cwd, stop):
-            (cwd / "tests/test_extra.py").write_text("import unittest\nclass Extra(unittest.TestCase):\n def test_extra(self): pass\n", encoding="utf-8", newline="\n")
-            return original(task, context, cwd, stop)
+        def execute(request, stop):
+            (request.cwd / "tests/test_extra.py").write_text("import unittest\nclass Extra(unittest.TestCase):\n def test_extra(self): pass\n", encoding="utf-8", newline="\n")
+            return original(request, stop)
         provider.execute = execute
         result = Orchestrator(self.store, {"codex": provider}).run("TASK-OBS")
         self.assertEqual(result["state"], "REVIEW_REQUIRED")
@@ -540,9 +541,9 @@ class ManagedObservationTests(unittest.TestCase):
     def test_retry_usage_survives_validation_failure(self):
         provider = self.provider()
         original = provider.execute
-        def execute(task, context, cwd, stop):
-            (cwd / "tests/test_value.py").write_text("import unittest\nclass Value(unittest.TestCase):\n def test_value(self): self.assertTrue(" + str(task["_attempt"] > 1) + ")\n")
-            return original(task, context, cwd, stop)
+        def execute(request, stop):
+            (request.cwd / "tests/test_value.py").write_text("import unittest\nclass Value(unittest.TestCase):\n def test_value(self): self.assertTrue(" + str(request.attempt > 1) + ")\n")
+            return original(request, stop)
         provider.execute = execute
         r = Orchestrator(self.store, {"codex": provider}).run("TASK-OBS")
         self.assertEqual(r["attempt"], 2)

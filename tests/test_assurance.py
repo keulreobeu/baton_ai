@@ -83,10 +83,10 @@ class AssuranceTests(AutoReviewTests):
         for name in ("README.md", "Old.md"): (self.root / "tests" / name).write_text("one\n", encoding="utf-8")
         git(self.root, "add", "."); git(self.root, "commit", "-m", "upper case names")
         class Mixed(Scripted):
-            def execute(self, task, context, cwd, stop):
-                tests = Path(cwd) / "tests"; (tests / "README.md").write_text("two\n", encoding="utf-8"); (tests / "Old.md").unlink()
+            def execute(self, request, stop):
+                tests = Path(request.cwd) / "tests"; (tests / "README.md").write_text("two\n", encoding="utf-8"); (tests / "Old.md").unlink()
                 (tests / "Docs").mkdir(); (tests / "Docs/NewFile.md").write_text("new\n", encoding="utf-8")
-                return super().execute(task, context, cwd, stop)
+                return super().execute(request, stop)
         state, result, task = self.go(self.level("strict"), claude=Mixed("claude", self.log), codex=self.scripted("codex", PASS))
         self.assertEqual((state, result["auto_review"]["status"], result["clean_check"]["status"]), ("REVIEW_REQUIRED", "passed", "passed"), result)
         names = ["tests/Docs/NewFile.md", "tests/Old.md", "tests/README.md", "tests/new.txt"]; tree = self.store.get(task)["worktree"]
@@ -102,9 +102,9 @@ class AssuranceTests(AutoReviewTests):
     def test_a_file_that_becomes_a_folder_and_a_name_that_is_not_clear(self):
         (self.root / "tests/old.md").write_text("one\n", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "old file")
         class Folder(Scripted):
-            def execute(self, task, context, cwd, stop):
-                old = Path(cwd) / "tests/old.md"; old.unlink(); old.mkdir(); (old / "in.md").write_text("two\n", encoding="utf-8")
-                return super().execute(task, context, cwd, stop)
+            def execute(self, request, stop):
+                old = Path(request.cwd) / "tests/old.md"; old.unlink(); old.mkdir(); (old / "in.md").write_text("two\n", encoding="utf-8")
+                return super().execute(request, stop)
         _, _, task = self.go(self.level("fast"), claude=Folder("claude", self.log), codex=self.scripted("codex")); tree = self.store.get(task)["worktree"]
         with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
         self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertEqual(self.answered(task)["state"], "COMPLETED")
@@ -140,8 +140,8 @@ class AssuranceTests(AutoReviewTests):
 
     def fast(self, name="tests/new.txt", data=b"x\n", **body):
         class Writes(Scripted):
-            def execute(self, task, context, cwd, stop):
-                self.log.append(1); (Path(cwd) / name).parent.mkdir(exist_ok=True); (Path(cwd) / name).write_bytes(data); return ExecutionResult(summary="ok")
+            def execute(self, request, stop):
+                self.log.append(1); (Path(request.cwd) / name).parent.mkdir(exist_ok=True); (Path(request.cwd) / name).write_bytes(data); return ExecutionResult(summary="ok")
         return self.go({**self.level("fast"), **body}, claude=Writes("claude", self.log), codex=self.scripted("codex"))[2]
 
     def test_a_change_that_cannot_be_committed_is_not_approved(self):
@@ -269,14 +269,14 @@ class AssuranceTests(AutoReviewTests):
     def test_strict_fails_when_only_the_author_workspace_passes(self):
         class Leaves(Scripted):
             """The test passes through a compiled module that no manifest lists."""
-            def execute(self, task, context, cwd, stop):
-                result = super().execute(task, context, cwd, stop)
-                if not task.get("_review"):
+            def execute(self, request, stop):
+                result = super().execute(request, stop)
+                if not request.review:
                     import importlib.util, py_compile
-                    source = Path(cwd).parent / "helper.py"; source.write_text("OK = True\n", encoding="utf-8")
-                    helper = Path(cwd) / "tests/helper.py"; helper.write_text("OK = False\n", encoding="utf-8")
+                    source = Path(request.cwd).parent / "helper.py"; source.write_text("OK = True\n", encoding="utf-8")
+                    helper = Path(request.cwd) / "tests/helper.py"; helper.write_text("OK = False\n", encoding="utf-8")
                     py_compile.compile(str(source), importlib.util.cache_from_source(str(helper)), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
-                    (Path(cwd) / "tests/test_help.py").write_text("import unittest\nfrom tests import helper\nclass T(unittest.TestCase):\n"
+                    (Path(request.cwd) / "tests/test_help.py").write_text("import unittest\nfrom tests import helper\nclass T(unittest.TestCase):\n"
                                                                  "    def test_ok(self): self.assertTrue(helper.OK)\n", encoding="utf-8")
                 return result
         (self.root / ".gitignore").write_text((self.root / ".gitignore").read_text(encoding="utf-8") + "\n__pycache__/\n", encoding="utf-8")
@@ -353,8 +353,8 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual(self.item(task)["next_step"], "edit")
         # Files that no reviewer can be shown stay that way, while a reviewer without quota may come back.
         class Binary(Scripted):
-            def execute(self, task, context, cwd, stop):
-                result = super().execute(task, context, cwd, stop); (Path(cwd) / "tests/new.bin").write_bytes(b"\0\xff"); return result
+            def execute(self, request, stop):
+                result = super().execute(request, stop); (Path(request.cwd) / "tests/new.bin").write_bytes(b"\0\xff"); return result
         _, _, task = self.go(self.level("strict"), claude=Binary("claude", self.log), codex=self.scripted("codex"))
         self.assertEqual((self.item(task)["auto_review"]["reason"], self.item(task)["next_step"]), ("review_material_not_text", "edit"))
         _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", ExecutionResult("error", "quota")))
@@ -396,8 +396,8 @@ class AssuranceTests(AutoReviewTests):
 
     def test_findings_the_author_ignored_stay_open(self):
         class Once(Scripted):
-            def execute(self, task, context, cwd, stop):
-                self.write = self.writes == 0; return super().execute(task, context, cwd, stop)
+            def execute(self, request, stop):
+                self.write = self.writes == 0; return super().execute(request, stop)
         _, result, task = self.go(self.level("strict"), claude=Once("claude", self.log), codex=self.scripted("codex", CHANGES))
         self.assertEqual((result["auto_review"]["reason"], self.item(task)["next_step"]), ("no_changes_after_findings", "edit"))
         self.log.clear(); _, result = self.again(task, codex=self.scripted("codex", PASS))
@@ -528,10 +528,11 @@ class AssuranceTests(AutoReviewTests):
         git(self.root, "add", "."); git(self.root, "commit", "-m", "bench")
         class Both:
             def __init__(self, usage, flags=()): self.usage, self.flags = usage, list(flags)
-            def execute(self, task, context, cwd, stop):
-                if self.usage: task["_usage_sink"]({"usage": self.usage})
-                if task.get("_review"): return ExecutionResult(summary=json.dumps({"cause": "measurement", "reason": "r"}))
-                (Path(cwd) / "tests/new.txt").write_text("longer", encoding="utf-8")
+            external_calls = False
+            def execute(self, request, stop):
+                if self.usage: request.usage_sink({"usage": self.usage})
+                if request.review: return ExecutionResult(summary=json.dumps({"cause": "measurement", "reason": "r"}))
+                (Path(request.cwd) / "tests/new.txt").write_text("longer", encoding="utf-8")
                 return ExecutionResult(summary=json.dumps({"hypothesis": "h", "change": "c"}), measurement={"flags": self.flags})
         experiments.create({"experiment_id": "EXP-1", "objective": "o", "metric": {"name": "s", "direction": "max", "noise": 0}, "scope": {"allowed_paths": ["tests"]},
                             "evaluation": {"argv": ["python", "bench/e.py"]}, "proposer": {"provider": "codex"}, "critic": {"provider": "claude"}})
@@ -550,8 +551,8 @@ class AssuranceTests(AutoReviewTests):
         total = count_usage(total, "claude", []); total = count_usage(total, "claude", [{"usage": {"output_tokens": 3}}]); total = count_usage(total, "claude", [claude], False)
         self.assertEqual(total, {"claude": {"calls": 4, "unclear": 3, "input": 200, "output": 14}})
         class Prints(Scripted):
-            def execute(self, task, context, cwd, stop):
-                task["_usage_sink"]({"provider": "claude", "request_local_id": "turn-1", **claude}); return super().execute(task, context, cwd, stop)
+            def execute(self, request, stop):
+                request.usage_sink({"provider": "claude", "request_local_id": "turn-1", **claude}); return super().execute(request, stop)
         _, _, task = self.go(self.level("fast"), claude=Prints("claude", self.log), codex=self.scripted("codex"))
         self.assertEqual(dashboard.token_counts(self.store.directory)[task], {"claude": {"calls": 1, "unclear": 0, "input": 100, "output": 7}})
         from baton.observability import MetricsStore
