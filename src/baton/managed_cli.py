@@ -92,7 +92,7 @@ def main(argv=None, *, workspace=None):
     for name in ("new-task", "create"):
         s = sub.add_parser(name); s.add_argument("--request", required=True)
     s = sub.add_parser("plan"); s.add_argument("--request", required=True)
-    routing = sub.add_parser("routing", help="Inspect model profiles and preview a Task's Orca routing.")
+    routing = sub.add_parser("routing", help="Inspect model profiles and preview the routing of one Task.")
     routes = routing.add_subparsers(dest="routing_command", required=True)
     s = routes.add_parser("show")
     from .routing import PLANS, PRESETS
@@ -100,6 +100,7 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
     s = routes.add_parser("preview"); s.add_argument("--request", required=True)
+    routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     for name in ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate"):
         s = sub.add_parser(name); s.add_argument("--task", required=True)
         if name == "approve": s.add_argument("--reviewer", required=True)
@@ -127,9 +128,10 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
     target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
-    s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "discard", "promote", "stop"))
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
+    s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")
     s = sub.add_parser("notify", help="Windows notifications for new inbox decisions (off by default); without an option, show the setting")
     options = s.add_mutually_exclusive_group()
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
@@ -162,14 +164,17 @@ def main(argv=None, *, workspace=None):
             # Per-user ledger (BATON_HOME): usage windows belong to the account, not the workspace.
             from .quota_window_cli import run as quota_run
             return quota_run(args)
-        if args.command == "routing":
-            from .routing import resolve, routing_intent, show
+        if args.command == "routing" and args.routing_command != "report":
+            from .routing import is_local, resolve, resolve_local, routing_intent, show
             if args.routing_command == "show":
                 print(encode(show(root, args.provider, args.preset, args.plan)))
                 return 0
             from .managed import validate
             task = validate(read_json(args.request), root)
-            result = resolve(root, routing_intent(task))
+            if is_local(task["execution"]):
+                if "routing" not in task["execution"]: raise HarnessError("routing_request_required")
+                result = resolve_local(root, task["execution"])
+            else: result = resolve(root, routing_intent(task))
             print(encode(result))
             return 3 if any(result[role]["blocker"] for role in ("author", "reviewer") if role in result) else 0
         if args.command == "runtime" and args.runtime_command == "doctor":
@@ -245,6 +250,9 @@ def main(argv=None, *, workspace=None):
             safe(values)
             tasks = [validate(t, root, for_registration=True) for t in values["tasks"]]
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
+        elif args.command == "routing":
+            from .ladder import report
+            result = report(store)
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
         elif args.command == "inbox":
@@ -252,9 +260,9 @@ def main(argv=None, *, workspace=None):
             experiments = rd.Experiments(store)
             if args.answer:
                 if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
-                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by)
+                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by, text=args.text)
             else:
-                if args.token or args.by: raise HarnessError("inbox_answer_required")
+                if args.token or args.by or args.text is not None: raise HarnessError("inbox_answer_required")
                 result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
                           "experiments": [] if args.task else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])]}
         elif args.command == "rd":

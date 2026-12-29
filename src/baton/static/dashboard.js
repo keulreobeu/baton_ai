@@ -12,7 +12,7 @@
     check: { passed: "통과", failed: "실패", stopped: "끝내지 못함", stale: "변경 뒤 다시 필요", changes_requested: "수정 필요", unresolved: "지적이 남음" },
     area: { many_files: "파일 3개 이상", many_lines: "80줄 이상", tests: "테스트", auth: "인증", database: "DB", ci: "CI 설정" },
     cause: { hypothesis: "가설", implementation: "구현", resources: "자원 부족", measurement: "측정", none: "이상 없음" },
-    answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
+    answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", answer: "답하기", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
       promote: "Task 초안으로 저장", stop: "실험 마침" },
     reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
       validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
@@ -26,6 +26,10 @@
       user_index_not_empty: "작업 폴더에 직접 스테이징한 변경이 있습니다", ambiguous_file_name: "한 파일을 가리키는 이름이 둘입니다(링크이거나 대소문자만 다른 이름)", git_identity_missing: "Git 사용자 이름과 이메일을 먼저 설정해 주세요", autocommit_git_failed: "Git이 커밋하지 못했습니다",
       worktree_head_changed: "작업 폴더에 다른 커밋이 생겼습니다", autocommit_requires_codex_branch: "작업 폴더가 다른 브랜치로 바뀌었습니다", commit_too_many_files: "파일이 200개를 넘어 커밋하지 않습니다",
       unsafe_commit_path: "작업 폴더 밖을 가리키는 파일이 있습니다", autocommit_manifest_mismatch: "커밋할 파일이 테스트한 파일과 다릅니다", autocommit_index_recovery_required: "작업 폴더의 스테이징 상태를 먼저 정리해야 합니다",
+      author_question: "작성 AI가 질문했습니다", question_limit_reached: "질문 두 번에 이미 답했습니다. 취소하고 요구를 정리해 새 Task로 등록해 주세요", question_workspace_changed: "질문한 뒤 작업 폴더가 바뀌었습니다. 되돌린 뒤 답해 주세요",
+      answer_text_required: "답을 적어 주세요", answer_too_long: "답은 2,000자까지 쓸 수 있습니다", answer_looks_sensitive: "비밀값이나 개인정보로 보이는 내용이 있어 저장하지 않았습니다", answer_not_text: "저장할 수 없는 글자가 있습니다",
+      ladder_exhausted: "올릴 단계가 없는데 같은 테스트가 또 실패했습니다", validation_state_changed: "테스트하는 동안 파일이 바뀌었습니다", validation_record_unreadable: "테스트 기록을 읽을 수 없습니다", validation_tests_skipped: "건너뛴 테스트가 있습니다",
+      required_tests_not_executed: "꼭 필요한 테스트가 실행되지 않았습니다", validation_tests_not_run: "실행된 테스트가 없습니다", validation_failure_unclear: "검사가 실패했지만 원인을 알 수 없습니다",
       no_decision_required: "이미 처리된 일입니다" },
   };
   const say = (kind, value) => (value === null || value === undefined ? "" : words[kind][value] || String(value));
@@ -76,7 +80,7 @@
     const show = () => {
       box.replaceChildren();
       Object.entries(item.answers).forEach(([name, meaning]) => {
-        const button = make("button", say("answer", name), `button ${name === "approve" || name === "continue" ? "button-primary" : "button-secondary"}`);
+        const button = make("button", say("answer", name), `button ${name === "approve" || name === "continue" || name === "answer" ? "button-primary" : "button-secondary"}`);
         button.type = "button"; button.title = meaning;
         button.addEventListener("click", () => confirm(name, meaning));
         box.append(button);
@@ -87,17 +91,20 @@
       if (armed) armed();
       armed = () => { armed = null; show(); };
       const yes = make("button", `${say("answer", name)} 확정`, "button button-primary"); yes.type = "button";
+      const field = name === "answer" ? make("textarea") : null;
+      if (field) { field.maxLength = 2000; field.rows = 4; field.setAttribute("aria-label", "질문에 대한 답"); }
       const no = make("button", "그만두기", "button button-secondary"); no.type = "button";
       no.addEventListener("click", () => armed && armed());
       yes.addEventListener("click", async () => {
+        if (field && !field.value.trim()) { showMessage(say("reason", "answer_text_required"), "error-text"); field.focus(); return; }
         yes.disabled = no.disabled = true; busy = true;
         try {
-          const done = await request("api/answer", { method: "POST", body: JSON.stringify({ ...target, answer: name, token: item.token }) });
+          const done = await request("api/answer", { method: "POST", body: JSON.stringify({ ...target, answer: name, token: item.token, ...(field ? { text: field.value } : {}) }) });
           showMessage(done.commit ? `${done.task}: 승인했습니다. ${committed(done.commit)}` : done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment}: ${say("answer", name)} 처리했습니다.`, done.commit && done.commit.error ? "error-text" : "success-text");
         } catch (error) { showMessage(say("reason", error.message), "error-text"); }
         armed = null; busy = false; await load(true);
       });
-      box.replaceChildren(make("p", `${meaning}: 확정할까요?`, "confirm"), yes, no); yes.focus();
+      box.replaceChildren(make("p", `${meaning}: 확정할까요?`, "confirm"), ...(field ? [field] : []), yes, no); (field || yes).focus();
     };
     show();
     return box;
@@ -106,6 +113,8 @@
   function pendingTask(item) {
     const box = make("article", null, "item");
     box.append(make("h3", item.task), make("p", say("reason", item.reason)), make("p", item.objective));
+    item.answered_questions.forEach((past) => box.append(make("p", `지난 질문: ${past.question} / 답: ${past.answer}`, "muted")));
+    if (item.question) box.append(make("p", `질문: ${item.question}`, "advice"));
     const facts = [`상태: ${say("state", item.state)}, 시도 ${item.attempt}/${item.max_attempts}`, `테스트: ${item.validation_passed ? "통과" : "통과하지 않음"}`];
     if (item.assurance) facts.push(`강도: ${say("level", item.assurance)}`);
     if (item.auto_review) facts.push(`교차 검토: ${say("check", item.auto_review.status)}${item.auto_review.reason ? ` (${item.auto_review.reason})` : ""}`);
@@ -156,7 +165,7 @@
     const name = make("div", item.task); name.append(make("small", item.objective));
     const checks = [item.tests_passed ? "테스트 통과" : null, item.review ? `검토 ${say("check", item.review)}` : null, item.clean_check ? `새 폴더 ${say("check", item.clean_check)}` : null];
     return [name, `${say("state", item.state)}${when(item.resume_at)}${item.commit ? `, ${committed(item.commit)}` : ""}`, item.assurance ? say("level", item.assurance) : "지정 안 함",
-      `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})`, checks.filter(Boolean).join(", ") || "없음", `${tokens(item.usage)}${item.usage_incomplete ? " (일부 기록 실패)" : ""}`];
+      `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})${item.step ? `, 단계 ${item.step.join("/")}` : ""}`, checks.filter(Boolean).join(", ") || "없음", `${tokens(item.usage)}${item.usage_incomplete ? " (일부 기록 실패)" : ""}`];
   }
 
   function experiment(item) {

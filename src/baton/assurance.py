@@ -29,6 +29,7 @@ def settle(execution):
     if execution.get("runtime", "local") != "local": raise HarnessError("assurance_requires_local_runtime")
     if level == "fast":
         if "review_providers" in execution: raise HarnessError("fast_excludes_review_providers")
+    elif "ladder" in execution and "review_providers" not in execution: raise HarnessError("registered_route_requires_new_task")
     elif "providers" not in execution: raise HarnessError("assurance_requires_providers")
     else: execution.setdefault("review_providers", execution["providers"])  # whoever writes it is left out later
 

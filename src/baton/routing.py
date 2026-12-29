@@ -1,4 +1,4 @@
-"""Resolve human-maintained routing profiles to the existing Orca launch fields."""
+"""Resolve human-maintained routing profiles to Orca launch fields or a local step list (SELECT-001)."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -10,11 +10,13 @@ import sysconfig
 import tomllib
 
 from .contracts import HarnessError, safe
+from .providers import PROVIDERS
 
 REFERENCE = Path("skills/baton-flow/references/model-routing.md")
 SUPPORT = Path(".local_runtime/routing-support.md")
 PRESETS = ("economy", "standard", "accelerated")
 EFFORTS = ("default", "low", "medium", "high", "xhigh", "max")
+MAX_STEPS = 8
 SPEEDS = ("normal", "fast", "direct-fast")
 PLANS = {"codex": {"plus", "pro"}, "claude": {"pro", "max", "ultra"},
          "antigravity": {"free", "plus", "trial", "pro", "device-trial", "ultra"}}
@@ -82,7 +84,7 @@ def _option(provider, value):
 def _profile(root):
     path = profile_path(root)
     text, config, fingerprint = _read(path)
-    if set(config) - {"schema", "active", "groups", "roles"}:
+    if set(config) - {"schema", "active", "groups", "roles", "ladders"}:
         raise HarnessError("invalid_routing_profile")
     active = config.get("active", {"provider": "codex", "preset": "standard"})
     if (not isinstance(active, dict) or set(active) != {"provider", "preset"}
@@ -121,7 +123,35 @@ def _profile(root):
         for key, value in selected.items():
             provider, *option = _words(value, (4, 5))
             overrides[name][key] = _option(provider, " ".join(option))
+    overrides["ladders"] = _ladders(config.get("ladders", {}), roles)
     return path, fingerprint, roles, overrides, active
+
+
+def _ladders(value, roles):
+    """The steps a person listed for a role, weakest first. BATON never guesses which model is stronger."""
+    if not isinstance(value, dict) or set(value) - set(roles):
+        raise HarnessError("invalid_routing_ladder")
+    ladders = {}
+    for role, entries in value.items():
+        if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_STEPS:
+            raise HarnessError("invalid_routing_ladder")
+        steps = []
+        for entry in entries:
+            provider, *option = _words(entry, (4, 5))
+            steps.append(_option(provider, " ".join(option)))
+        if any(step["speed"] != "normal" for step in steps):
+            raise HarnessError("routing_ladder_speed_must_be_normal")
+        ladders[role] = _ordered(steps, ("provider", "family", "effort", "pin"))
+    return ladders
+
+
+def _ordered(steps, identity):
+    """The same steps, refused when one repeats or an AI comes back after another one."""
+    keys = [tuple(step[key] for key in identity) for step in steps]
+    names = [step["provider"] for n, step in enumerate(steps) if not n or steps[n - 1]["provider"] != step["provider"]]
+    if len(set(keys)) != len(keys) or len(set(names)) != len(names):
+        raise HarnessError("invalid_routing_ladder")
+    return steps
 
 
 def _proposal(roles, overrides, role, provider, preset, plan):
@@ -144,7 +174,7 @@ def show(root, provider, preset, plan):
     if plan is not None and plan not in PLANS[provider]:
         raise HarnessError("invalid_routing_plan")
     return {"path": str(path), "sha256": fingerprint, "provider": provider, "preset": preset, "plan": plan,
-            "active": active,
+            "active": active, "ladders": overrides["ladders"],
             "roles": {role: {"group": row["group"], "label": row["label"], "choice": choice, "source": source}
                       for role, row in roles.items()
                       for choice, source in [_proposal(roles, overrides, role, provider, preset, plan)]}}
@@ -346,8 +376,107 @@ def routing_intent(body):
     return execution["routing"]
 
 
+def is_local(execution):
+    return execution.get("runtime", "local") == "local"
+
+
+def resolve_local(root, execution):
+    """SELECT-001: every step and reviewer of a direct run as {role, source, steps: [{proposal, supported, ...}]}."""
+    intent = execution.get("routing")
+    if not isinstance(intent, dict) or set(intent) - {"preset", "provider", "author", "reviewer", "review_provider", "approved", "reason"}:
+        raise HarnessError("invalid_routing_request")
+    _, profile_hash, roles, overrides, active = _profile(root)
+    preset, provider = (intent.get(key, active[key]) for key in ("preset", "provider"))
+    author, reviewer, review_provider = intent.get("author"), intent.get("reviewer", "review-final"), intent.get("review_provider")
+    if (preset not in PRESETS or provider not in tuple(PLANS) or author not in tuple(roles) or reviewer not in tuple(roles)
+            or roles[reviewer]["group"] != "review" or (review_provider is not None and review_provider not in tuple(PLANS))
+            or not isinstance(intent.get("reason", ""), str)):
+        raise HarnessError("invalid_routing_request")
+    raw = intent.get("approved")
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 128:
+        raise HarnessError("routing_task_approval_required")
+    order = [_approval(value) for value in raw]
+    hosts, models, fingerprint = _support(root)
+    today = date.today()
+
+    def step(choice):
+        if choice["speed"] == "direct-fast": choice = {**choice, "speed": "normal"}
+        selected, excluded, blocker, replacements = _candidates(choice, set(order), hosts, models, today)
+        if selected and selected["effort"] not in {"default", *PROVIDERS[choice["provider"]].efforts}:
+            selected, blocker = None, "effort_not_supported_by_cli"
+        return {"proposal": choice, "supported": selected, "excluded": excluded, "blocker": blocker,
+                "eligible_replacements": replacements}
+
+    def proposal(role, agent): return _proposal(roles, overrides, role, agent, preset, hosts.get(agent, {}).get("plan"))
+
+    listed = overrides["ladders"].get(author)
+    if listed:
+        # The list already says which AI starts, so another start would be a second, contradicting choice.
+        if "preset" in intent or intent.get("provider", listed[0]["provider"]) != listed[0]["provider"]:
+            raise HarnessError("routing_request_conflicts_with_ladder")
+        choices, source = listed, "ladder"
+    else:
+        choice, source = proposal(author, provider)
+        choices = [choice]
+    steps = [step(choice) for choice in choices]
+    result = {"profile_sha256": profile_hash, "support_sha256": fingerprint, "preset": preset,
+              "author": {"role": author, "source": source, "steps": steps,
+                         "blocker": next((item["blocker"] for item in steps if item["blocker"]), None)}}
+    if not result["author"]["blocker"]: _ordered([item["supported"] for item in steps], ("provider", "model", "effort"))
+    if execution.get("assurance") not in {"standard", "strict"} and not {"reviewer", "review_provider"} & set(intent): return result
+    if execution.get("assurance") == "fast": raise HarnessError("fast_excludes_review_providers")
+    authors, found = {choice["provider"] for choice in choices}, []
+    if review_provider in authors: raise HarnessError("review_requires_another_provider")
+    for agent in dict.fromkeys([review_provider] if review_provider else [name for name, *_ in order]):
+        choice, _ = proposal(reviewer, agent)
+        if review_provider and choice["provider"] != review_provider:
+            raise HarnessError("routing_reviewer_provider_conflicts_with_override")
+        if choice["provider"] not in authors | {item["proposal"]["provider"] for item in found}: found.append(step(choice))
+    usable = [item for item in found if item["supported"]]
+    result["reviewer"] = {"role": reviewer, "steps": usable, "rejected": [item for item in found if not item["supported"]],
+                          "blocker": None if usable else found[0]["blocker"] if found else "no_independent_reviewer"}
+    return result
+
+
+def prepare_local(root, body, previous=None):
+    """Fix the steps, the switching order and the reviewers of a direct run when it is registered."""
+    execution = deepcopy(body["execution"])
+    if previous and previous.get("routing") == execution["routing"] and previous.get("routing_selection"):
+        selection = previous["routing_selection"]
+    else:
+        selection = resolve_local(root, execution)
+    for role in ("author", "reviewer"):
+        if selection.get(role, {}).get("blocker"):
+            blocked = next((item for item in [*selection[role]["steps"], *selection[role].get("rejected", [])] if item["blocker"]), {})
+            raise RouteBlocked(f"routing_{role}_blocked:{selection[role]['blocker']}", blocked.get("eligible_replacements", []))
+
+    def entry(item, *more):
+        option = item["supported"]
+        return {"provider": option["provider"], "model": option["model"],
+                **({} if option["effort"] == "default" else {"effort": option["effort"]}),
+                **{key: item["proposal"][key] for key in more}}
+
+    ladder = [entry(item, "speed", "family") for item in selection["author"]["steps"]]
+    first = {}
+    for step in ladder: first.setdefault(step["provider"], {key: step[key] for key in ("provider", "model", "effort") if key in step})
+    if len(first) > 1 and execution.get("continue_partial") is not True:
+        raise HarnessError("routing_ladder_requires_continue_partial")
+    execution.update(routing_selection=selection, ladder=ladder, providers=list(first.values()), preferred_provider=ladder[0]["provider"])
+    if "reviewer" in selection: execution["review_providers"] = [entry(item) for item in selection["reviewer"]["steps"]]
+    return {**body, "execution": execution}
+
+
+def check_local(root, execution, role, position):
+    """Recheck one registered step or reviewer just before it runs; another model is never chosen instead."""
+    item = execution["routing_selection"][role]["steps"][position]
+    requested = item["supported"]
+    return _check_pin({**item["proposal"], "pin": requested["model"]},
+                      {tuple(requested[key] for key in ("provider", "model", "effort", "speed"))}, *_support(root))
+
+
 def prepare(root, body, previous=None):
     """Resolve before insertion, retaining the original resolved tuple on idempotent submits."""
+    if is_local(body["execution"]): return prepare_local(root, body, previous)
     intent = routing_intent(body)
     if previous and previous.get("routing") == intent and previous.get("routing_selection"):
         selection = previous["routing_selection"]
