@@ -3,12 +3,15 @@
 ```toml
 kind = "spec"
 id = "PARALLEL-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-29"
+approval_ref = "docs/tasks/TASK-PARALLEL-DESIGN-001.md 사용자 결정"
 ```
 
-사용자는 총괄 AI가 작업을 나눠 여러 AI에게 동시에 맡기는 구조를 원한다. 이 초안은 구현이나 실제 모델 실행을 승인하지 않는다.
+사용자는 총괄 AI가 작업을 나눠 여러 AI에게 동시에 맡기는 구조를 원한다. 2026-12-29 사용자가 세부 계약을 승인했다. 구현은 PR 33 병합 뒤 계획의 순서대로 하며, 이 승인은 실제 모델 실행을 포함하지 않는다.
 기준 코드는 PR 33의 `068efb1`이고 승인된 SWAP-001, SELECT-001, WIKIMEM-001이 구현된 상태를 전제로 한다.
 묶음은 목표 하나와 그것을 나눈 구성 Task들이다. 총괄 AI는 나누기만 하고, 순서·시작·합치기·완료 판정은 코드가 한다.
 범위 밖: Orca Task, BATON 자체 저장소, 작업 중인 AI끼리의 대화, 자동 병합과 push, 충돌 자동 해결, 여러 PC.

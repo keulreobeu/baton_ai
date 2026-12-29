@@ -3,7 +3,7 @@
 ```toml
 kind = "adr"
 id = "ADR-PARALLEL-001"
-status = "proposed"
+status = "accepted"
 owner = "Claude Code"
 specs = ["docs/specs/PARALLEL-001.md"]
 ```
@@ -42,7 +42,7 @@ specs = ["docs/specs/PARALLEL-001.md"]
 ## META-001 초안과의 관계
 
 META-001은 승인되지 않은 초안이고 Spec Kit 전환, Orca 실행, 별도 승인 채널을 함께 다룬다. 이 계약은 META-001을 이어받지 않고 겹치는 두 생각만 쓴다.
-BATON이 의존 관계·소유권·완료를 가진다는 점과, 다시 계획하는 횟수에 상한을 둔다는 점이다. META-001의 상태는 바꾸지 않는다. 이 선택은 PARALLEL-001 승인과 함께 확정한다.
+BATON이 의존 관계·소유권·완료를 가진다는 점과, 다시 계획하는 횟수에 상한을 둔다는 점이다. META-001의 상태는 바꾸지 않는다. 이 선택은 2026-12-29 PARALLEL-001 승인과 함께 확정됐다.
 
 ## 버린 대안
 
