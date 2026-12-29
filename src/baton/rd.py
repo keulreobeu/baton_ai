@@ -198,7 +198,7 @@ class Experiments:
             row = self._row(c, name)
             if row["lease"] != lease: raise HarnessError("stale_lease")
             values = {**row["result"], **result}; safe(values)
-            c.execute("UPDATE rd_experiments SET result=?,elapsed=? WHERE id=?", (encode(values), row["elapsed"] if elapsed is None else elapsed, name))
+            c.execute("UPDATE rd_experiments SET result=?,elapsed=?,started=? WHERE id=?", (encode(values), row["elapsed"] if elapsed is None else elapsed, time.time(), name))
             if node:
                 safe(node)
                 c.execute("INSERT INTO rd_nodes(experiment_id,n,body) VALUES(?,?,?)", (name, node["n"], encode(node)))
@@ -220,7 +220,7 @@ class Experiments:
             row = self._row(c, name)
             if row["status"] == "closed": raise HarnessError("experiment_closed")
             self._event(c, name, action + "_requested")
-            if row["lease"]:
+            if row["lease"] and process_alive(row["pid"]):
                 c.execute("UPDATE rd_experiments SET control=? WHERE id=?", (action, name))
             else:
                 self._settle(c, row, "closed" if action == "stop" else "paused", action + "_requested")
@@ -246,8 +246,11 @@ class Experiments:
         if status == "closed": result.update(self.ENDED)
         wait = row["result"].get("quota_wait")
         if wait and wait["status"] == "waiting" and status != "waiting": result = {"quota_wait": quota_wait.close(wait, reason or "resumed"), **result}
-        c.execute("UPDATE rd_experiments SET status=?,lease=NULL,pid=NULL,control=NULL,result=? WHERE id=?",
-                  (status, encode({**row["result"], "reason": reason, **result}), row["id"]))
+        # A killed run also used the time since its last record, but never more than one call and one evaluation.
+        limit = row["charter"]["limits"]["timeout_seconds"] + row["charter"]["evaluation"]["timeout_seconds"]
+        lost = min(max(0.0, time.time() - row["started"]), limit) if row["lease"] else 0.0
+        c.execute("UPDATE rd_experiments SET status=?,lease=NULL,pid=NULL,control=NULL,elapsed=elapsed+?,result=? WHERE id=?",
+                  (status, lost, encode({**row["result"], "reason": reason, **result}), row["id"]))
         self._event(c, row["id"], status, {"reason": reason})
 
     def resume(self, name, *, decision=None, discard=False):
@@ -422,7 +425,9 @@ class _Run:
                                               self.seconds(settings["timeout_seconds"]), self.stop,
                                               env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=ANTIGRAVITY_STRIP_ENV)
         self.check()
-        log = redact((out + "\n" + err).strip()[-MAX_LOG:])
+        log = (out + "\n" + err).strip()
+        for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random
+        log = redact(log[-MAX_LOG:])
         if not intact(): return {"score": None, "error": "evaluation_changed_files", "log": log}
         if stopped or code != 0: return {"score": None, "error": "timeout" if stopped else "exit_code", "log": log}
         try:
@@ -606,7 +611,7 @@ class _Run:
 def run_ready(experiments, providers):
     """The worker's turn: one step of the ready experiment that waited longest, then Tasks get theirs."""
     experiments.resume_due()
-    rows = [experiments.get(name) for name in experiments.names()]
+    rows = [experiments.swept(name) for name in experiments.names()]  # a locked folder may have survived its experiment
     for row in sorted((row for row in rows if row["status"] == "ready"), key=lambda row: row["started"] or 0):
         try: return run(experiments, providers, row["id"], once=True)
         except HarnessError as exc:

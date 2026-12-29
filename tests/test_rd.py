@@ -209,6 +209,10 @@ class RDTests(unittest.TestCase):
         self.assertEqual(([n["error"] for n in row["nodes"]], row["result"]["reason"]), (["exit_code"] * 2, "same_failure_twice"))
         row = self.again()  # a person accepted it, so the search goes on
         self.assertEqual((row["nodes"][2]["outcome"], row["nodes"][2]["score"]), ("kept", 5.0))
+        def missing(cwd): (cwd / "model/run.py").write_text("open(Path('model/none').resolve())", encoding="utf-8")
+        row = self.go([missing, missing], causes=["implementation"] * 2, critic=["implementation"] * 4, body=self.body("EXP-2"))
+        self.assertEqual(row["result"]["reason"], "same_failure_twice")  # although each workspace has another name
+        self.assertIn("<workspace>", row["nodes"][0]["log"])
         for text, error in (("print('no number')\nsys.exit(0)", "no_score"), ("print('{\"score\": NaN}')\nsys.exit(0)", "no_score"), ("print('{\"score\": 1' + '0' * 400 + '}')\nsys.exit(0)", "no_score"), ("time.sleep(30)", "timeout")):
             name = "EXP-" + str(len(self.x.names()) + 1)
             def write(cwd, text=text): (cwd / "model/run.py").write_text(text, encoding="utf-8")
@@ -257,6 +261,7 @@ class RDTests(unittest.TestCase):
             clock[0] += 30 * 3600
             item, = rd.pending(self.x); self.assertEqual(item["reason"], "quota_wait_expired")
             worker.worker(once=True); self.assertEqual(self.x.get("EXP-1")["status"], "paused")
+            self.assertIsNone(self.x.resume("EXP-1")["result"]["quota_wait"])
         row = self.go([quota], body=self.body("EXP-2"))
         self.assertEqual((row["status"], row["result"]["reason"]), ("paused", "quota"))
 
@@ -280,7 +285,7 @@ class RDTests(unittest.TestCase):
         self.assertEqual((row["status"], row["result"]["reason"], len(row["nodes"])), ("paused", "pause_requested", 1))
         self.assertEqual(rd.pending(self.x)[0]["reason"], "measurement_suspected")
         row = self.again()  # nobody was asked yet
-        self.assertEqual((row["result"]["reason"], len(row["nodes"])), ("measurement_suspected", 1))
+        self.assertEqual((row["result"]["reason"], len(row["nodes"]), len(self.folders())), ("measurement_suspected", 1, 2))
         self.x.control("EXP-1", "pause"); self.assertEqual(rd.pending(self.x)[0]["reason"], "measurement_suspected")
         item, = rd.pending(self.x); rd.answer(self.x, "EXP-1", "continue", item["token"], "operator")
         self.assertEqual(len(rd.run(self.x, self.providers, "EXP-1")["nodes"]), 2)
@@ -297,6 +302,15 @@ class RDTests(unittest.TestCase):
         item, = rd.pending(self.x)
         self.assertEqual((item["reason"], set(item["answers"])), ("measurement_suspected", {"continue", "discard", "promote", "stop"}))
         self.assertGreater(self.x.get("EXP-2")["elapsed"], 100)
+        with self.store.tx() as c: c.execute("UPDATE rd_experiments SET started=started-500 WHERE id='EXP-2'")
+        with patch.object(rd, "_drop", lambda *a: None): row = self.x.control("EXP-2", "stop")  # nobody is left to ask, and a folder is locked
+        self.assertEqual(row["status"], "closed"); self.assertGreater(row["elapsed"], 600)
+        prefix = rd.digest("EXP-2")[:8]; count = lambda: sum(name.startswith(prefix) for name in self.folders())
+        self.assertEqual(count(), 2)
+        self.x.control("EXP-1", "pause"); rd.run_ready(self.x, {}); self.assertEqual(count(), 1)
+        self.x.create(self.body("EXP-3")); lease = self.x.claim("EXP-3")["lease"]
+        self.x.control("EXP-3", "pause"); self.x.save("EXP-3", lease, status="ready", elapsed=0.0, reason=None)
+        row = self.x.get("EXP-3"); self.assertEqual((row["status"], row["result"]["reason"]), ("paused", "pause_requested"))
 
     def test_a_stop_leaves_only_the_best_files(self):
         row = self.go([1.5, 2], critic=["none", "none", ExecutionResult("error", "network")])
@@ -331,6 +345,9 @@ class RDTests(unittest.TestCase):
         def masked(cwd):
             (cwd / "model/value.txt").write_text("0.5", encoding="utf-8"); (cwd / "model/run.py").write_text("print('api_key=abcdefgh12345678')", encoding="utf-8")
         row = self.go([masked], body=self.body("EXP-5")); self.assertEqual(row["result"]["reason"], "review_material_redacted")
+        self.log.clear()  # the adapters would mask this goal, so the critic is not asked
+        row = self.go([0.5], body=self.body("EXP-6", objective="csrf_token=abcdef checks per second"))
+        self.assertEqual((row["result"]["reason"], [e["who"] for e in self.log]), ("review_material_redacted", ["proposer"]))
         row = self.go([0.5], critic=["not json at all"], body=self.body("EXP-2"))
         self.assertEqual(row["result"]["reason"], "unreadable_diagnosis")
 
