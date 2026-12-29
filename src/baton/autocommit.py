@@ -62,7 +62,7 @@ def scan_content(content, name=""):
 
 def _sync_entries(root):
     """The index becomes the new HEAD; every caller has checked that it holds nothing else."""
-    git(root, "read-tree", "HEAD")
+    git(root, "reset", "--quiet")  # keeps a sparse checkout, which read-tree would not
 
 
 def _command(root, args, env=None):

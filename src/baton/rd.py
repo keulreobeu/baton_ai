@@ -506,7 +506,7 @@ class _Run:
     def measure(self, node):
         try: found = self.evaluate(node["workspace"], node["manifest"])
         except HarnessError as exc:
-            if str(exc) != "review_copy_unavailable": raise
+            if str(exc) not in {"review_copy_unavailable", "ambiguous_file_name"}: raise
             found = {"score": None, "error": "files_not_reproducible", "log": ""}  # for example links
         from .orchestrator import persisted_text
         node.update(score=found["score"], error=found["error"], log=persisted_text(found["log"]), stage="measured")

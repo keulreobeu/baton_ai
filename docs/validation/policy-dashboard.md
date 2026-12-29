@@ -68,5 +68,6 @@ Codex를 작성자로 쓰는 실제 실행과 고친 뒤의 재실행은 아직 
 | 5d0fd77 (CI 계획 전달) | PASS_WITH_FINDINGS | 약해진 검사 없음. P3 3건을 고쳤다 |
 | 03326e1 (Windows 작업 그룹) | PASS_WITH_FINDINGS | 코드 P1·P2 없음. P2 1건은 최종 HEAD의 Windows CI가 필요하다는 증거 지적. P3 3건을 고쳤다 |
 | 215ebb2 (Windows 파일 이름) | PASS_WITH_FINDINGS | P2 2건: 최종 HEAD의 Windows CI 필요, 이름별 색인 갱신이 중단된 승인을 막을 수 있음. 뒤의 것과 P3 1건을 고쳤고, P3 1건은 "알려진 한계"에 적었다 |
+| e4f068b (색인과 겹치는 이름) | PASS_WITH_FINDINGS | P2 1건: 겹치는 이름이 R&D 실험을 멈춘 채로 뒀다. P3 1건: 희소 체크아웃의 색인 표시. 둘 다 고쳐 시험으로 확인했다 |
 
 fe33576의 마지막 P3은 36f2242에서 고쳤다. 이 수정은 테스트로 확인했으며 따로 다시 검토받지는 않았다.
