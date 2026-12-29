@@ -215,6 +215,10 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((result["auto_review"]["reason"], self.item(task)["next_step"]), ("no_changes_after_findings", "edit"))
         self.log.clear(); _, result = self.again(task, codex=self.scripted("codex", PASS))
         self.assertEqual((result["auto_review"]["reason"], self.log, "clean_check" in result), ("no_changes_after_findings", [], False))
+        file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; old = file.read_bytes()
+        for data in (b"other", old):  # an edit that is undone asks for a review again
+            file.write_bytes(data); Orchestrator(self.store, {}).verify(task, stage="in_progress")
+        _, result = self.again(task, codex=self.scripted("codex", CHANGES)); self.assertEqual(result["auto_review"]["status"], "changes_requested")
         (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("fixed by hand", encoding="utf-8")
         _, result = self.again(task, codex=self.scripted("codex", PASS)); self.assertEqual(result["clean_check"]["status"], "passed")
 
