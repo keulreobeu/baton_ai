@@ -74,7 +74,11 @@
     "docs/specs/WIKIMEM-001.md",
     "docs/adr/ADR-SWAP-001.md",
     "docs/plans/swap-ports.md",
-    "docs/tasks/TASK-SWAP-DESIGN-001.md"
+    "docs/tasks/TASK-SWAP-DESIGN-001.md",
+    "docs/specs/PARALLEL-001.md",
+    "docs/adr/ADR-PARALLEL-001.md",
+    "docs/plans/parallel-group.md",
+    "docs/tasks/TASK-PARALLEL-DESIGN-001.md"
   ],
   "features": [
     {
