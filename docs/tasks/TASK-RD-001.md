@@ -19,7 +19,7 @@ evidence = "docs/validation/rd-mode.md"
 acs = ["RD-001-AC-01", "RD-001-AC-02", "RD-001-AC-03", "RD-001-AC-04", "RD-001-AC-05", "RD-001-AC-06", "RD-001-AC-07", "RD-001-AC-08"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/validation/rd-mode.md#review"
 ```
 
