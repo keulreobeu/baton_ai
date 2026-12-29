@@ -1,7 +1,7 @@
 # BATON의 주요 결정과 이유
 
 ```json
-{"key": "BATON-DECISIONS", "project": "baton_ai", "module": "decisions", "environment": "all", "version": "1", "kind": "guide", "risk": "low", "sources": ["docs/adr/ADR-SWAP-001.md", "docs/specs/PROVIDER-001.md", "docs/specs/REVIEW-001.md", "docs/specs/LIMIT-001.md", "docs/specs/POLICY-001.md", "docs/specs/SELECT-001.md", "docs/specs/NOTIFY-001.md", "docs/specs/WIKIMEM-001.md", "docs/specs/GMS-001.md"]}
+{"key": "BATON-DECISIONS", "project": "baton_ai", "module": "decisions", "environment": "all", "version": "1", "kind": "guide", "risk": "low", "sources": ["docs/adr/ADR-SWAP-001.md", "docs/specs/PROVIDER-001.md", "docs/specs/REVIEW-001.md", "docs/specs/LIMIT-001.md", "docs/specs/POLICY-001.md", "docs/specs/SELECT-001.md", "docs/specs/NOTIFY-001.md", "docs/specs/WIKIMEM-001.md"]}
 ```
 
 ## 목적 및 적용 범위
@@ -14,7 +14,7 @@
 
 ## 원인과 미확인 사항
 
-- 실행과 과금: 구독 로그인만 쓴다. 예상하지 못한 비용을 막기 위해서다. 예외는 사용자가 직접 켠 GMS뿐이다.
+- 실행과 과금: 구독 로그인만 쓴다. 예상하지 못한 비용을 막기 위해서다.
 - 전환: 기본은 한도, 로그인 만료, 미설치일 때만 적어 둔 순서로 넘어간다. 단계 목록을 적은 작업만 테스트 실패나 검토 지적으로도 다른 AI로 바꿀 수 있다.
 - 교체 규격: 새 틀 대신 이미 있던 실행 모양을 규격으로 삼았다. 외부 코드를 불러오는 플러그인 방식은 과금 점검을 우회할 수 있어 버렸다.
 - 지식 전달: Claude는 셸과 MCP 없이 실행하므로 AI가 직접 찾게 하지 않고 BATON이 자료에 넣어 준다.
@@ -48,7 +48,6 @@
 - `docs/specs/SELECT-001.md`
 - `docs/specs/NOTIFY-001.md`
 - `docs/specs/WIKIMEM-001.md`
-- `docs/specs/GMS-001.md`
 
 ## 충돌
 
