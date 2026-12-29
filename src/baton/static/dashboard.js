@@ -1,0 +1,198 @@
+"use strict";
+
+(() => {
+  const { request, showMessage } = window.baton;
+  const place = (id) => document.getElementById(id);
+  const words = {
+    state: { CREATED: "등록됨", READY: "실행 대기", PLANNING: "준비 중", RUNNING: "실행 중", VALIDATING: "테스트·검토 중",
+      REVIEW_REQUIRED: "승인 필요", WAITING_FOR_APPROVAL: "초안 확인 필요", WAITING_FOR_PROVIDER: "공급자 대기", RETRYING: "재시도 중",
+      QUOTA_EXHAUSTED: "한도 소진", PAUSED: "일시 정지", FAILED: "실패", BLOCKED: "막힘", INTERRUPTED: "중단됨", COMPLETED: "완료", CANCELLED: "취소됨",
+      ready: "실행 대기", running: "실행 중", paused: "멈춤", waiting: "한도 대기", closed: "종료" },
+    level: { fast: "빠름", standard: "표준", strict: "엄격" },
+    check: { passed: "통과", failed: "실패", stopped: "끝내지 못함", stale: "변경 뒤 다시 필요", changes_requested: "수정 필요", unresolved: "지적이 남음" },
+    area: { many_files: "파일 3개 이상", many_lines: "80줄 이상", tests: "테스트", auth: "인증", database: "DB", ci: "CI 설정" },
+    cause: { hypothesis: "가설", implementation: "구현", resources: "자원 부족", measurement: "측정", none: "이상 없음" },
+    answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
+      promote: "Task 초안으로 저장", stop: "실험 마침" },
+    reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
+      validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
+      clean_check_not_passed: "새 폴더 확인을 통과해야 합니다", independent_review_required: "독립 검토 증거가 필요합니다", validation_required: "테스트 통과가 필요합니다",
+      integration_evidence_required: "통합 증거가 필요합니다", official_v3_unresolved: "실패한 전체 검증이 남아 있습니다", execution_budget_exhausted: "실행 횟수나 시간을 다 썼습니다",
+      provider_chain_exhausted: "쓸 수 있는 공급자가 없습니다", quota: "구독 한도에 걸렸습니다", auth: "로그인이 필요합니다", checkpoint: "중간 점검 지점입니다", experiment_limit: "실험 횟수를 다 썼습니다",
+      time_limit: "시간 상한에 닿았습니다", same_failure_twice: "같은 실패가 두 번 이어졌습니다", cause_not_agreed: "두 공급자가 원인에 합의하지 못했습니다",
+      measurement_suspected: "점수를 믿을 수 있는지 의심됩니다", nothing_kept: "남긴 변경이 없습니다", state_changed_since_shown: "화면을 연 뒤 상태가 바뀌었습니다. 다시 확인해 주세요",
+      dependency_not_merged: "선행 Task의 변경이 아직 없습니다. 그 브랜치를 병합하세요. 고쳐서 반영했다면 git merge -s ours 브랜치 로 표시할 수 있습니다", dependency_cancelled: "선행 Task가 취소됐습니다", changes_since_validation: "테스트한 뒤 파일이 바뀌었습니다. 다시 검증해 주세요",
+      sensitive_commit_path: "커밋할 수 없는 경로(data, logs, 키 등)가 들어 있습니다", secret_in_commit: "비밀값처럼 보이는 내용이 있어 커밋하지 않았습니다", commit_file_too_large: "5MB가 넘는 파일은 커밋하지 않습니다",
+      user_index_not_empty: "작업 폴더에 직접 스테이징한 변경이 있습니다", ambiguous_file_name: "한 파일을 가리키는 이름이 둘입니다(링크이거나 대소문자만 다른 이름)", git_identity_missing: "Git 사용자 이름과 이메일을 먼저 설정해 주세요", autocommit_git_failed: "Git이 커밋하지 못했습니다",
+      worktree_head_changed: "작업 폴더에 다른 커밋이 생겼습니다", autocommit_requires_codex_branch: "작업 폴더가 다른 브랜치로 바뀌었습니다", commit_too_many_files: "파일이 200개를 넘어 커밋하지 않습니다",
+      unsafe_commit_path: "작업 폴더 밖을 가리키는 파일이 있습니다", autocommit_manifest_mismatch: "커밋할 파일이 테스트한 파일과 다릅니다", autocommit_index_recovery_required: "작업 폴더의 스테이징 상태를 먼저 정리해야 합니다",
+      no_decision_required: "이미 처리된 일입니다" },
+  };
+  const say = (kind, value) => (value === null || value === undefined ? "" : words[kind][value] || String(value));
+  let armed = null;
+  let busy = false;
+
+  function make(tag, text, kind) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (kind) node.className = kind;
+    return node;
+  }
+  const number = (value) => (typeof value === "number" ? value.toLocaleString("ko-KR", { maximumFractionDigits: 6 }) : "없음");
+
+  function tokens(usage) {
+    if (usage === null) return "모름";
+    const parts = Object.entries(usage).map(([name, row]) => {
+      const missing = row.unclear ? `, ${row.unclear}회는 모름` : "";
+      if (row.unclear === row.calls && row.input + row.output === 0) return `${name}: ${row.calls}회 실행, 토큰 모름`;
+      return `${name}: ${row.calls}회 실행, 입력 ${number(row.input)}, 출력 ${number(row.output)}${missing}`;
+    });
+    return parts.join(" / ") || "기록 없음";
+  }
+
+  function list(values) {
+    const node = make("ul");
+    values.forEach((value) => node.append(make("li", value)));
+    return node;
+  }
+
+  function table(names, rows) {
+    const node = make("table");
+    const head = make("tr");
+    names.forEach((name) => { const cell = make("th", name); cell.scope = "col"; head.append(cell); });
+    const top = make("thead"); top.append(head);
+    const body = make("tbody");
+    rows.forEach((cells) => {
+      const line = make("tr");
+      cells.forEach((cell) => { const box = make("td"); box.append(cell instanceof Node ? cell : document.createTextNode(cell)); line.append(box); });
+      body.append(line);
+    });
+    node.append(top, body);
+    return node;
+  }
+
+  function answers(item, target) {
+    const box = make("div", null, "answers");
+    const show = () => {
+      box.replaceChildren();
+      Object.entries(item.answers).forEach(([name, meaning]) => {
+        const button = make("button", say("answer", name), `button ${name === "approve" || name === "continue" ? "button-primary" : "button-secondary"}`);
+        button.type = "button"; button.title = meaning;
+        button.addEventListener("click", () => confirm(name, meaning));
+        box.append(button);
+      });
+      Object.values(item.unavailable).forEach((reason) => box.append(make("p", say("reason", reason), "muted")));
+    };
+    const confirm = (name, meaning) => {
+      if (armed) armed();
+      armed = () => { armed = null; show(); };
+      const yes = make("button", `${say("answer", name)} 확정`, "button button-primary"); yes.type = "button";
+      const no = make("button", "그만두기", "button button-secondary"); no.type = "button";
+      no.addEventListener("click", () => armed && armed());
+      yes.addEventListener("click", async () => {
+        yes.disabled = no.disabled = true; busy = true;
+        try {
+          const done = await request("api/answer", { method: "POST", body: JSON.stringify({ ...target, answer: name, token: item.token }) });
+          showMessage(done.commit ? `${done.task}: 승인했습니다. ${committed(done.commit)}` : done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment}: ${say("answer", name)} 처리했습니다.`, done.commit && done.commit.error ? "error-text" : "success-text");
+        } catch (error) { showMessage(say("reason", error.message), "error-text"); }
+        armed = null; busy = false; await load(true);
+      });
+      box.replaceChildren(make("p", `${meaning}: 확정할까요?`, "confirm"), yes, no); yes.focus();
+    };
+    show();
+    return box;
+  }
+
+  function pendingTask(item) {
+    const box = make("article", null, "item");
+    box.append(make("h3", item.task), make("p", say("reason", item.reason)), make("p", item.objective));
+    const facts = [`상태: ${say("state", item.state)}, 시도 ${item.attempt}/${item.max_attempts}`, `테스트: ${item.validation_passed ? "통과" : "통과하지 않음"}`];
+    if (item.assurance) facts.push(`강도: ${say("level", item.assurance)}`);
+    if (item.auto_review) facts.push(`교차 검토: ${say("check", item.auto_review.status)}${item.auto_review.reason ? ` (${item.auto_review.reason})` : ""}`);
+    if (item.clean_check) facts.push(`새 폴더 확인: ${say("check", item.clean_check.status)}${item.clean_check.reason ? ` (${item.clean_check.reason})` : ""}`);
+    facts.push(item.changed_files === null ? "바뀐 파일: 확인할 수 없음" : `바뀐 파일 ${item.changed_file_count}개${item.changed_files.length ? `: ${item.changed_files.join(", ")}` : ""}`);
+    box.append(list(facts));
+    if (item.auto_review && item.auto_review.findings && item.auto_review.findings.length) {
+      box.append(make("p", "검토 지적"), list(item.auto_review.findings.map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`)));
+    }
+    const command = (value) => make("code", value);
+    if (item.advice) {
+      const note = make("p", `${item.advice.reasons.map((r) => say("area", r)).join(", ")} 변경이라 '${say("level", item.advice.level)}' 강도를 권합니다. `, "advice");
+      if (item.advice.possible) {
+        note.append("올리려면 명령을 실행하세요: ", command(`baton assurance --task ${item.task} --value ${item.advice.level}`));
+        if (item.advice.validate) note.append(" 그다음 ", command(`baton validate --task ${item.task}`));
+      } else note.append("이 Task에는 검토할 다른 공급자가 없어 새 Task로 등록해야 합니다.");
+      box.append(note);
+    }
+    if (item.next_step) {
+      const note = make("p", { validate: "빠진 확인을 받으려면 ", edit: "작업 폴더에서 지적이나 검토를 막은 내용을 고친 뒤 ", new_task: "검토할 공급자가 남지 않았습니다. 새 Task로 등록하고 검토자를 따로 적어 주세요." }[item.next_step], "advice");
+      if (item.next_step !== "new_task") note.append(command(`baton validate --task ${item.task}`), " 명령을 실행하세요. 검토 공급자의 모델을 부를 수 있습니다.");
+      box.append(note);
+    }
+    box.append(answers(item, { task: item.task }));
+    return box;
+  }
+
+  function pendingExperiment(item) {
+    const box = make("article", null, "item");
+    box.append(make("h3", `${item.experiment} (실험)`), make("p", say("reason", item.reason)), make("p", item.objective));
+    const facts = [`실험 ${item.experiments_done}/${item.experiment_limit}회, 기준 ${number(item.baseline)}, 최고 ${item.best ? number(item.best.score) : "없음"}`];
+    if (item.best && item.best.changed_files.length) facts.push(`바뀐 파일: ${item.best.changed_files.join(", ")}`);
+    if (item.last) facts.push(`마지막 가설: ${item.last.hypothesis || "없음"}`);
+    box.append(list(facts));
+    if (item.last && item.last.talk) box.append(list(item.last.talk.map((t) => `${t.role === "critic" ? "반박자" : "제안자"}: ${say("cause", t.cause) || "읽을 수 없음"}. ${t.reason || ""}`)));
+    box.append(answers(item, { experiment: item.experiment }));
+    return box;
+  }
+
+  function committed(commit) {
+    if (commit.status === "committed") return `${commit.branch} 브랜치에 커밋됨`;
+    return commit.status === "blocked" ? `커밋하지 못함 (${commit.error}), 변경은 작업 폴더에 있음` : "커밋할 변경 없음";
+  }
+
+  function when(seconds) { return seconds ? `, ${new Date(seconds * 1000).toLocaleString("ko-KR")} 재개 예정` : ""; }
+
+  function taskRow(item) {
+    const name = make("div", item.task); name.append(make("small", item.objective));
+    const checks = [item.tests_passed ? "테스트 통과" : null, item.review ? `검토 ${say("check", item.review)}` : null, item.clean_check ? `새 폴더 ${say("check", item.clean_check)}` : null];
+    return [name, `${say("state", item.state)}${when(item.resume_at)}${item.commit ? `, ${committed(item.commit)}` : ""}`, item.assurance ? say("level", item.assurance) : "지정 안 함",
+      `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})`, checks.filter(Boolean).join(", ") || "없음", `${tokens(item.usage)}${item.usage_incomplete ? " (일부 기록 실패)" : ""}`];
+  }
+
+  function experiment(item) {
+    const box = make("article", null, "item");
+    box.append(make("h3", item.experiment), make("p", item.objective),
+      list([`상태: ${say("state", item.status)}${when(item.resume_at)}`, `${item.metric.name}: ${item.metric.direction === "max" ? "높을수록" : "낮을수록"} 좋음, 잡음 ${number(item.metric.noise)}`,
+        `기준 ${number(item.baseline)}, 최고 ${item.best ? number(item.best.score) : "없음"}, 실험 ${item.experiments_done}/${item.experiment_limit}회`, `토큰: ${tokens(item.usage)}`]));
+    if (item.nodes.length) {
+      const wrap = make("div", null, "table-wrap");
+      wrap.append(table(["번호", "가설", "점수", "결과", "원인"], item.nodes.map((n) => [String(n.n), n.hypothesis || "없음", make("span", number(n.score), "number"),
+        make("span", n.outcome === "kept" ? "남김" : "버림", n.outcome === "kept" ? "kept" : ""), say("cause", n.cause) || n.error || "정하지 못함"])));
+      box.append(wrap);
+    }
+    return box;
+  }
+
+  const fill = (id, nodes, empty) => place(id).replaceChildren(...(nodes.length ? nodes : [make("p", empty, "muted")]));
+
+  async function load(quiet) {
+    if (armed || busy) return;
+    busy = true;
+    try {
+      const data = await request("api/state");
+      if (armed) return;
+      place("by").textContent = data.by;
+      fill("inbox", [...data.pending.map(pendingTask), ...data.pending_experiments.map(pendingExperiment)], "지금 결정할 일이 없습니다.");
+      const rows = data.tasks.length ? [table(["Task", "상태", "강도", "공급자", "확인", "토큰"], data.tasks.map(taskRow))] : [];
+      if (data.tasks_hidden) rows.push(make("p", `${data.tasks_hidden}개는 표시하지 않았습니다.`, "muted"));
+      fill("tasks", rows, "등록된 Task가 없습니다.");
+      fill("experiments", data.experiments.map(experiment), "등록된 실험이 없습니다.");
+      if (!quiet) showMessage(`${new Date().toLocaleTimeString("ko-KR")} 기준`);
+    } catch (error) { showMessage(say("reason", error.message), "error-text"); }
+    finally { busy = false; }
+  }
+
+  place("refresh").addEventListener("click", () => { if (armed) armed(); load(false); });
+  setInterval(() => { if (!document.hidden) load(true); }, 10000);
+  load(false);
+})();

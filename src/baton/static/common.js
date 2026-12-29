@@ -23,7 +23,7 @@ window.baton = (() => {
         ...options, headers, credentials: "same-origin", cache: "no-store", redirect: "error",
       });
     } catch (_error) {
-      throw new Error("로컬 보관함 서버에 연결할 수 없습니다.");
+      throw new Error("로컬 서버에 연결할 수 없습니다. 실행 중인지 확인해 주세요.");
     }
     if (response.status === 204) return null;
     let result;

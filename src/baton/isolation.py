@@ -89,6 +89,13 @@ def prepare_worktree(store, task):
         if not target.is_relative_to(store.directory / "worktrees") or not target.is_dir():
             raise HarnessError("worktree_unavailable")
         git(target, "rev-parse", "--is-inside-work-tree")
+        base = task["result"].get("base_commit")
+        if base and task["task"]["execution"].get("assurance") and git(target, "rev-parse", "HEAD").strip() != base:
+            # An approval that was interrupted or refused after its commit (POLICY-001 AC-09): the files
+            # and the branch stay, only this worktree goes back to its base, so that it can be checked again.
+            from .autocommit import own_commit
+            if own_commit(target, "HEAD", task["id"], base, task["result"].get("changed_files")):
+                git(target, "read-tree", base); git(target, "update-ref", "--no-deref", "HEAD", base)  # repeatable when stopped between the two
         return target
     target = store.directory / "worktrees" / task["id"]
     target.parent.mkdir(exist_ok=True)
@@ -106,7 +113,7 @@ def interpreter_cache(name):
     return "__pycache__" in path.parts[:-1] and path.suffix in {".pyc", ".pyo"}
 
 
-def snapshot(root, base="HEAD", *, git_runner=git):
+def _changed_names(root, base, git_runner):
     # numstat compares content even when only the stat cache changed. Its
     # two counts precede the literal pathname, which may itself contain tabs.
     stats = git_runner(root, "-c", "diff.autoRefreshIndex=false", "diff", "--numstat",
@@ -120,8 +127,21 @@ def snapshot(root, base="HEAD", *, git_runner=git):
     ignored = git_runner(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")
     untracked.difference_update(name for name in ignored if interpreter_cache(name))
     names.update(untracked)
+    return sorted(names - {""})
+
+
+def git_names(root, base="HEAD"):
+    """{key in `snapshot`: the name as Git spells it}. Windows keys are lower case, Git's names are not."""
+    names = {}
+    for name in _changed_names(root, base, git):
+        if names.setdefault(canonical_path(Path(root), name), name) != name:  # a link, or two spellings of one file
+            raise HarnessError("ambiguous_file_name")
+    return names
+
+
+def snapshot(root, base="HEAD", *, git_runner=git):
     result = {}
-    for name in sorted(names - {""}):
+    for name in _changed_names(root, base, git_runner):
         name = canonical_path(root, name)
         p = root / name
         if p.is_file():

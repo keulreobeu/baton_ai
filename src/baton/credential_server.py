@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 import secrets
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import urlsplit
+from http.server import ThreadingHTTPServer
 
 from .gms import estimate_usage
 from .gms_budget import GMSBudgetManager
-from .http_helpers import discard_rejected_body
+from .http_helpers import MAX_REQUEST_BYTES, STATIC_ROOT, LocalPageHandler, discard_rejected_body
 
 from .credential_vault import (
     CredentialConfirmationRequired,
@@ -25,9 +23,7 @@ from .credential_vault import (
 )
 
 
-MAX_REQUEST_BYTES = 16 * 1024
 REQUEST_TIMEOUT_SECONDS = 5
-STATIC_ROOT = Path(__file__).with_name("static")
 DEFAULT_PORT = 8786
 PAGES = {"/": "credentials.html", "/gms": "gms.html"}
 ASSETS = {"/static/credentials.css": ("credentials.css", "text/css; charset=utf-8"),
@@ -51,67 +47,11 @@ class _VaultHTTPServer(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.server_port}"
 
 
-class _CredentialRequestHandler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+class _CredentialRequestHandler(LocalPageHandler):
     server: _VaultHTTPServer
 
     def setup(self) -> None:
-        self.request.settimeout(REQUEST_TIMEOUT_SECONDS)
-        super().setup()
-
-    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
-        # Base HTTP parser errors must use the same non-reflecting response boundary.
-        self._json(code, {"error": "지원하지 않거나 올바르지 않은 HTTP 요청입니다."})
-
-    def log_message(self, _format: str, *args: object) -> None:
-        # Request paths, headers, and error values must not reach application logs.
-        return
-
-    def _send(self, status: int, body: bytes = b"", *, content_type: str = "application/json; charset=utf-8") -> None:
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-            "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-        )
-        self.send_header("Connection", "close")
-        self.end_headers()
-        if body and self.command != "HEAD":
-            try:
-                self.wfile.write(body)
-            except ConnectionError:
-                pass
-        self.close_connection = True
-
-    def _json(self, status: int, value: object) -> None:
-        body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        self._send(status, body)
-
-    def _host_is_local(self) -> bool:
-        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
-
-    def _route(self) -> str | None:
-        try:
-            parsed = urlsplit(self.path)
-        except ValueError:
-            self._json(400, {"error": "요청 경로가 올바르지 않습니다."})
-            return None
-        if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
-            self._json(400, {"error": "요청 경로가 올바르지 않습니다."})
-            return None
-        return parsed.path
-
-    def _origin_and_csrf_valid(self) -> bool:
-        origin = self.headers.get("Origin", "")
-        token = self.headers.get("X-Baton-CSRF", "")
-        return origin == self.server.origin and token.isascii() and secrets.compare_digest(token, self.server.csrf_token)
+        super().setup(REQUEST_TIMEOUT_SECONDS)
 
     def _body_object(self) -> dict[str, object]:
         if self.headers.get_content_type() != "application/json":
@@ -134,13 +74,6 @@ class _CredentialRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(value, dict):
             raise CredentialValidationError("JSON 객체를 보내 주세요.")
         return value
-
-    def _guard_request(self) -> bool:
-        if not self._host_is_local():
-            discard_rejected_body(self, MAX_REQUEST_BYTES)
-            self._json(421, {"error": "이 로컬 서버 주소는 허용되지 않습니다."})
-            return False
-        return True
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler contract
         if not self._guard_request():
@@ -173,14 +106,6 @@ class _CredentialRequestHandler(BaseHTTPRequestHandler):
                 self._json(503, {"error": "GMS 예산 원장을 읽을 수 없습니다."})
             return
         self._json(404, {"error": "요청한 경로를 찾을 수 없습니다."})
-
-    def _send_static(self, filename: str, content_type: str) -> None:
-        try:
-            body = (STATIC_ROOT / filename).read_bytes()
-        except OSError:
-            self._json(404, {"error": "정적 파일을 찾을 수 없습니다."})
-            return
-        self._send(200, body, content_type=content_type)
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler contract
         self._mutate("POST")

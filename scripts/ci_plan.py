@@ -1019,6 +1019,38 @@ def validate_remote(root, payload, facts, digest):
     return payload["commands"]
 
 
+def expand_modules(root, modules):
+    """Every test ID of these modules in the static inventory of this checkout."""
+    inv = inventory(root)["modules"]
+    need(isinstance(modules, list) and all(isinstance(m, str) and m in inv for m in modules), "REMOTE_PLAN_SELECTION")
+    return sorted(test for module in modules for test in inv[module])
+
+
+def pack_remote(root, payload):
+    """Fit the plan into Windows' per-environment-variable limit.
+
+    The list of all test IDs grows with the suite and follows from the selected
+    modules, so it is left out here and rebuilt from the checkout by
+    unpack_remote. The digest covers the full plan including that list: a
+    checkout that rebuilds anything else is refused by validate_remote.
+    """
+    need(payload["selected_ids"] == expand_modules(root, payload["selected_modules"]), "REMOTE_PLAN_SELECTION")
+    body = {k: v for k, v in payload.items() if k != "selected_ids"}
+    encoded = base64.b64encode(zlib.compress(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())).decode()
+    need(len(encoded) < 30000, "REMOTE_TRANSPORT_LIMIT")
+    return encoded
+
+
+def unpack_remote(root, raw):
+    need(len(raw.encode()) <= LIMIT, "PLAN_OUTPUT_LIMIT")
+    inflater = zlib.decompressobj()
+    decoded = inflater.decompress(base64.b64decode(raw, validate=True), LIMIT + 1)
+    need(len(decoded) <= LIMIT and inflater.eof and not inflater.unused_data, "REMOTE_TRANSPORT_LIMIT")
+    payload = sdd.json_object(decoded.decode("utf-8"))
+    need("selected_ids" not in payload, "REMOTE_PLAN_SELECTION")
+    return {**payload, "selected_ids": expand_modules(root, payload.get("selected_modules"))}
+
+
 def remote_gate(payload, facts, needs):
     """Actions exposes the matrix aggregate, not independent child receipts.
 
@@ -1198,11 +1230,7 @@ def remote_main(argv):
         if args.remote == "plan":
             payload = remote_plan(root, facts)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
-                # Compact transport keeps the full exact selection below Windows'
-                # per-environment-variable limit, without artifact actions/downloads.
-                encoded = base64.b64encode(zlib.compress(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())).decode()
-                need(len(encoded) < 30000, "REMOTE_TRANSPORT_LIMIT")
-                stream.write("plan=" + encoded + "\n")
+                stream.write("plan=" + pack_remote(root, payload) + "\n")
                 stream.write("digest=" + fingerprint(payload) + "\n")
             print(json.dumps({**remote_log(root, "plan", facts, payload, fingerprint(payload)),
                               "status": "PLANNED", "sha": facts["sha"], "input_base": facts["input_base"],
@@ -1210,12 +1238,10 @@ def remote_main(argv):
                               "effective_tier": payload["effective_tier"], "reasons": payload["reasons"]},
                              sort_keys=True))
         else:
-            raw = os.environ.get("BATON_CI_PLAN", "")
-            need(len(raw.encode()) <= LIMIT, "PLAN_OUTPUT_LIMIT")
-            inflater = zlib.decompressobj()
-            decoded = inflater.decompress(base64.b64decode(raw, validate=True), LIMIT + 1)
-            need(len(decoded) <= LIMIT and inflater.eof and not inflater.unused_data, "REMOTE_TRANSPORT_LIMIT")
-            payload = sdd.json_object(decoded.decode("utf-8"))
+            # Before the list is rebuilt from it: a wrong checkout is named as such.
+            need(sdd.commit(root, "HEAD") == facts["sha"], "STALE_REMOTE_HEAD")
+            need(not sdd.git(root, "status", "--porcelain", "--untracked-files=no").strip(), "DIRTY_REMOTE_CHECKOUT")
+            payload = unpack_remote(root, os.environ.get("BATON_CI_PLAN", ""))
             commands = validate_remote(root, payload, facts, os.environ.get("BATON_CI_DIGEST", ""))
             if args.remote == "gate":
                 gate = remote_gate(payload, facts, sdd.json_object(os.environ.get("BATON_CI_NEEDS", "")))

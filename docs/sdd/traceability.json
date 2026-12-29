@@ -68,7 +68,27 @@
     "docs/specs/SETUP-001.md",
     "docs/plans/setup-mvp.md",
     "docs/adr/ADR-SETUP-001.md",
-    "docs/tasks/TASK-SETUP-001.md"
+    "docs/tasks/TASK-SETUP-001.md",
+    "docs/specs/PROVIDER-001.md",
+    "docs/plans/provider-chain.md",
+    "docs/adr/ADR-PROVIDER-001.md",
+    "docs/tasks/TASK-PROVIDER-001.md",
+    "docs/specs/REVIEW-001.md",
+    "docs/plans/auto-review.md",
+    "docs/adr/ADR-REVIEW-001.md",
+    "docs/tasks/TASK-REVIEW-001.md",
+    "docs/specs/LIMIT-001.md",
+    "docs/plans/quota-wait.md",
+    "docs/adr/ADR-LIMIT-001.md",
+    "docs/tasks/TASK-LIMIT-001.md",
+    "docs/specs/RD-001.md",
+    "docs/plans/rd-mode.md",
+    "docs/adr/ADR-RD-001.md",
+    "docs/tasks/TASK-RD-001.md",
+    "docs/specs/POLICY-001.md",
+    "docs/plans/policy-dashboard.md",
+    "docs/adr/ADR-POLICY-001.md",
+    "docs/tasks/TASK-POLICY-001.md"
   ],
   "features": [
     {
@@ -2375,6 +2395,956 @@
             {
               "file": "tests/test_flow_skill.py",
               "symbol": "FlowSkillTests.test_unmanaged_or_modified_skill_is_preserved"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PROVIDER-001",
+      "spec": "docs/specs/PROVIDER-001.md",
+      "requirements": [
+        {
+          "id": "PROVIDER-001-REQ-01",
+          "acs": [
+            "PROVIDER-001-AC-01",
+            "PROVIDER-001-AC-02",
+            "PROVIDER-001-AC-03"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-02",
+          "acs": [
+            "PROVIDER-001-AC-04",
+            "PROVIDER-001-AC-05"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-03",
+          "acs": [
+            "PROVIDER-001-AC-06",
+            "PROVIDER-001-AC-07",
+            "PROVIDER-001-AC-08"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-04",
+          "acs": [
+            "PROVIDER-001-AC-09",
+            "PROVIDER-001-AC-10"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "PROVIDER-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_claude_gets_file_tools_only_and_its_own_login"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_read_only_tasks_cannot_edit"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_npm_shims_start_their_own_target"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_antigravity_is_sandboxed_and_reads_the_prompt_from_stdin"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_read_only_tasks_cannot_edit"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_only_an_explicit_finished_result_is_success"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_errors_are_classified_and_redacted"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_subscription_limit_messages_are_quota_not_unknown"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_api_keys_and_base_urls_block_before_any_process"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_codex_project_config_is_checked_too"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_settings_that_widen_permissions_or_models_block"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_findings_hold_names_never_values"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_single_codex_tasks_are_checked_too"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_only_a_definite_answer_means_signed_out"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_clean_logins_pass_without_a_model_run"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_cancel_during_the_login_check_starts_no_model"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_quota_moves_through_the_list_in_order_and_once_each"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_a_provider_outside_the_list_is_never_used"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_automatic_retry_stays_on_the_reached_provider"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_a_session_is_never_resumed_by_another_provider"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_listed_model_and_effort_reach_their_provider_only"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_chain_registration_rejects_anything_implicit"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_missing_cli_or_signed_out_provider_is_skipped_and_is_no_author"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_login_that_expires_during_the_run_switches"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_only_an_error_the_cli_reported_can_switch"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_billing_policy_and_uncertain_results_stop_the_whole_chain"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_partial_changes_stop_by_default_and_continue_only_when_enabled"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_partial_changes_outside_the_scope_are_never_handed_over"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_the_handover_note_survives_an_automatic_retry"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_changes_from_an_earlier_attempt_also_need_the_opt_in"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_resume_keeps_an_unfinished_workspace_with_its_own_provider"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_first_provider_success_stops_at_review_without_switching"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_missing_cli_or_signed_out_provider_is_skipped_and_is_no_author"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_single_codex_tasks_are_checked_too"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_usage_is_normalized_without_claiming_completeness"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "POLICY-001",
+      "spec": "docs/specs/POLICY-001.md",
+      "requirements": [
+        {
+          "id": "POLICY-001-REQ-01",
+          "acs": [
+            "POLICY-001-AC-01",
+            "POLICY-001-AC-02",
+            "POLICY-001-AC-03",
+            "POLICY-001-AC-04",
+            "POLICY-001-AC-05"
+          ]
+        },
+        {
+          "id": "POLICY-001-REQ-02",
+          "acs": [
+            "POLICY-001-AC-06",
+            "POLICY-001-AC-07",
+            "POLICY-001-AC-08"
+          ]
+        },
+        {
+          "id": "POLICY-001-REQ-03",
+          "acs": [
+            "POLICY-001-AC-09",
+            "POLICY-001-AC-10"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "POLICY-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_is_checked_at_registration"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_fast_stops_after_the_tests"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_review_of_older_files_does_not_count_for_standard"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_is_checked_at_registration"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_standard_adds_one_review_by_another_provider"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_findings_the_author_ignored_stay_open"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_raising_to_strict_before_any_review_keeps_the_inbox_readable"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_clean_check_that_just_failed_is_shown_as_failed"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_clean_check_proves_nothing_without_real_checks"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_files_that_return_to_the_reviewed_ones_are_reviewed_again"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_next_step_is_shown_when_nothing_else_helps"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_repeats_the_checks_in_a_new_folder"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_fails_when_only_the_author_workspace_passes"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_cannot_be_approved_without_both"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_findings_on_the_same_files_are_not_asked_again"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_cancel_during_the_clean_check_wins"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_level_only_goes_up_and_only_by_a_person"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_what_counts_as_large_or_sensitive"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_commands"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_strict_repeats_the_checks_in_a_new_folder"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_is_local_and_needs_its_address"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_shows_experiments_and_their_tokens"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_answers_like_the_command"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_is_local_and_needs_its_address"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_usage_is_normalized_without_claiming_completeness"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_token_counts_never_guess"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_page_shows_experiments_and_their_tokens"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_one_approval_completes_and_commits_to_a_branch"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_direct_approval_needs_the_validated_files_and_a_level"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_change_that_cannot_be_committed_is_not_approved"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_style_ignored_files_and_old_branches_do_not_refuse_a_commit"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_dependent_task_waits_until_the_change_is_merged"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_direct_approval_keeps_the_other_conditions"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_merged_change_is_recognised_and_an_unreadable_one_stops_nobody_else"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_an_approval_that_stops_after_its_commit_can_be_checked_again"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_a_helper_that_keeps_the_output_open_does_not_delay_the_result"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RD-001",
+      "spec": "docs/specs/RD-001.md",
+      "requirements": [
+        {
+          "id": "RD-001-REQ-01",
+          "acs": [
+            "RD-001-AC-01",
+            "RD-001-AC-02"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-02",
+          "acs": [
+            "RD-001-AC-03",
+            "RD-001-AC-04",
+            "RD-001-AC-05"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-03",
+          "acs": [
+            "RD-001-AC-06",
+            "RD-001-AC-07"
+          ]
+        },
+        {
+          "id": "RD-001-REQ-04",
+          "acs": [
+            "RD-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "RD-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_limits_and_checkpoints"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_gain_above_the_noise_is_kept"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_recorded_files_reach_the_evaluation"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_evaluation_is_fixed"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_broken_baseline_stops_before_any_model_call"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_critic_is_blind_first_and_reads_only"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_no_agreement_after_two_round_trips_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_material_the_critic_cannot_see_goes_to_a_person"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_gain_above_the_noise_is_kept"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_failed_runs_are_never_kept_and_the_same_failure_twice_stops"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_refuted_idea_is_blocked"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_suspected_measurement_goes_to_a_person_also_on_a_gain"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_stop_leaves_only_the_best_files"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_an_interrupted_experiment_continues_or_starts_over"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_only_a_refuted_idea_is_blocked"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_pause_or_a_crash_never_answers_a_question"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_the_worker_takes_turns"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_limits_and_checkpoints"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_failed_runs_are_never_kept_and_the_same_failure_twice_stops"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_a_used_up_limit_waits_and_the_worker_continues"
+            }
+          ]
+        },
+        {
+          "id": "RD-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_promotion_writes_a_draft_and_never_merges"
+            },
+            {
+              "file": "tests/test_rd.py",
+              "symbol": "RDTests.test_commands_and_a_dead_worker"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LIMIT-001",
+      "spec": "docs/specs/LIMIT-001.md",
+      "requirements": [
+        {
+          "id": "LIMIT-001-REQ-01",
+          "acs": [
+            "LIMIT-001-AC-01",
+            "LIMIT-001-AC-02",
+            "LIMIT-001-AC-03",
+            "LIMIT-001-AC-04"
+          ]
+        },
+        {
+          "id": "LIMIT-001-REQ-02",
+          "acs": [
+            "LIMIT-001-AC-05",
+            "LIMIT-001-AC-06"
+          ]
+        },
+        {
+          "id": "LIMIT-001-REQ-03",
+          "acs": [
+            "LIMIT-001-AC-07",
+            "LIMIT-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "LIMIT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_only_an_opted_in_task_waits"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_every_provider_must_have_stopped_at_its_limit"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_worker_resumes_at_the_reported_time"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_an_unreadable_time_waits_five_hours"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_time_that_is_already_over_does_not_burn_the_waits"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_reset_times_are_read_only_from_known_formats"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_earliest_provider_decides_and_the_order_starts_again"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_three_waits_and_twenty_four_hours_are_the_limit"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_resume_that_starts_too_late_does_not_run"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_existing_attempt_limit_still_applies"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_changed_workspace_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_unfinished_files_stay_with_their_provider_unless_handover_is_on"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_worker_resumes_at_the_reported_time"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_person_can_pause_cancel_or_resume_a_waiting_task"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_the_inbox_lists_only_decisions"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_tasks_no_worker_can_start_are_shown"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_dead_worker_is_recovered_only_by_answer"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_cancel_the_dead_worker_never_applied_can_be_finished"
+            }
+          ]
+        },
+        {
+          "id": "LIMIT-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_an_answer_is_recorded_and_applies_once"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_a_state_that_changed_after_showing_is_refused"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_answers_that_do_not_fit_are_refused"
+            },
+            {
+              "file": "tests/test_quota_wait.py",
+              "symbol": "QuotaWaitTests.test_approval_keeps_its_evidence_and_never_merges"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "REVIEW-001",
+      "spec": "docs/specs/REVIEW-001.md",
+      "requirements": [
+        {
+          "id": "REVIEW-001-REQ-01",
+          "acs": [
+            "REVIEW-001-AC-01",
+            "REVIEW-001-AC-02"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-02",
+          "acs": [
+            "REVIEW-001-AC-03",
+            "REVIEW-001-AC-04",
+            "REVIEW-001-AC-05"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-03",
+          "acs": [
+            "REVIEW-001-AC-06",
+            "REVIEW-001-AC-07"
+          ]
+        },
+        {
+          "id": "REVIEW-001-REQ-04",
+          "acs": [
+            "REVIEW-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "REVIEW-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_without_the_list_nothing_changes"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_registration_rejects_a_reviewer_that_is_the_only_author"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_every_author_is_excluded"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_reviewer_that_changes_files_is_void"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_copy_left_by_a_killed_run_is_removed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_directory_replaced_by_a_file_can_be_reviewed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_real_adapters_review_read_only"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_reviewer_gets_a_copy_and_only_the_needed_material"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_material_that_does_not_fit_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_hidden_or_masked_content_is_never_passed"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_unreadable_or_contradicting_answers_never_pass"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_masked_finding_goes_to_a_person"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_findings_are_fixed_tested_and_reviewed_again"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_two_fix_rounds_then_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_fix_that_fails_its_tests_is_not_reviewed"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_the_fix_count_survives_an_automatic_retry"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_an_author_that_changes_nothing_ends_the_loop"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_reviewer_switching_follows_the_first_stage_rules"
+            }
+          ]
+        },
+        {
+          "id": "REVIEW-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_pass_is_recorded_and_still_waits_for_a_person"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_later_validation_of_other_files_makes_the_review_stale"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_pass_never_survives_a_change"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_failed_verify_keeps_open_findings"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_cancel_during_the_review_wins"
             }
           ]
         }
