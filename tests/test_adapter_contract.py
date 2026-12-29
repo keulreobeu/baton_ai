@@ -243,7 +243,7 @@ class Tasks(Base):
         good = {"question": "Which one?", "notes": ["a", "b"]}
         self.plan("claude", text="x" * 13_000 + "\n" + block(json.dumps(good)), write="tests/new.txt")
         state, result = self.go("claude", author_report=True)
-        self.assertEqual((state, result["author_report"]), ("REVIEW_REQUIRED", {"status": "received", **good, "provider": "claude"}))
+        self.assertEqual((state, result["author_report"]), ("BLOCKED", {"status": "received", **good, "provider": "claude"}))
         self.assertIn(author_report.GUIDE, self.runs("claude")[0]["stdin"])
         for text, status in ((block(json.dumps({"notes": ["mail someone@example.invalid"]})), "sensitive"), (block('{"notes": "someone@example.invalid"}'), "invalid")):
             with self.subTest(status=status):

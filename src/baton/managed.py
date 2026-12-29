@@ -625,6 +625,10 @@ class ManagedStore:
                 elif model is not None or effort is not None:
                     raise HarnessError("orca_settings_require_orca_runtime")
                 body["execution"]["preferred_provider"] = provider
+                values = json.loads(r["result"])
+                if values.get("retry_cause") == "answered":  # a person's later choice counts, not who asked
+                    values["retry_cause"] = None
+                    c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
                 if route_change:
                     _require_orca_model(body["execution"])
             if assurance is not None:

@@ -327,7 +327,7 @@ class Orchestrator:
             # CI-VTIER-001 9th review R901: as on the Orca path, a first step that keeps the
             # lease for the Wiki outcome reserves that outcome's space.
             row = self.store.update(task, lease, state, result=result, release=not wiki_due, yield_to_control=True,
-                                    headroom=SETTLEMENT_HEADROOM if wiki_due else 0)
+                                    headroom=SETTLEMENT_HEADROOM if wiki_due else steps.ANSWER_ROOM if result.get("author_question") else 0)
         except HarnessError as exc:
             if str(exc) != "unsafe_payload": raise
             row, wiki_due = self._settle_unrecordable(task, lease, result, None, "result_unrecordable"), False
@@ -687,7 +687,7 @@ class Orchestrator:
                       "reviewer_provider": entry and entry["provider"], "reviewer_model": entry and entry.get("model"),
                       "author_providers": list(authors), "findings": list(findings), "history": history[-20:]}
             if stop() not in {"pause", "cancel"}:
-                due = {"ladder_due": {"kind": "review", "names": sorted({item["file"] for item in findings})[:steps.MAX_NAMES]}}
+                due = {"ladder_due": {"kind": "review", "names": sorted({item["file"] for item in findings})}}
                 self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
                     due if status == "changes_requested" and "ladder" in task["execution"] else {})})
             return record
@@ -921,11 +921,11 @@ class Orchestrator:
                                     "expected_failures": 0, "unexpected_successes": 0,
                                     "output": "direct_file_passed" if code == 0 else "direct_file_failed",
                                     "stop_reason": bounded_stop(), "_planner_internal": True})
-                    results[-1].update(steps.failed_checks(results[-1]["argv"], code, ""))
+                    if "ladder" in task["execution"]: results[-1].update(steps.failed_checks(results[-1]["argv"], code, ""))
             # Retain every declared Task/AC check, including generic commands.
             checks.extend(internal)
         internal_ids = {id(check) for check in internal}
-        executed_ids, duplicate_ids = set(), set()
+        executed_ids, duplicate_ids, room = set(), set(), steps.MAX_NAMES_BYTES
         for check in checks:
             argv = list(check["argv"])
             if argv[0] == "python": argv[0] = sys.executable
@@ -1001,11 +1001,14 @@ class Orchestrator:
             results.append({"argv": check["argv"], "acs": check["acs"], "exit_code": code,
                             "test_count": int(counts[-1]) if counts else 0, "skipped": skipped, "expected_failures": expected, "unexpected_successes": unexpected,
                             "output": persisted_text(output)[-6000:], "stop_reason": reason,
-                            **steps.failed_checks(check["argv"], rc, output, record),
                             **({"record_unreadable": True} if check.get("recorded") and record is None and not reason else {})})
+            if "ladder" in task["execution"]:
+                shown = steps.failed_checks(check["argv"], rc, output, record)
+                room -= len(encode(shown["failed_tests"]).encode())
+                results[-1].update(shown if room >= 0 else {**shown, "failed_tests": steps.storable(shown["failed_tests"], 0)})
             if check.get("official"):
                 results[-1]["suite"] = suite
-                results[-1]["failures"] = sum(summary[key] for key in ("failures", "errors") if type(summary.get(key)) is int) if summary else 0
+                if "ladder" in task["execution"]: results[-1]["failures"] = sum(summary[key] for key in ("failures", "errors") if type(summary.get(key)) is int) if summary else 0
             if local_plan is not None:
                 results[-1]["_planner_internal"] = id(check) in internal_ids
                 if id(check) in internal_ids and record is not None:

@@ -80,7 +80,7 @@ class LadderTests(chain_tests.ProviderChainTests):
         return body
 
     def go(self, body, codex=(), claude=(), reviews=(), **others):
-        self.ais = {"codex": Scripted("codex", self.log, codex), "claude": Scripted("claude", self.log, claude),
+        self.ais = {"codex": Scripted("codex", self.log, codex), "claude": claude if isinstance(claude, Scripted) else Scripted("claude", self.log, claude),
                     "antigravity": Scripted("antigravity", self.log, (), reviews), **others}
         return self.run_chain(body, self.ais)
 
@@ -144,6 +144,16 @@ class LadderTests(chain_tests.ProviderChainTests):
         self.support(); body = self.routed(assurance="standard"); self.store.create(body); self.support(off=("carbon-1",))
         state, result, _ = self.go(body, codex=[GOOD], reviews=[PASS])
         self.assertEqual((state, result["auto_review"]["status"], result["auto_review"]["reason"], len(self.log)), ("REVIEW_REQUIRED", "stopped", "routing_dispatch_blocked:withdrawn", 1))
+
+    def test_the_step_and_the_reviewer_that_run_are_the_ones_checked(self):
+        body = self.routed(); self.store.create(body); self.support(off=("opus-1",))
+        state, result, _ = self.go(body, codex=[failing("a"), failing("b")], claude=[GOOD])
+        self.assertEqual((state, result["reason"], len(self.log)), ("BLOCKED", "routing_dispatch_blocked:withdrawn", 2))
+        self.support(); self.table(STEPS[:1]); self.log.clear(); body = self.routed(assurance="standard")
+        self.assertEqual([entry["provider"] for entry in self.store.create(body)["task"]["execution"]["review_providers"]], ["claude", "antigravity"])
+        self.support(off=("carbon-1",)); ais = {"claude": Scripted("claude", self.log, ())}; ais["claude"].preflight = lambda cwd, stop: ("auth", "")
+        _, result, _ = self.go(body, codex=[GOOD], reviews=[PASS], **ais)
+        self.assertEqual((result["auto_review"]["reason"], len(self.log)), ("routing_dispatch_blocked:withdrawn", 1))
 
     def test_preview_works_for_a_direct_run(self):
         request = self.root / "request.json"; request.write_text(json.dumps(self.routed(assurance="standard")), encoding="utf-8"); output = io.StringIO()
@@ -245,7 +255,20 @@ class LadderTests(chain_tests.ProviderChainTests):
                                            (pyt, 1, "FAILED tests/x.py::test_a - boom\nERROR tests/y.py\n==== 1 failed, 2 passed, 1 error in 0.10s ====", (2, ["tests/x.py::test_a", "tests/y.py"])),
                                            (pyt, 1, "1 failed in 0.1s", (1, [])), (["python", "-m", "compileall", "x"], 1, "", (1, [])), (["git", "diff", "--check"], 2, "", (1, [])),
                                            (["git", "diff", "--check"], 128, "", (0, [])), (["python", "scripts/check_sdd.py"], 1, "", (0, []))):
-            with self.subTest(argv=argv, text=text[:20]): self.assertEqual(tuple(ladder.failed_checks(argv, code, text).values()), expected)
+            for shown in (text, text.replace("\n", "\r\n")):
+                with self.subTest(argv=argv, text=shown[:20]): self.assertEqual(tuple(ladder.failed_checks(argv, code, shown).values()), expected)
+        self.assertEqual(ladder.failed_checks(unit, 0, out + "OK (skipped=1)")["failures"], 0)  # printed by a test
+        self.assertEqual(ladder.failed_checks(unit, 1, out + "FAILED (failures=1)"), {"failures": 1, "failed_tests": []})
+        for name in ("password=short", "sk-abcdefghijklmnop", "a" * 4000):  # kept as a fingerprint, so a repeat is still seen
+            text = f"FAILED tests/x.py::test_a[{name}] - boom\n== 1 failed in 0.1s =="; found = [ladder.failed_checks(pyt, 1, text)["failed_tests"] for _ in range(2)]
+            self.assertEqual(found[0], found[1]); self.assertRegex(found[0][0], r"^1 tests [0-9a-f]{16}$")
+
+    def test_a_printed_failure_of_a_passing_test_is_not_the_models_fault(self):
+        printed = SKIPPED + " def test_p(self):\n  class I(unittest.TestCase):\n   def runTest(self): self.fail()\n  import sys; unittest.TextTestRunner(stream=sys.stdout).run(I())\n"
+        state, result, _ = self.go(self.routed(), codex=[printed]); self.assertEqual((state, result["reason"], len(self.log)), ("FAILED", "validation_tests_skipped", 1))
+
+    def test_a_task_without_steps_keeps_its_check_records(self):
+        _, result, _ = self.go(self.body(("codex",), max_attempts=1), codex=[failing("a")]); self.assertFalse({"failures", "failed_tests"} & set(result["validation"][0]))
 
     def test_a_failure_found_by_validate_counts_for_the_next_run(self):
         state, result, task = self.go(self.routed(), codex=[SKIPPED, GOOD]); tree = Path(self.store.get(task)["worktree"])
@@ -283,6 +306,29 @@ class LadderTests(chain_tests.ProviderChainTests):
         self.assertEqual((state, result["reason"], self.steps()), ("FAILED", "validation_failed", [("codex", "sol-1", "medium")] * 2))
         self.assertIn('"answer": "The first."', self.log[1][4].context)
         with self.assertRaisesRegex(HarnessError, "execution_budget_exhausted"): self.store.ready(task); self.store.claim(task)
+
+    def test_the_extra_attempt_counts_everywhere(self):
+        task = self.ask(failing("b"), GOOD, max_attempts=2); self.reply(task); self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
+        task = self.ask(ExecutionResult("error", "timeout"), max_attempts=2); self.reply(task); self.again(task)
+        self.assertIn("retry", next(item for item in inbox.pending(self.store) if item["task"] == task)["answers"])
+        clock = [datetime(2026, 12, 29, 12, 0).timestamp()]; self.table(STEPS[:1])
+        with patch.object(quota_wait, "now", lambda: clock[0]):
+            task = self.ask(LIMIT, GOOD, max_attempts=2, wait_for_quota=True); self.reply(task); self.assertEqual(self.again(task)[1]["quota_wait"]["status"], "waiting")
+            clock[0] += 6 * 3600; Orchestrator(self.store, self.ais).worker(once=True)
+        self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED")
+
+    def test_a_person_may_choose_another_ai_after_the_answer(self):
+        body = self.body(author_report=True); del body["execution"]["providers"]; asked = Scripted("mock", self.log, [asks(), GOOD])
+        body["execution"]["preferred_provider"] = "mock"; _, _, task = self.go(body, codex=[GOOD], mock=asked); self.reply(task)
+        self.store.configure(task, provider="codex"); self.again(task); self.assertEqual([step[0] for step in self.steps()], ["mock", "codex"])
+
+    def test_a_question_leaves_room_for_its_answer(self):
+        real = self.store.update
+        def update(task, lease, state, **options):
+            if state == "PLANNING" and options.get("worktree"): options["result"]["padding"] = "가" * 38_000
+            return real(task, lease, state, **options)
+        with patch.object(self.store, "update", update): state, result, _ = self.go(self.routed(author_report=True), codex=[asks()])
+        self.assertEqual((state, result["reason"], result.get("author_question")), ("BLOCKED", "result_unrecordable", None))
 
     def test_an_answer_reaches_retries_and_fixes(self):
         task = self.ask(failing("b"), GOOD); self.reply(task); state, _ = self.again(task)

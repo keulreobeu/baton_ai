@@ -8,9 +8,11 @@ from __future__ import annotations
 import json
 import re
 
-from .contracts import HarnessError
+from .contracts import HarnessError, digest, encode
 
-MAX_CLIMBS, MAX_QUESTIONS, MAX_ANSWER, MAX_NAMES = 2, 2, 2000, 50
+MAX_CLIMBS, MAX_QUESTIONS, MAX_ANSWER = 2, 2, 2000
+MAX_NAMES_BYTES = 3000  # all names of one validation; they are stored up to three times
+ANSWER_ROOM = 20_000    # bytes a stored question leaves for its answer
 RECENT, MANY_CLIMBS = 5, 3  # starting values, to be set again from real records
 
 
@@ -28,10 +30,11 @@ _PYTEST = re.compile(r"^(?:FAILED|ERROR) (\S+?)(?: - .*)?$", re.M)
 def failed_checks(argv, code, output, record=None):
     """{failures, failed_tests} of one check, from its own result. The names are empty when they cannot be read whole."""
     kind = argv[2] if argv[1:2] == ["-m"] and len(argv) > 2 else argv[0]
-    names = []
-    if kind == "unittest":
-        ended = re.findall(r"^FAILED \((.*)\)\s*$", output, re.M)
-        counts = dict(re.findall(r"(\w[\w ]*)=(\d+)", ended[-1])) if ended else {}
+    names, output = [], output.replace("\r\n", "\n")
+    if not code: failures = 0  # a failure in the text of a passing run belongs to something the tests printed
+    elif kind == "unittest":
+        ended = re.findall(r"^(?:OK|FAILED|NO TESTS RAN)\b.*$", output, re.M)[-1:]  # only the run's own last word
+        counts = dict(re.findall(r"(\w[\w ]*)=(\d+)", ended[0])) if ended and ended[0].startswith("FAILED") else {}
         failures = record["failures"] + record["errors"] if record else int(counts.get("failures", 0)) + int(counts.get("errors", 0))
         # "test_a (tests.test_x.X.test_a)", on older Pythons "test_a (tests.test_x.X)", or "setUpClass (tests.test_x.X)"
         names = [(where if where and where.split(".")[-1] == name else f"{where}.{name}" if where else name) for name, where in _UNITTEST.findall(output)]
@@ -43,9 +46,15 @@ def failed_checks(argv, code, output, record=None):
     elif list(argv[:3]) == ["git", "diff", "--check"]: failures = int(code in {2, 3})  # others are Git's own errors
     elif list(argv[:2]) == ["direct_file", "python_ast"]: failures = int(code != 0)
     else: failures = 0
-    whole = len(names) == failures and all(len(name) <= 300 for name in names)
-    names = sorted(set(names)) if whole else []
-    return {"failures": failures, "failed_tests": names if len(names) <= MAX_NAMES else []}
+    return {"failures": failures, "failed_tests": storable(names) if len(names) == failures else []}
+
+
+def storable(names, room=MAX_NAMES_BYTES):
+    """The names in order, or one fingerprint of them when they are too long or look like a secret."""
+    from .orchestrator import persisted_text
+    names = sorted(set(names)); text = "\n".join(names)
+    if len(encode(names).encode()) <= room and all(persisted_text(name) == name for name in names) and persisted_text(text) == text: return names
+    return [f"{len(names)} tests {digest(names)[:16]}"]
 
 
 def verdict(checks):
@@ -59,7 +68,7 @@ def verdict(checks):
     failed = [item for item in items if item.get("failures")]
     if failed:
         whole = all(item.get("failed_tests") for item in failed)
-        return {"kind": "tests", "names": sorted({name for item in failed for name in item["failed_tests"]})[:MAX_NAMES] if whole else []}, None
+        return {"kind": "tests", "names": storable([name for item in failed for name in item["failed_tests"]]) if whole else []}, None
     if any(item.get("skipped") or item.get("expected_failures") or item.get("unexpected_successes") for item in items):
         return None, "validation_tests_skipped"
     if any(item.get("argv") == ["required_tests_executed"] and item.get("exit_code") for item in items):

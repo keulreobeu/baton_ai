@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/SELECT-001.md"]
 plan = "docs/plans/swap-ports.md"
 adr = "docs/adr/ADR-SWAP-001.md"
-scope = ["README.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/tasks/TASK-SELECT-001.md", "docs/tasks/current.md", "docs/validation/ai-select.md", "skills/baton-flow/references/model-routing.md", "src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/inbox.py", "src/baton/ladder.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/quota_wait.py", "src/baton/routing.py", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "tests/test_adapter_contract.py", "tests/test_assurance.py", "tests/test_ladder.py"]
+scope = ["README.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/tasks/TASK-SELECT-001.md", "docs/tasks/current.md", "docs/validation/ai-select.md", "skills/baton-flow/references/model-routing.md", "skills/baton-flow/references/source-lock.json", "src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/inbox.py", "src/baton/ladder.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/quota_wait.py", "src/baton/routing.py", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "tests/test_adapter_contract.py", "tests/test_assurance.py", "tests/test_ladder.py", "tooling/pstack-source.json"]
 acs = ["SELECT-001-AC-01", "SELECT-001-AC-02", "SELECT-001-AC-03", "SELECT-001-AC-04", "SELECT-001-AC-05", "SELECT-001-AC-06", "SELECT-001-AC-07", "SELECT-001-AC-08", "SELECT-001-AC-09"]
 ```
 
@@ -30,6 +30,9 @@ A1~A4는 같은 상태 값을 함께 쓰므로 계획의 "한 줄이 PR 하나" 
 - 단계 목록이 있는 역할에 `preset`이나 다른 시작 AI를 함께 요청하면 거부한다. 어느 쪽을 따를지 모르기 때문이다.
 - 단계 목록이 없는 역할은 배정표가 고른 한 단계만 가진다. 이때도 원인별 규칙은 적용된다.
 - 실패한 검사 가운데 하나라도 시험 이름을 모두 읽을 수 없으면 되풀이로 보지 않는다. 이름 수가 실패 수와 다를 때도 같다.
+- 실패한 시험 이름이 너무 길거나 비밀값처럼 보이면 이름 대신 지문을 저장한다. 되풀이는 지문으로도 알아본다. 이름과 실패 수는 단계 목록이 있는 Task에만 저장한다.
+- 질문을 저장할 때 답을 적을 자리를 남긴다. 자리가 없으면 질문을 받지 않고 `result_unrecordable`로 멈춘다.
+- 답한 뒤 사람이 AI를 바꾸면 질문한 AI가 아니라 바꾼 AI가 이어 간다.
 - 단계를 올리면 이전 모델의 세션을 이어 쓰지 않는다.
 - `baton validate`에서 확인된 실패도 다음 작성에서 한 단계 올린다. 그 뒤 사람이 고쳐 통과하면 올리지 않지만, 한 번에 통과한 기록으로 세지 않는다.
 - 새 폴더 재확인(`clean_check`) 실패는 올리지 않는다.
