@@ -11,6 +11,7 @@ import time
 import uuid
 
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
+from .providers import EFFORTS, PROVIDERS, listed, single
 
 PAYLOAD_LIMIT = 128_000  # contracts.safe's size limit
 
@@ -18,14 +19,14 @@ ACTIVE = {"PLANNING", "RUNNING", "VALIDATING", "RETRYING"}
 TERMINAL = {"COMPLETED", "CANCELLED"}
 STATES = ACTIVE | TERMINAL | {"CREATED", "READY", "REVIEW_REQUIRED", "FAILED", "BLOCKED", "PAUSED",
                             "QUOTA_EXHAUSTED", "WAITING_FOR_PROVIDER", "WAITING_FOR_APPROVAL", "INTERRUPTED"}
-LOCAL_CLI_PROVIDERS = ("claude", "codex", "antigravity")
+ORCA_PROVIDERS = {"codex", "claude", "antigravity"}  # Orca starts these itself, so it does not follow the registry
 PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 
 
 def _validate_orca_settings(model, effort):
     if model is not None and (not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model)):
         raise HarnessError("invalid_orca_model")
-    if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
+    if effort is not None and effort not in EFFORTS:
         raise HarnessError("invalid_orca_effort")
 
 
@@ -34,12 +35,14 @@ def _entries(entries, error):
     if not isinstance(entries, list) or not entries or any(not isinstance(entry, dict) for entry in entries):
         raise HarnessError(error)
     names = [entry.get("provider") for entry in entries]
-    if any(name not in LOCAL_CLI_PROVIDERS for name in names):
+    if any(name not in listed() for name in names):
         raise HarnessError("unsupported_provider")
     if len(set(names)) != len(names) or any(set(entry) - {"provider", "model", "effort"} for entry in entries):
         raise HarnessError(error)
     for entry in entries:
         _validate_orca_settings(entry.get("model"), entry.get("effort"))
+        if entry.get("effort") is not None and entry["effort"] not in PROVIDERS[entry["provider"]].efforts:
+            raise HarnessError("invalid_orca_effort")
     return names
 
 
@@ -157,7 +160,7 @@ def validate(body, root, *, for_registration=False):
             execution.setdefault(k, v)
         if execution["runtime"] not in {"local", "orca"}:
             raise HarnessError("unsupported_runtime")
-        providers = set(chain) if chain else {"codex", "gms", "mock"} if execution["runtime"] == "local" else {"codex", "claude", "antigravity"}
+        providers = set(chain) if chain else set(single()) if execution["runtime"] == "local" else ORCA_PROVIDERS
         if execution["preferred_provider"] not in providers:
             raise HarnessError("unsupported_provider")
         if execution["runtime"] == "orca":
@@ -177,7 +180,7 @@ def validate(body, root, *, for_registration=False):
             _validate_orca_settings(config.get("review_model"), config.get("review_effort"))
             if execution["allow_fallback"]: raise HarnessError("orca_implicit_fallback_forbidden")
         # "none" disables quota fallback; existing "gms" values are kept but GMS is opt-in at runtime.
-        if execution["fallback_provider"] not in {"codex", "gms", "mock", "none"}:
+        if execution["fallback_provider"] not in {*single(), "none"}:
             raise HarnessError("unsupported_provider")
         for key, cap in (("max_attempts", 5), ("timeout_seconds", 7200), ("total_timeout_seconds", 14400)):
             if type(execution[key]) is not int or not 1 <= execution[key] <= cap:
@@ -189,6 +192,8 @@ def validate(body, root, *, for_registration=False):
         safety = {"require_approval": True, "allow_destructive_operations": False, **body.get("safety", {})}
         if type(safety["require_approval"]) is not bool or safety["allow_destructive_operations"] is not False:
             raise HarnessError("unsafe_safety_policy")
+        if type(execution.get("author_report", False)) is not bool: raise HarnessError("invalid_author_report")
+        if execution.get("author_report") and execution["runtime"] != "local": raise HarnessError("author_report_requires_local_runtime")
         deps = body.get("depends_on", [])
         if not isinstance(deps, list) or body["task_id"] in deps:
             raise HarnessError("invalid_dependencies")
@@ -559,7 +564,7 @@ class ManagedStore:
                     raise HarnessError("registered_route_requires_new_task")
                 if "providers" in body["execution"]:
                     raise HarnessError("provider_chain_requires_new_task")
-                choices = {"codex", "claude", "antigravity"} if orca_change else {"codex", "gms", "mock"}
+                choices = ORCA_PROVIDERS if orca_change else single()
                 if provider not in choices: raise HarnessError("unsupported_provider")
                 if orca_change:
                     review = json.loads(r["result"]).get("review_runtime")

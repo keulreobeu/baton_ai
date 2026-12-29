@@ -23,7 +23,7 @@ import uuid
 
 from .contracts import HarnessError
 from .execution import classify_error, redact, run_process
-from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, billing_findings, login_status
+from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, billing_findings, login_status, strip_env
 
 # Korea has no DST; zoneinfo needs tzdata, which Windows Python does not ship.
 KST = timezone(timedelta(hours=9), "KST")
@@ -206,7 +206,7 @@ class QuotaWindow:
         if command is None:
             return "BLOCKED_AUTH", "cli_not_installed"
         kind, reason = login_status(provider, command, lambda argv: self.runner(
-            argv, self.ping_cwd, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV))
+            argv, self.ping_cwd, AUTH_STATUS_TIMEOUT_SECONDS, strip_env()))
         return {None: None, "billing": "BLOCKED_BILLING"}.get(kind, "BLOCKED_AUTH"), reason
 
     # -- ping ----------------------------------------------------------------------------
@@ -333,7 +333,7 @@ class QuotaWindow:
         try:
             if argv is None:
                 raise FileNotFoundError(provider)
-            rc, stdout, stderr, stop = self.runner(argv, self.ping_cwd, int(cfg["timeout_seconds"]), STRIP_ENV)
+            rc, stdout, stderr, stop = self.runner(argv, self.ping_cwd, int(cfg["timeout_seconds"]), strip_env())
             state, reason = self.classify(provider, rc, stdout, stderr, stop)
         except FileNotFoundError:
             rc, state, reason = -1, "FAILED", "cli_not_installed"

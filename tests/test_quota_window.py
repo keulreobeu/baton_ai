@@ -11,7 +11,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from baton.quota_window import KST, STRIP_ENV, PersistError, QuotaWindow
+from baton.quota_window import KST, PersistError, QuotaWindow
+from baton.subscription import strip_env
 from baton import quota_window_cli
 
 AUTH_OK = {"claude": json.dumps({"loggedIn": True, "authMethod": "claude.ai"}), "codex": "Logged in using ChatGPT"}
@@ -155,8 +156,8 @@ class QuotaWindowTests(unittest.TestCase):
 
     def test_ping_strips_billing_variables(self):
         self.live().run("0700", apply=True)
-        self.assertTrue(all(set(STRIP_ENV) <= set(removed) for removed in self.runner.removed))
-        self.assertIn("ANTHROPIC_API_KEY", STRIP_ENV); self.assertIn("OPENAI_API_KEY", STRIP_ENV)
+        self.assertTrue(all(set(strip_env()) <= set(removed) for removed in self.runner.removed))
+        self.assertIn("ANTHROPIC_API_KEY", strip_env()); self.assertIn("OPENAI_API_KEY", strip_env())
 
     def test_ping_command_uses_small_model_outside_repositories(self):
         w = self.window()

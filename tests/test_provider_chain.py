@@ -13,14 +13,13 @@ from contextlib import redirect_stdout
 
 from baton.cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
 from baton.contracts import HarnessError
-from baton.execution import CodexCLIProvider, ExecutionResult, classify_error
+from baton.execution import CodexCLIProvider, ExecutionResult, RunRequest, classify_error
 from baton.isolation import git
 from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
 from baton.observability import normalize_usage
 from baton.orchestrator import Orchestrator
-from baton.subscription import (ANTIGRAVITY_STRIP_ENV, BILLING_ENV, STRIP_ENV, billing_findings, login_status,
-                                policy_findings, preflight)
+from baton.subscription import CLAUDE, CODEX, billing_findings, login_status, policy_findings, preflight, strip_env
 
 FAKE = r'''import json, os, sys
 from pathlib import Path
@@ -72,7 +71,7 @@ class Base(unittest.TestCase):
         self.temp = Path(temp.name).resolve()
         self.home = self.temp / "home"; self.home.mkdir()
         self.root = self.temp / "repo"; self.root.mkdir()
-        clean = {k: v for k, v in os.environ.items() if k not in ANTIGRAVITY_STRIP_ENV
+        clean = {k: v for k, v in os.environ.items() if k not in strip_env("antigravity")
                  and k not in {"CLAUDE_CONFIG_DIR", "CODEX_HOME"}}
         clean.update(HOME=str(self.home), USERPROFILE=str(self.home))
         patcher = patch.dict(os.environ, clean, clear=True); patcher.start(); self.addCleanup(patcher.stop)
@@ -104,7 +103,7 @@ class Base(unittest.TestCase):
 class CLIProviderTests(Base):
     def run_one(self, name, task=None):
         task = {"objective": "bounded task", **(task or {})}
-        return self.providers[name].execute(task, "context", self.root, lambda: None)
+        return self.providers[name].execute(RunRequest.from_task(task, "context", self.root, **{key[1:]: task[key] for key in task if key[0] == "_"}), lambda: None)
 
     def test_claude_gets_file_tools_only_and_its_own_login(self):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x", "OPENAI_BASE_URL": "x"}):
@@ -183,7 +182,7 @@ class CLIProviderTests(Base):
                 result = self.run_one(name)
                 self.assertEqual((result.status, result.error), ("error", expected))
                 self.assertNotIn("abcdefghijklmnop", result.summary)
-        stopped = self.providers["claude"].execute({"objective": "x"}, "", self.root, lambda: "cancel")
+        stopped = self.providers["claude"].execute(RunRequest.from_task({"objective": "x"}, "", self.root), lambda: "cancel")
         self.assertEqual((stopped.status, stopped.error), ("error", "cancel"))
 
     def test_subscription_limit_messages_are_quota_not_unknown(self):
@@ -266,9 +265,9 @@ class CLIProviderTests(Base):
         seen = []
         with patch("baton.cli_providers.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "", "", None)):
             for provider in (ClaudeCLIProvider(), AntigravityCLIProvider()):
-                with patch.object(provider, "_command", return_value=["x"]): provider.execute({"objective": "o"}, "", self.root, lambda: None)
+                with patch.object(provider, "_command", return_value=["x"]): provider.execute(RunRequest.from_task({"objective": "o"}, "", self.root), lambda: None)
         with patch("baton.execution.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "codex-cli 1.2.3", "", None)):
-            CodexCLIProvider("x").execute({"objective": "o"}, "", self.root, lambda: None)
+            CodexCLIProvider("x").execute(RunRequest.from_task({"objective": "o"}, "", self.root), lambda: None)
         self.assertEqual(seen, [5, 5, None, 5])
 
     def test_usage_is_normalized_without_claiming_completeness(self):
@@ -297,8 +296,8 @@ class SubscriptionTests(Base):
         self.assertEqual(len(self.calls(runs=False)), 3)
 
     def test_api_keys_and_base_urls_block_before_any_process(self):
-        for provider in ("claude", "codex"):
-            for name in BILLING_ENV[provider]:
+        for provider, checks in (("claude", CLAUDE), ("codex", CODEX)):
+            for name in checks.billing_env:
                 with self.subTest(name=name), patch.dict(os.environ, {name: ""}):
                     self.assertEqual(self.kind(provider), ("billing", name))
         for provider, value in (("claude", {"apiKeyHelper": "x"}), ("claude", {"env": {"ANTHROPIC_BASE_URL": "x"}}),
@@ -372,7 +371,7 @@ class SubscriptionTests(Base):
         found = billing_findings("claude", env=env, user_home=self.home)
         self.assertEqual(found, ["ANTHROPIC_API_KEY", "settings.env.ANTHROPIC_AUTH_TOKEN", "settings.apiKeyHelper"])
         self.assertEqual(policy_findings("codex", env=env, user_home=self.home), [])
-        self.assertTrue(set(STRIP_ENV) < set(ANTIGRAVITY_STRIP_ENV))
+        self.assertTrue(set(strip_env()) < set(strip_env("antigravity")))
         self.assertEqual(preflight("claude", lambda: self.fail("must not start"), None, env=env, user_home=self.home)[0], "billing")
 
 
@@ -541,15 +540,15 @@ class ProviderChainTests(Base):
         """A failed validation leaves files; the retry's quota must not hand them over silently."""
         for enabled, expected in ((False, "WAITING_FOR_PROVIDER"), (True, "REVIEW_REQUIRED")):
             calls = []
-            def claude(task, context, cwd, stop):
+            def claude(request, stop):
                 calls.append("claude")
                 if len(calls) == 1:
-                    (cwd / "tests/test_bad.py").write_text("import unittest\nclass B(unittest.TestCase):\n def test_b(self): self.fail()\n", encoding="utf-8")
+                    (request.cwd / "tests/test_bad.py").write_text("import unittest\nclass B(unittest.TestCase):\n def test_b(self): self.fail()\n", encoding="utf-8")
                     return ExecutionResult()
                 return ExecutionResult("error", "quota")
-            def codex(task, context, cwd, stop):
-                (cwd / "tests/test_bad.py").unlink(); return ExecutionResult()
-            fake = lambda call: type("Fake", (), {"execute": staticmethod(call)})()
+            def codex(request, stop):
+                (request.cwd / "tests/test_bad.py").unlink(); return ExecutionResult()
+            fake = lambda call: type("Fake", (), {"execute": staticmethod(call), "external_calls": False})()
             state, _, _ = self.run_chain(self.body(("claude", "codex"), continue_partial=enabled),
                                          {"claude": fake(claude), "codex": fake(codex)})
             self.assertEqual(state, expected)

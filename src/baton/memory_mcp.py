@@ -10,7 +10,7 @@ import sqlite3
 import uuid
 
 from .contracts import HarnessError, encode
-from .memory import AUTHORS, KINDS, TRUST
+from .memory import KINDS, TRUST, authors
 from .memory_cli import error_payload
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -219,7 +219,7 @@ def _parse(raw):
 
 def serve(store, *, author=None, session=None, stdin, stdout):
     """Serve newline-delimited frames; a bad frame is answered and the session continues."""
-    if author is not None and author not in AUTHORS:
+    if author is not None and author not in authors():
         raise HarnessError("memory_invalid_author")
     session = session or "mcp-" + uuid.uuid4().hex[:8]
     for raw in _frames(stdin):
