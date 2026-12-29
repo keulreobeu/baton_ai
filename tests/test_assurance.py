@@ -77,6 +77,28 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((len(profiles), len(set(profiles))), (3, 1))
         self.assertFalse(self.store.auto_commit_setting()["enabled"])
 
+    def test_upper_case_names_are_reviewed_and_committed_as_git_spells_them(self):
+        """Windows manifests are lower case; Git's names are not."""
+        from baton.auto_review import review_copy
+        for name in ("README.md", "Old.md"): (self.root / "tests" / name).write_text("one\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "upper case names")
+        class Mixed(Scripted):
+            def execute(self, task, context, cwd, stop):
+                tests = Path(cwd) / "tests"; (tests / "README.md").write_text("two\n", encoding="utf-8"); (tests / "Old.md").unlink()
+                (tests / "Docs").mkdir(); (tests / "Docs/NewFile.md").write_text("new\n", encoding="utf-8")
+                return super().execute(task, context, cwd, stop)
+        state, result, task = self.go(self.level("strict"), claude=Mixed("claude", self.log), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["clean_check"]["status"]), ("REVIEW_REQUIRED", "passed", "passed"), result)
+        names = ["tests/Docs/NewFile.md", "tests/Old.md", "tests/README.md", "tests/new.txt"]; tree = self.store.get(task)["worktree"]
+        with review_copy(self.store, task, tree, result["base_commit"], result["changed_files"]) as (copy, diff):
+            self.assertEqual(sorted(git(copy, "diff", "--cached", "--name-only", "HEAD").split()), names)
+        for name in names: self.assertIn(f"diff --git a/{name} b/{name}", diff)
+        with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
+        self.assertEqual(self.again(task, codex=self.scripted("codex", PASS))[0], "REVIEW_REQUIRED")
+        branch = self.answered(task)["commit"]["branch"]
+        self.assertEqual(sorted(git(self.root, "diff", "--name-only", "--no-renames", "HEAD", branch).split()), names)
+        self.assertEqual(git(tree, "status", "--porcelain"), "")
+
     def test_direct_approval_needs_the_validated_files_and_a_level(self):
         _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
         file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; file.write_text("by hand", encoding="utf-8")

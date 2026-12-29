@@ -8,8 +8,8 @@ import re
 import subprocess
 import tempfile
 
-from .contracts import HarnessError, SECRET, SENSITIVE_FIELDS, digest, identifier, safe
-from .isolation import check_scope, git, snapshot
+from .contracts import HarnessError, SECRET, SENSITIVE_FIELDS, canonical_path, digest, identifier, safe
+from .isolation import check_scope, git, git_names, snapshot
 
 
 # Python is judged by the AST below: URL text in code is usually a template or fixture.
@@ -96,7 +96,8 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     if result.get("validation_passed") is not True or not isinstance(expected, dict) or not isinstance(base, str):
         raise HarnessError("autocommit_requires_validation")
     if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
-    check_scope(task, expected); names = eligible_paths(expected)
+    check_scope(task, expected); keys = eligible_paths(expected)
+    spelled = git_names(root, base); names = [spelled.get(key, key) for key in keys]  # Git compares the case of names
     receipt = _receipt(task_id, base, expected)
     trailer = "Harness-Receipt: " + receipt
     head = git(root, "rev-parse", "HEAD").strip()
@@ -146,7 +147,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         _command(root, ["read-tree", "HEAD"], env)
         _command(root, ["add", *(["--force"] if direct else []), "--pathspec-from-file=" + str(paths), "--pathspec-file-nul"], env)
         staged = _command(root, ["diff", "--cached", "--name-only", "--no-renames", "-z"], env).split("\0")
-        if set(staged) - {""} != set(names): raise HarnessError("autocommit_manifest_mismatch")
+        if {canonical_path(root, name) for name in staged if name} != set(keys): raise HarnessError("autocommit_manifest_mismatch")
         # Recheck after staging to detect edits during Git add/hook preparation.
         if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
         if not direct: _command(root, ["diff", "--cached", "--check"], env)

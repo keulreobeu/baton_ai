@@ -35,6 +35,8 @@ Linux에서 원래 실패하는 4개 모듈은 `test_verification_shadow`, `test
   전에 띄운 자식이 그룹 밖에 남았다. GitHub의 Windows 시험은 venv가 아니라 드러나지 않았다. 프로그램을 멈춘 상태로 만들어 그룹에 넣은 뒤
   시작하도록 고쳤다. 5749bb8을 같은 PC에서 확인했다: 실패하던 시험 3회, `test_provider_chain` 35개, `test_harness_operations` 10개,
   `test_managed_providers` 20개 통과, 남은 프로세스 없음, 연습 Task 두 개의 승인 가능 표시.
+- PR 33의 자동 검토(Codex)가 찾았다. Windows의 변경 목록은 소문자 이름이라, `README.md`처럼 대문자가 든 파일을 바꾸면 교차 검토가
+  `review_material_incomplete`로 멈췄다. 새 파일의 대문자도 사라질 수 있었고 승인 커밋도 같은 이름을 썼다. Git이 쓰는 이름을 그대로 쓰도록 고쳤다.
 
 Codex를 작성자로 쓰는 실제 실행과 고친 뒤의 재실행은 아직 하지 않았다.
 

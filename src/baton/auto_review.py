@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -16,7 +17,7 @@ import uuid
 
 from .contracts import HarnessError, digest
 from .execution import codex_prompt, redact
-from .isolation import git, repository_lock, snapshot
+from .isolation import git, git_names, repository_lock, snapshot
 
 MAX_FIX_ROUNDS = 2
 MAX_DIFF_BYTES = 80_000  # the whole prompt must fit execution.MAX_OUTPUT, or its end would be cut
@@ -61,7 +62,7 @@ def _check_staged(target, manifest):
     for entry in _raw(target, "ls-files", "--stage", "-z").split(b"\0"):
         if entry:
             meta, name = entry.split(b"\t", 1)
-            staged[name.decode("utf-8", errors="replace")] = meta.split()[1].decode("ascii")
+            staged[os.path.normcase(name.decode("utf-8", errors="replace")).replace("\\", "/")] = meta.split()[1].decode("ascii")
     for name, value in manifest.items():
         if value == "deleted": continue
         data, blob = (target / name).read_bytes(), staged.get(name)
@@ -76,8 +77,9 @@ def _check_staged(target, manifest):
 
 def fill(target, source, base, manifest):
     """Copy exactly `manifest` from `source` into the clean worktree `target` and stage it."""
+    spelled = git_names(source, base) if manifest else {}  # a new file must not lose its upper case letters
     for name in sorted(manifest, key=lambda name: manifest[name] != "deleted"):  # a file may replace a directory
-        origin, copy = Path(source) / name, target / name
+        origin, copy = Path(source) / spelled.get(name, name), target / spelled.get(name, name)
         if any(path.is_symlink() for path in (origin, *origin.parents) if path.is_relative_to(source) and path != Path(source)):
             raise HarnessError("review_copy_unavailable")
         if manifest[name] == "deleted":
