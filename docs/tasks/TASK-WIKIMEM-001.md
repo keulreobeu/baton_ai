@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/WIKIMEM-001.md"]
 plan = "docs/plans/swap-ports.md"
 adr = "docs/adr/ADR-SWAP-001.md"
-scope = ["README.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/specs/WIKIMEM-001.md", "docs/tasks/TASK-WIKIMEM-001.md", "docs/tasks/current.md", "docs/validation/wiki-memory.md", "docs/wiki-drafts/BATON-ARCHITECTURE.md", "docs/wiki-drafts/BATON-DECISIONS.md", "docs/wiki-drafts/BATON-GOAL.md", "docs/wiki-drafts/BATON-SDD.md", "src/baton/knowledge.py", "src/baton/knowledge_use.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/wiki.py", "src/baton/wiki_cli.py", "src/baton/wiki_contracts.py", "src/baton/wiki_home.py", "src/baton/wiki_promote.py", "tests/test_adapter_contract.py", "tests/test_wiki_memory.py"]
+scope = ["README.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/specs/WIKIMEM-001.md", "docs/tasks/TASK-WIKIMEM-001.md", "docs/tasks/current.md", "docs/validation/wiki-memory.md", "docs/wiki-drafts/BATON-ARCHITECTURE.md", "docs/wiki-drafts/BATON-DECISIONS.md", "docs/wiki-drafts/BATON-GOAL.md", "docs/wiki-drafts/BATON-SDD.md", "docs/wiki/pages/.gitattributes", "docs/wiki/pages/WIKI-023BD50185C0688E.md", "docs/wiki/pages/WIKI-3FB53C0851E7BFA1.md", "docs/wiki/pages/WIKI-8E91442F159C0476.md", "docs/wiki/pages/WIKI-A6D8025A58AE5004.md", "src/baton/knowledge.py", "src/baton/knowledge_use.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/wiki.py", "src/baton/wiki_cli.py", "src/baton/wiki_contracts.py", "src/baton/wiki_home.py", "src/baton/wiki_promote.py", "tests/test_adapter_contract.py", "tests/test_wiki_memory.py"]
 acs = ["WIKIMEM-001-AC-01", "WIKIMEM-001-AC-02", "WIKIMEM-001-AC-03", "WIKIMEM-001-AC-04", "WIKIMEM-001-AC-05", "WIKIMEM-001-AC-06", "WIKIMEM-001-AC-07", "WIKIMEM-001-AC-08", "WIKIMEM-001-AC-09", "WIKIMEM-001-AC-10", "WIKIMEM-001-AC-11", "WIKIMEM-001-AC-12"]
 ```
 
@@ -17,6 +17,7 @@ acs = ["WIKIMEM-001-AC-01", "WIKIMEM-001-AC-02", "WIKIMEM-001-AC-03", "WIKIMEM-0
 
 - 2026-12-29: WIKIMEM-001의 구현을 요청하고, 저장해 둔 대화 기록, 코드, 설계, 구현 현황, 목표, SDD 문서를 위키를 만들 때 미리 넣을 수 있는지 물었다.
 - 2026-12-29: 결정 카드 "기존 문서를 위키 공유 메모리에 어떻게 넣을까요?"에서 "원본은 검색, 요약만 위키 문서로"를 골랐다. 계약 개정 2의 REQ-05는 이 선택을 옮긴 것이다.
+- 2026-12-30 (KST): 결정 카드 "요약 초안 4개를 위키에 올릴까요?"에서 "4개 모두 올리기"를 골랐다. 소유자는 `keulreobeu`다.
 
 ## Route
 
@@ -39,7 +40,6 @@ AI 자동 선택(SELECT-001)과 `orchestrator.py`, `managed.py`, `managed_cli.py
 
 ## 남은 일
 
-- 요약 초안 4개(`docs/wiki-drafts`)의 사용자 승인과 게시
 - 대화에서 정한 내용 가운데 저장소에 없는 것의 정리
 - Windows CI, 다른 공급자의 독립 검토
 
