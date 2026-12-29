@@ -122,13 +122,48 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((state, result["clean_check"]["status"], self.log), ("REVIEW_REQUIRED", "passed", []))  # the passed review still counts
         # Other files make both stale, and a quick validation runs neither again.
         (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
-        Orchestrator(self.store, {}).verify(task, stage="in_progress"); self.evidence(task)
+        for stage in ("in_progress", "checkpoint"):
+            Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}).verify(task, stage=stage); self.assertEqual(self.log, [])
+        self.assertEqual([i["clean_check"]["status"] for i in inbox.pending(self.store)], ["stale"])
+        self.evidence(task)
         with self.assertRaisesRegex(HarnessError, "auto_review_not_passed"): self.approve(task)
         with self.store.tx() as c:
             row = json.loads(self.store.row(c, task)["result"])
             row["auto_review"].update(status="passed", manifest_hash=assurance.manifest_hash(row["changed_files"], row["base_commit"]))
             c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
         with self.assertRaisesRegex(HarnessError, "clean_check_not_passed"): self.approve(task)
+
+    def test_a_clean_check_proves_nothing_without_real_checks(self):
+        run = Orchestrator.validate
+        def writes(copy, checks): (copy / "tests/extra.txt").write_text("x", encoding="utf-8"); return checks
+        for name, second, reason in (("files", writes, "checks_changed_files"), ("none", lambda copy, checks: [], "validation_not_run"),
+                                     ("not_run", lambda copy, checks: [{**checks[0], "planner": {"actual_status": "not_run"}}], "validation_not_run")):
+            trees = []
+            def fake(runner, task, tree, *args, **kwargs):
+                trees.append(tree); checks = run(runner, task, tree, *args, **kwargs)
+                return second(Path(tree), checks) if len(trees) == 2 else checks
+            with self.subTest(name), patch.object(Orchestrator, "validate", fake):
+                _, result, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+                self.assertEqual((result["clean_check"]["status"], result["clean_check"]["reason"]), ("stopped", reason))
+                self.evidence(task); self.assertEqual((self.item(task)["unavailable"]["approve"], self.item(task)["next_step"]), ("clean_check_not_passed", "validate"))
+
+    def test_files_that_return_to_the_reviewed_ones_are_reviewed_again(self):
+        _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; old = file.read_bytes(); file.write_text("other", encoding="utf-8")
+        runner = Orchestrator(self.store, {}); runner.verify(task, stage="in_progress")
+        file.write_bytes(old); runner.verify(task, stage="in_progress"); self.evidence(task)
+        with self.assertRaisesRegex(HarnessError, "auto_review_not_passed"): self.approve(task)
+        self.log.clear(); before = self.store.get(task)["result"]["metrics_run_id"]
+        _, result = self.again(task, codex=self.scripted("codex", PASS))
+        self.assertEqual((self.roles(), result["auto_review"]["status"]), ([("codex", "review")], "passed"))
+        self.assertEqual(self.store.export(task)["measurement"]["provider_invocations"], 3); self.assertEqual(result["metrics_run_id"], before)
+
+    def test_the_next_step_is_shown_when_nothing_else_helps(self):
+        quota = self.scripted("claude"); quota.execute = lambda *a: ExecutionResult("error", "quota")
+        _, _, task = self.go(self.level("strict"), claude=quota, codex=self.scripted("codex"))
+        self.assertEqual((self.item(task)["auto_review"]["reason"], self.item(task)["next_step"]), ("no_independent_reviewer", "new_task"))
+        _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
+        self.assertEqual(self.item(task)["next_step"], "edit")
 
     def test_findings_on_the_same_files_are_not_asked_again(self):
         _, _, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
@@ -153,6 +188,9 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((item["assurance"], item["advice"]["level"], item["advice"]["reasons"]), ("fast", "standard", ["tests"]))
         self.assertEqual(self.store.get(task)["task"]["execution"]["assurance"], "fast")
         self.assertEqual(self.store.configure(task, assurance="standard")["task"]["execution"]["review_providers"], [{"provider": "claude"}, {"provider": "codex"}])
+        self.evidence(task)
+        self.assertEqual((self.item(task)["unavailable"], self.item(task)["next_step"]), ({"approve": "auto_review_missing"}, "validate"))
+        with self.assertRaisesRegex(HarnessError, "auto_review_missing"): self.approve(task)
         for level in ("standard", "fast"):
             with self.assertRaisesRegex(HarnessError, "assurance_can_only_be_raised"): self.store.configure(task, assurance=level)
         _, result = self.again(task, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
@@ -163,20 +201,35 @@ class AssuranceTests(AutoReviewTests):
         _, _, plain = self.go({**self.body(("claude",)), "task_id": "PLAIN"}, claude=self.scripted("claude"))
         self.assertIsNone(self.item(plain)["advice"])
         with self.assertRaisesRegex(HarnessError, "review_requires_another_provider"): self.store.configure(plain, assurance="standard")
+        _, _, alone = self.go(self.level("fast", ("claude",)), claude=self.scripted("claude"))
+        self.assertEqual([self.item(alone)["advice"][key] for key in ("level", "possible", "validate")], ["standard", False, False])
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual([self.item(task)["advice"][key] for key in ("possible", "validate")], [True, True])
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET state='INTERRUPTED' WHERE id=?", (task,))
+        self.assertEqual([self.item(task)["advice"][key] for key in ("possible", "validate")], [True, False])
 
     def test_what_counts_as_large_or_sensitive(self):
         for name, areas in (("src/app.py", []), ("src/author.py", []), ("src/latest.py", []), ("tests/new.txt", ["tests"]), ("web/app.spec.ts", ["tests"]),
                             ("src/userLogin.ts", ["auth"]), ("app/auth/views.py", ["auth"]), ("db/0001_add.py", ["database"]), ("a/schema.sql", ["database"]),
                             (".github/workflows/x.yml", ["ci"]), (".gitlab-ci.yml", ["ci"])):
             self.assertEqual(assurance.touched(name), areas, name)
-        task = {"execution": {"assurance": "fast"}}; base = git(self.root, "rev-parse", "HEAD").strip()
-        def ask(files):
+        base = git(self.root, "rev-parse", "HEAD").strip()
+        row = {"task": {"execution": {"assurance": "fast"}}, "worktree": str(self.root), "result": {"base_commit": base}, "state": "FAILED", "lease": None}
+        def ask(files, key=str):
             for name, text in files.items(): (self.root / name).write_text(text, encoding="utf-8")
-            result = assurance.advice(task, self.root, base, dict.fromkeys(files, "x"))
+            result = assurance.advice(row, self.root, dict.fromkeys(map(key, files), "x"))
             for name in files: (self.root / name).unlink()
             return result and (result["reasons"], result["lines"])
         self.assertIsNone(ask({"a.py": "x\n" * 79})); self.assertEqual(ask({"a.py": "x\n" * 80}), (["many_lines"], 80))
         self.assertIsNone(ask({"a.py": "", "b.py": ""})); self.assertEqual(ask({"a.py": "", "b.py": "", "c.py": ""}), (["many_files"], 0))
+        # Tracked files count by their diff alone, also when the snapshot lowered their names as on Windows.
+        (self.root / "Guide.md").write_text("x\n" * 200, encoding="utf-8"); (self.root / "userLogin.md").write_text("a", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "long"); row["result"]["base_commit"] = git(self.root, "rev-parse", "HEAD").strip()
+        with patch.object(assurance, "canonical_path", lambda root, name: name.lower()):
+            (self.root / "Guide.md").write_text("x\n" * 199 + "y\n", encoding="utf-8")
+            self.assertEqual(assurance.measured(self.root, row["result"]["base_commit"], {"guide.md": "x"}), (["Guide.md"], 2))
+            self.assertIsNone(assurance.advice(row, self.root, {"guide.md": "x"}))
+            self.assertEqual(ask({"userLogin.md": "b"}, str.lower)[0], ["auth"])
 
     # -- the page
 
@@ -219,6 +272,10 @@ class AssuranceTests(AutoReviewTests):
             self.assertEqual(self.call(server, path, inside=False)[0], 404, path)
         self.assertEqual(self.call(server, "/static/gms.js")[0], 404); self.assertEqual(self.call(server, "/../rd.py")[0], 404)
         self.assertEqual(self.call(server, "/api/state", Host="evil.example")[0], 421)
+        self.assertEqual(self.call(server, "/api/answer", good, Host="evil.example")[0], 421)
+        c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20)
+        c.request("POST", f"/{server.secret}/api/answer", "[" * 16000, {"Content-Type": "application/json", "Origin": server.origin, "X-Baton-CSRF": server.csrf_token})
+        self.assertEqual(c.getresponse().status, 400); c.close()
         self.assertEqual(self.call(server, "/api/answer", good, Origin="http://evil.example")[0], 403)
         self.assertEqual(self.call(server, "/api/answer", good, X_Baton_CSRF="wrong")[0], 403)
         self.assertEqual(self.call(server, "/api/answer", good, inside=False)[0], 404)
@@ -232,19 +289,19 @@ class AssuranceTests(AutoReviewTests):
         (self.root / "bench").mkdir(); (self.root / "bench/e.py").write_text("import json\nprint(json.dumps({'s': len(open('tests/new.txt').read()) if __import__('os').path.exists('tests/new.txt') else 0}))\n", encoding="utf-8")
         git(self.root, "add", "."); git(self.root, "commit", "-m", "bench")
         class Both:
-            def __init__(self, usage): self.usage = usage
+            def __init__(self, usage, flags=()): self.usage, self.flags = usage, list(flags)
             def execute(self, task, context, cwd, stop):
                 if self.usage: task["_usage_sink"]({"usage": self.usage})
                 if task.get("_review"): return ExecutionResult(summary=json.dumps({"cause": "measurement", "reason": "r"}))
                 (Path(cwd) / "tests/new.txt").write_text("longer", encoding="utf-8")
-                return ExecutionResult(summary=json.dumps({"hypothesis": "h", "change": "c"}))
+                return ExecutionResult(summary=json.dumps({"hypothesis": "h", "change": "c"}), measurement={"flags": self.flags})
         experiments.create({"experiment_id": "EXP-1", "objective": "o", "metric": {"name": "s", "direction": "max", "noise": 0}, "scope": {"allowed_paths": ["tests"]},
                             "evaluation": {"argv": ["python", "bench/e.py"]}, "proposer": {"provider": "codex"}, "critic": {"provider": "claude"}})
-        rd.run(experiments, {"codex": Both({"input_tokens": 10, "output_tokens": 2}), "claude": Both(None)}, "EXP-1")
+        rd.run(experiments, {"codex": Both({"input_tokens": 10, "output_tokens": 2}, ["incomplete_turn"]), "claude": Both(None)}, "EXP-1")
         server = self.page(); _, shown = self.call(server, "/api/state")
         item, = shown["experiments"]; waiting, = shown["pending_experiments"]
         self.assertEqual((item["baseline"], item["best"]["score"], [n["score"] for n in item["nodes"]], waiting["reason"]), (0, 6, [6], "measurement_suspected"))
-        self.assertEqual(item["usage"], {"codex": {"calls": 1, "unclear": 0, "input": 10, "output": 2}, "claude": {"calls": 2, "unclear": 2, "input": 0, "output": 0}})
+        self.assertEqual(item["usage"], {"codex": {"calls": 1, "unclear": 1, "input": 10, "output": 2}, "claude": {"calls": 2, "unclear": 2, "input": 0, "output": 0}})
         status, done = self.call(server, "/api/answer", {"experiment": "EXP-1", "answer": "promote", "token": waiting["token"]})
         self.assertEqual((status, done["state"], Path(done["draft"]["task"]).is_file()), (200, "closed", True))
 
@@ -259,6 +316,19 @@ class AssuranceTests(AutoReviewTests):
                 task["_usage_sink"]({"provider": "claude", "request_local_id": "turn-1", **claude}); return super().execute(task, context, cwd, stop)
         _, _, task = self.go(self.level("fast"), claude=Prints("claude", self.log), codex=self.scripted("codex"))
         self.assertEqual(dashboard.token_counts(self.store.directory)[task], {"claude": {"calls": 1, "unclear": 0, "input": 100, "output": 7}})
+        from baton.observability import MetricsStore
+        metrics = MetricsStore(self.store.directory)
+        def record(name, flags, *observations):
+            ids = metrics.begin({"id": name, "attempt": 1, "task": self.store.get(task)["task"], "result": {}}, self.root); call = metrics.invocation(ids, "claude")
+            last = None
+            for tokens in observations:
+                last = metrics.usage(ids, call, {"provider": "claude", "request_local_id": "turn-1", "usage": {**claude["usage"], "output_tokens": tokens},
+                                                 **({"supersedes_event_id": last} if last else {})})
+            metrics.end_invocation(ids, call, ExecutionResult(measurement={"flags": flags}), 1)
+            return dashboard.token_counts(self.store.directory)[name]["claude"]
+        self.assertEqual(record("REVISED", [], 5, 8), {"calls": 1, "unclear": 0, "input": 100, "output": 8})
+        self.assertEqual(record("CUT", ["incomplete_turn"], 5), {"calls": 1, "unclear": 1, "input": 100, "output": 5})
+        self.store.observe(task, "no_such_action"); self.assertEqual(dashboard.unrecorded(self.store), {task})
         (self.store.directory / "metrics.sqlite3").write_bytes(b"broken" * 100)
         self.assertIsNone(dashboard.token_counts(self.store.directory))
 

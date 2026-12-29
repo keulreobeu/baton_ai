@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import webbrowser
 
-from . import inbox, rd
+from . import assurance, inbox, rd
 from .contracts import HarnessError, identifier
 from .http_helpers import MAX_REQUEST_BYTES, STATIC_ROOT, LocalPageHandler, discard_rejected_body
 from .isolation import process_alive
@@ -52,16 +52,23 @@ def token_counts(directory):
         return None
 
 
-def _task(row, usage):
+def unrecorded(store):
+    """The Tasks whose measurement failed at some time: their numbers are not whole."""
+    with store.tx() as c:
+        return {row[0].split(":", 1)[1] for row in c.execute("SELECT key FROM managed_settings WHERE key LIKE 'metrics_error:%'")}
+
+
+def _task(row, usage, lost):
     execution, result = row["task"]["execution"], row["result"]
     review, clean, wait = (result.get(key) if isinstance(result.get(key), dict) else {} for key in ("auto_review", "clean_check", "quota_wait"))
     return {"task": row["id"], "state": row["state"], "objective": row["task"]["objective"][:SHOWN_TEXT],
             "assurance": execution.get("assurance"), "providers": [entry["provider"] for entry in execution.get("providers", [])] or [execution["preferred_provider"]],
             "authors": result.get("author_providers") or [], "attempt": row["attempt"], "max_attempts": execution["max_attempts"],
             "running": bool(row["lease"]) and (execution.get("runtime") == "orca" or process_alive(row["pid"])),
-            "tests_passed": result.get("validation_passed") is True, "review": review.get("status"), "clean_check": clean.get("status"),
+            "tests_passed": result.get("validation_passed") is True, "review": review.get("status"), "clean_check": assurance.standing(clean or None, result),
             "resume_at": wait.get("resume_at") if wait.get("status") == "waiting" else None,
-            "reason": result.get("reason"), "usage": None if usage is None else usage.get(row["id"], {})}
+            "reason": result.get("reason"), "usage": None if usage is None else usage.get(row["id"], {}),
+            "usage_incomplete": row["id"] in lost}
 
 
 def _experiment(row):
@@ -79,9 +86,9 @@ def state(store, experiments, by):
     rows = [store.get(item["id"]) for item in store.tasks()]
     rows.sort(key=lambda row: row["state"] in TERMINAL)  # stable: the rest keeps its priority order
     trials = [experiments.get(name) for name in experiments.names()]
-    usage = token_counts(store.directory)
+    usage, lost = token_counts(store.directory), unrecorded(store)
     return {"by": by, "pending": inbox.pending(store), "pending_experiments": rd.pending(experiments),
-            "tasks": [_task(row, usage) for row in rows[:SHOWN_TASKS]], "tasks_hidden": max(0, len(rows) - SHOWN_TASKS),
+            "tasks": [_task(row, usage, lost) for row in rows[:SHOWN_TASKS]], "tasks_hidden": max(0, len(rows) - SHOWN_TASKS),
             "experiments": [_experiment(row) for row in trials]}
 
 
@@ -149,7 +156,7 @@ class _Handler(LocalPageHandler):
             length = int(self.headers.get("Content-Length") or -1)
             if self.headers.get_content_type() != "application/json" or not 0 < length <= MAX_REQUEST_BYTES: return None
             value = json.loads(self.rfile.read(length).decode("utf-8"))
-        except (ValueError, OSError):
+        except (ValueError, OSError, RecursionError):
             return None
         names = {"answer", "token"}
         if not isinstance(value, dict) or set(value) not in (names | {"task"}, names | {"experiment"}): return None

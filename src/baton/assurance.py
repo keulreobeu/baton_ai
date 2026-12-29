@@ -1,7 +1,7 @@
 """POLICY-001: how strictly one Task is checked, chosen by a person.
 
 fast: the Task's tests. standard: also one review by a provider that did not write the change.
-strict: also the same tests in a new worktree that holds only the change; approval needs both.
+strict: also the same tests in a new worktree that holds only the change; approval needs both to pass.
 Without a level a Task behaves as before. Nothing here changes a chosen level; it only advises.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 from .auto_review import manifest_hash
-from .contracts import HarnessError
+from .contracts import HarnessError, canonical_path
 from .isolation import git
 
 LEVELS = ("fast", "standard", "strict")
@@ -40,14 +40,31 @@ def raised(execution, level):
     return {**execution, "assurance": level}
 
 
+def standing(record, result):
+    """The status of a stored record, or `stale` when it is about other files than the validated ones."""
+    if not isinstance(record, dict): return None
+    return record.get("status") if record.get("manifest_hash") == manifest_hash(result.get("changed_files"), result.get("base_commit")) else "stale"
+
+
 def gap(task, result):
-    """Why a strict result cannot be approved yet, or None. Both records must be about the validated files."""
-    if task["execution"].get("assurance") != "strict": return None
-    identity = manifest_hash(result.get("changed_files"), result.get("base_commit"))
-    for name, reason in (("auto_review", "auto_review_not_passed"), ("clean_check", "clean_check_not_passed")):
-        record = result.get(name)
-        if not isinstance(record, dict) or record.get("status") != "passed" or record.get("manifest_hash") != identity: return reason
+    """Why a result of a chosen level cannot be approved yet, or None. Records count only for the validated files."""
+    level = task["execution"].get("assurance")
+    review = standing(result.get("auto_review"), result)
+    if level == "standard" and review in {None, "stale"}: return "auto_review_missing"  # its outcome is a person's choice
+    if level == "strict":
+        if review != "passed": return "auto_review_not_passed"
+        if standing(result.get("clean_check"), result) != "passed": return "clean_check_not_passed"
     return None
+
+
+def next_step(task, result):
+    """What a person can do about `gap`: `validate`, `edit` the files first, or `new_task`."""
+    reason = gap(task, result)
+    if reason is None: return None
+    if reason == "auto_review_not_passed":
+        if standing(result.get("auto_review"), result) in {"unresolved", "changes_requested"}: return "edit"
+        if result["auto_review"] and result["auto_review"].get("reason") == "no_independent_reviewer": return "new_task"
+    return "validate"
 
 
 def touched(name):
@@ -63,27 +80,40 @@ def touched(name):
     return areas
 
 
-def changed_lines(tree, base, files):
-    """Added plus removed lines; content that is not text, or is very large, counts as many lines."""
-    total, tracked = 0, set()
+def measured(tree, base, files):
+    """(real names, added plus removed lines) of `files`, whose names a snapshot has normalized for the platform.
+
+    Content that is not text, or is very large, counts as many lines.
+    """
+    root, names, total = Path(tree), [], 0
     for record in git(tree, "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base).split("\0"):
         if record:
-            added, removed, name = record.split("\t", 2); tracked.add(name)
-            total += MANY_LINES if added == "-" else int(added) + int(removed)
-    for name in files:
-        path = Path(tree) / name
-        if name in tracked or files[name] == "deleted" or not path.is_file(): continue
-        data = path.read_bytes() if path.stat().st_size <= MAX_COUNTED_BYTES else b"\0"
-        total += MANY_LINES if b"\0" in data else len(data.splitlines())
-    return total
+            added, removed, name = record.split("\t", 2)
+            if canonical_path(root, name) in files:
+                names.append(name); total += MANY_LINES if added == "-" else int(added) + int(removed)
+    for name in git(tree, "ls-files", "--others", "-z").split("\0"):
+        if name and name not in names and canonical_path(root, name) in files and (root / name).is_file():
+            data = (root / name).read_bytes() if (root / name).stat().st_size <= MAX_COUNTED_BYTES else b"\0"
+            names.append(name); total += MANY_LINES if b"\0" in data else len(data.splitlines())
+    return names, total
 
 
-def advice(task, tree, base, files):
-    """{level, reasons, files, lines} when a higher level is worth it, else None. Never applied by itself."""
-    level = task["execution"].get("assurance")
-    if level not in LEVELS[:-1] or not files or not tree: return None
-    try: lines = changed_lines(tree, base or "HEAD", files)
-    except (HarnessError, OSError, ValueError): lines = None
+def advice(row, root, files):
+    """{level, reasons, files, lines, possible, validate} when a higher level is worth it, else None.
+
+    Never applied by itself. `possible` is false when this Task lists nobody who could review, and
+    `validate` says whether the missing checks can be asked for in the present state.
+    """
+    task = row["task"]; level = task["execution"].get("assurance")
+    if level not in LEVELS[:-1] or not files or not row["worktree"]: return None
+    try: names, lines = measured(row["worktree"], row["result"].get("base_commit") or "HEAD", files)
+    except (HarnessError, OSError, ValueError): names, lines = list(files), None
     reasons = [*(["many_files"] if len(files) >= MANY_FILES else []), *(["many_lines"] if lines is not None and lines >= MANY_LINES else []),
-               *sorted({area for name in files for area in touched(name)})]
-    return {"level": LEVELS[LEVELS.index(level) + 1], "reasons": reasons, "files": len(files), "lines": lines} if reasons else None
+               *sorted({area for name in names for area in touched(name)})]
+    if not reasons: return None
+    from .managed import validate
+    higher = LEVELS[LEVELS.index(level) + 1]
+    try: validate({**task, "execution": raised(task["execution"], higher)}, root); possible = True
+    except HarnessError: possible = False
+    return {"level": higher, "reasons": reasons, "files": len(files), "lines": lines, "possible": possible,
+            "validate": possible and not row["lease"] and row["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}}

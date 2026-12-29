@@ -2687,6 +2687,18 @@
           "tests": [
             {
               "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_clean_check_proves_nothing_without_real_checks"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_files_that_return_to_the_reviewed_ones_are_reviewed_again"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_next_step_is_shown_when_nothing_else_helps"
+            },
+            {
+              "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_strict_repeats_the_checks_in_a_new_folder"
             },
             {

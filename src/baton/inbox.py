@@ -103,10 +103,11 @@ def _describe(store, row):
             "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
             if isinstance(review, dict) else None,
             "assurance": row["task"]["execution"].get("assurance"),
-            "clean_check": {key: clean.get(key) for key in ("status", "reason")} if isinstance(clean, dict) else None,
-            "advice": assurance.advice(row["task"], row["worktree"], result.get("base_commit"), files),
+            "clean_check": {"status": assurance.standing(clean, result), "reason": clean.get("reason")} if isinstance(clean, dict) else None,
+            "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
+            "next_step": assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
             "answers": {name: ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 

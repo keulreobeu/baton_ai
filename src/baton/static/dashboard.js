@@ -15,7 +15,7 @@
     answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
       promote: "Task 초안으로 저장", stop: "실험 마침" },
     reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
-      validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
+      validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
       clean_check_not_passed: "새 폴더 확인을 통과해야 합니다", independent_review_required: "독립 검토 증거가 필요합니다", validation_required: "테스트 통과가 필요합니다",
       integration_evidence_required: "통합 증거가 필요합니다", official_v3_unresolved: "실패한 전체 검증이 남아 있습니다", execution_budget_exhausted: "실행 횟수나 시간을 다 썼습니다",
       provider_chain_exhausted: "쓸 수 있는 공급자가 없습니다", quota: "구독 한도에 걸렸습니다", auth: "로그인이 필요합니다", checkpoint: "중간 점검 지점입니다", experiment_limit: "실험 횟수를 다 썼습니다",
@@ -110,9 +110,18 @@
     if (item.auto_review && item.auto_review.findings && item.auto_review.findings.length) {
       box.append(make("p", "검토 지적"), list(item.auto_review.findings.map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`)));
     }
+    const command = (value) => make("code", value);
     if (item.advice) {
-      const note = make("p", `${item.advice.reasons.map((r) => say("area", r)).join(", ")} 때문에 '${say("level", item.advice.level)}' 강도를 권합니다. 올리려면 명령을 실행하세요: `, "advice");
-      note.append(make("code", `baton assurance --task ${item.task} --value ${item.advice.level}`), document.createTextNode(" 그다음 "), make("code", `baton validate --task ${item.task}`));
+      const note = make("p", `${item.advice.reasons.map((r) => say("area", r)).join(", ")} 변경이라 '${say("level", item.advice.level)}' 강도를 권합니다. `, "advice");
+      if (item.advice.possible) {
+        note.append("올리려면 명령을 실행하세요: ", command(`baton assurance --task ${item.task} --value ${item.advice.level}`));
+        if (item.advice.validate) note.append(" 그다음 ", command(`baton validate --task ${item.task}`));
+      } else note.append("이 Task에는 검토할 다른 공급자가 없어 새 Task로 등록해야 합니다.");
+      box.append(note);
+    }
+    if (item.next_step) {
+      const note = make("p", { validate: "빠진 확인을 받으려면 ", edit: "작업 폴더에서 지적을 고친 뒤 ", new_task: "검토할 공급자가 남지 않았습니다. 새 Task로 등록하고 검토자를 따로 적어 주세요." }[item.next_step], "advice");
+      if (item.next_step !== "new_task") note.append(command(`baton validate --task ${item.task}`), " 명령을 실행하세요. 검토 공급자의 모델을 부를 수 있습니다.");
       box.append(note);
     }
     box.append(answers(item, { task: item.task }));
@@ -137,7 +146,7 @@
     const name = make("div", item.task); name.append(make("small", item.objective));
     const checks = [item.tests_passed ? "테스트 통과" : null, item.review ? `검토 ${say("check", item.review)}` : null, item.clean_check ? `새 폴더 ${say("check", item.clean_check)}` : null];
     return [name, `${say("state", item.state)}${when(item.resume_at)}`, item.assurance ? say("level", item.assurance) : "지정 안 함",
-      `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})`, checks.filter(Boolean).join(", ") || "없음", tokens(item.usage)];
+      `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})`, checks.filter(Boolean).join(", ") || "없음", `${tokens(item.usage)}${item.usage_incomplete ? " (일부 기록 실패)" : ""}`];
   }
 
   function experiment(item) {
