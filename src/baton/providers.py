@@ -57,7 +57,7 @@ def registry(*specs: ProviderSpec) -> dict[str, ProviderSpec]:
         if getattr(spec.adapter, "external_calls", True) is not False and not callable(getattr(spec.adapter, "preflight", None)):
             raise HarnessError("provider_preflight_required")
         # GMS, the one paid exception, sits behind its own switch; everything else proves a subscription login.
-        if getattr(spec.adapter, "external_calls", True) is not False and spec.subscription is None and not spec.opt_in:
+        if getattr(spec.adapter, "external_calls", True) is not False and spec.subscription is None and not (spec.adapter is GMSProvider and spec.opt_in):
             raise HarnessError("provider_preflight_required")
     table = {spec.name: spec for spec in specs}
     if len(table) != len(specs): raise HarnessError("duplicate_provider")

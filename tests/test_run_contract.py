@@ -141,6 +141,7 @@ class CheckedRuns(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): check_provider("bare", Bare(), Path("."), lambda: None, Path("."))
         with self.assertRaisesRegex(HarnessError, "duplicate_provider"): registry(ProviderSpec("a", Adapter, subscription=CLAUDE), ProviderSpec("a", Adapter, subscription=CLAUDE))
         with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("no login check", Adapter))
+        with self.assertRaisesRegex(HarnessError, "provider_preflight_required"): registry(ProviderSpec("switch only", Adapter, opt_in="enable_gms"))
         self.assertEqual([name for name, spec in PROVIDERS.items() if getattr(spec.adapter, "external_calls", True) is False], ["mock"])
 
     def test_a_run_needs_one_passed_check_of_the_same_folder(self):

@@ -56,13 +56,22 @@ def assess(store, task_id, result):
     from .contracts import HarnessError
     from .wiki_contracts import WIKI_DIR
     from .wiki_home import DEFAULT_DIR, original_folder, wiki_folder
-    folder, refused = None, None
-    try: folder = wiki_folder(store.root)[0]
-    except HarnessError as exc: refused = str(exc)
-    if refused not in {None, "wiki_folder_choice_required"}: return {"action": "REVIEW_REQUIRED", "reason": refused, "blocking": True}
-    if not any((store.root / name / "LIFECYCLE_POLICY.md").is_file() for name in ([folder] if folder else [WIKI_DIR, DEFAULT_DIR])):
+    # The original folder decides, also for a worktree whose branch lacks the policy file.
+    home, elsewhere = store.root, False
+    try:
+        home, elsewhere = original_folder(store.root)
+        elsewhere = elsewhere or not home.samefile(store.root)
+    except HarnessError as exc: elsewhere = str(exc) != "memory_not_git_repository"
+    places, refused = [], None
+    for root in dict.fromkeys((home, store.root)):
+        try: places.append(root / wiki_folder(root)[0])
+        except HarnessError as exc:
+            refused = str(exc)
+            if refused != "wiki_folder_choice_required": return {"action": "REVIEW_REQUIRED", "reason": refused, "blocking": True}
+            places += [root / name for name in (WIKI_DIR, DEFAULT_DIR)]
+    if not any((place / "LIFECYCLE_POLICY.md").is_file() for place in places):
         return {"action": "SKIP", "reason": "wiki_policy_not_enabled", "blocking": False}
-    if not refused and original_folder(store.root)[1]: refused = "wiki_original_folder_required"
+    if elsewhere and not refused: refused = "wiki_original_folder_required"
     if refused: return {"action": "REVIEW_REQUIRED", "reason": refused, "blocking": True}
     row = store.get(task_id)
     request = dict(row["task"].get("documentation", {}))

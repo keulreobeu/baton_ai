@@ -36,7 +36,11 @@ def _read(path, allowed) -> dict:
 
 
 def project(root) -> dict:
-    return _read(Path(root) / PROJECT_FILE, CHOICES | {"wiki_dir", "evidence_roots"})
+    path = Path(root).resolve() / PROJECT_FILE
+    try: moved = path.parent.resolve() != path.parent  # a link or junction could lead into a Task's workspace
+    except (OSError, RuntimeError): moved = True
+    if moved: raise HarnessError("invalid_adapter_settings")
+    return _read(path, CHOICES | {"wiki_dir", "evidence_roots"})
 
 
 def both(root, home=None) -> tuple[dict, dict]:
