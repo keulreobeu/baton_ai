@@ -182,6 +182,17 @@ baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
 거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
 [계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
 
+새로 결정할 일을 Windows 알림으로 받으려면 프로젝트마다 한 번 켠다.
+
+```powershell
+baton notify --test
+baton notify --enable
+```
+
+`baton worker`, `baton run`, `baton rd run`, `baton dashboard`가 실행 중일 때만 확인하며 같은 일은 한 번만 알린다. 알림에는 폴더 이름, 건수,
+Task 이름, 짧은 이유만 나온다. 보낸 앱은 Windows PowerShell로 표시된다. 끄려면 `baton notify --disable`을 실행한다.
+[계약](docs/specs/NOTIFY-001.md), [검증](docs/validation/inbox-notify.md).
+
 ## 숫자 지표로 반복 실험 (RD-001)
 
 속도나 정확도처럼 숫자 하나로 비교할 수 있는 일을 실험한다. 한 공급자가 고치고 다른 공급자가 결과를 반박하며, 가장 좋은 기록보다

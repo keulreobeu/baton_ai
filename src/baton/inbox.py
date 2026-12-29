@@ -81,19 +81,22 @@ def _pending(store, row):
     return not waiting or _overdue(row)
 
 
+def _reason(store, row):
+    return ("worker_stopped" if row["lease"] else "quota_wait_expired" if _overdue(row) else
+            _stuck(store, row) if row["state"] == "READY" else
+            "review_required" if row["state"] == "REVIEW_REQUIRED" else row["result"].get("reason") or row["state"].lower())
+
+
 def _describe(store, row):
     result = row["result"]
     try:
         files = snapshot(Path(row["worktree"]), base=result.get("base_commit") or "HEAD") if row["worktree"] else {}
     except (HarnessError, OSError):
         files = None
-    reason = ("worker_stopped" if row["lease"] else "quota_wait_expired" if _overdue(row) else
-              _stuck(store, row) if row["state"] == "READY" else
-              "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
     direct = assurance.direct(store.root, row)
     answers, refused = _options(row, direct)
-    return {"task": row["id"], "state": row["state"], "reason": reason,
+    return {"task": row["id"], "state": row["state"], "reason": _reason(store, row),
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
             "attempt": row["attempt"], "max_attempts": row["task"]["execution"]["max_attempts"],
@@ -119,6 +122,13 @@ def pending(store):
     """Every Task that waits for a person, in priority order."""
     rows = [store.get(item["id"]) for item in store.tasks()]
     return [_describe(store, row) for row in rows if _pending(store, row)]
+
+
+def waiting(store):
+    """NOTIFY-001: the same Tasks as `pending`, without reading their files."""
+    rows = [store.get(item["id"]) for item in store.tasks()]
+    return [{"task": row["id"], "state": row["state"], "reason": _reason(store, row), "attempt": row["attempt"]}
+            for row in rows if _pending(store, row)]
 
 
 def answer(store, task, choice, token, by):
