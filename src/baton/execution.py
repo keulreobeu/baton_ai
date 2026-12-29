@@ -169,24 +169,27 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                                stderr=subprocess.PIPE, shell=False, env=environment, **options)
     job = _WindowsJob(process)
     captured = [bytearray(), bytearray()]
+    pending, given_up = bytearray(), threading.Event()
+
+    def problem(code):
+        if on_stream_error:
+            try: on_stream_error(code)
+            except Exception: pass
+
+    def emit(line):
+        if on_stdout_line:
+            try: on_stdout_line(line.decode("utf-8", "strict"))
+            except UnicodeError: problem("malformed_json")
+            except Exception: problem("collector_failed")
 
     def drain(stream, bucket, observe=False):
-        pending = bytearray()
         dropping = False
-        def problem(code):
-            if on_stream_error:
-                try: on_stream_error(code)
-                except Exception: pass
-        def emit(line):
-            if on_stdout_line:
-                try: on_stdout_line(line.decode("utf-8", "strict"))
-                except UnicodeError: problem("malformed_json")
-                except Exception: problem("collector_failed")
         try:
             while True:
                 chunk = stream.read1(8192)
                 if not chunk:
                     break
+                if given_up.is_set(): break  # the result was already taken
                 if observe and on_stdout_line:
                     for part in chunk.splitlines(keepends=True):
                         # Split on LF only: JSON strings may contain escaped newlines,
@@ -204,7 +207,7 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                     # even when intermediate command output is very large.
                     half = MAX_OUTPUT // 2
                     bucket[:] = bucket[:half] + (bucket[half:] + chunk)[-half:]
-            if observe and pending and not dropping:
+            if observe and pending and not dropping and not given_up.is_set():
                 emit(bytes(pending))
         except (OSError, ValueError):
             if observe: problem("collector_failed")
@@ -234,7 +237,7 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                     _kill_tree(process, job)
                     break
             reason = should_stop()
-            if not reason and time.monotonic() - started >= timeout:
+            if not reason and ended is None and time.monotonic() - started >= timeout:
                 reason = "timeout"
             if reason:
                 _kill_tree(process, job)
@@ -246,6 +249,9 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
         job.close()
         for thread in [*readers, writer]:
             thread.join(timeout=1)
+        given_up.set()
+        # A helper that survived still holds the output: the last line may lack its line end.
+        if ended is not None and readers[0].is_alive() and pending.strip(): emit(bytes(pending))
     return process.returncode, captured[0].decode("utf-8", "replace"), captured[1].decode("utf-8", "replace"), reason
 
 

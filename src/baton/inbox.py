@@ -65,6 +65,7 @@ def _stuck(store, row):
         return None
     if any(store.get(name)["state"] == "CANCELLED" for name in row["task"]["depends_on"]):
         return "dependency_cancelled"
+    if store.unmerged(row): return "dependency_not_merged"
     return "execution_budget_exhausted" if _exhausted(row) else None
 
 
@@ -90,7 +91,7 @@ def _describe(store, row):
               _stuck(store, row) if row["state"] == "READY" else
               "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
-    direct = assurance.direct(store.root, row["task"]["execution"])
+    direct = assurance.direct(store.root, row)
     answers, refused = _options(row, direct)
     return {"task": row["id"], "state": row["state"], "reason": reason,
             "requested": row["control"],  # a pause or cancel nobody has carried out yet

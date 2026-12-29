@@ -73,6 +73,8 @@ class AssuranceTests(AutoReviewTests):
             event, = [e["body"] for e in self.store.events(task) if e["kind"] == "COMPLETED"]
             self.assertEqual(event["reviewer"], "operator")
         self.assertEqual((git(self.root, "rev-parse", "HEAD"), git(self.root, "rev-parse", "--abbrev-ref", "HEAD")), (head, branch))
+        with self.store._metrics.tx() as c: profiles = [json.loads(r["profile"])["project_id"] for r in c.execute("SELECT profile FROM runs")]
+        self.assertEqual((len(profiles), len(set(profiles))), (3, 1))
         self.assertFalse(self.store.auto_commit_setting()["enabled"])
 
     def test_direct_approval_needs_the_validated_files_and_a_level(self):
@@ -91,16 +93,63 @@ class AssuranceTests(AutoReviewTests):
                 self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
                 with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
 
-    def test_a_change_that_cannot_be_committed_is_reported(self):
-        class Secret(Scripted):
+    def fast(self, name="tests/new.txt", data=b"x\n", **body):
+        class Writes(Scripted):
             def execute(self, task, context, cwd, stop):
-                result = super().execute(task, context, cwd, stop)
-                (Path(cwd) / "tests/new.txt").write_text("-----BEGIN " + "PRIVATE KEY-----\n", encoding="utf-8"); return result
-        _, _, task = self.go(self.level("fast"), claude=Secret("claude", self.log), codex=self.scripted("codex"))
-        done = self.answered(task); self.assertEqual((done["state"], done["commit"]["status"], done["commit"]["error"]), ("COMPLETED", "blocked", "secret_in_commit"))
-        shown, = [row for row in dashboard.state(self.store, rd.Experiments(self.store), "operator")["tasks"] if row["task"] == task]
-        self.assertEqual(shown["commit"], done["commit"])
-        self.assertTrue((Path(self.store.get(task)["worktree"]) / "tests/new.txt").exists())
+                self.log.append(1); (Path(cwd) / name).parent.mkdir(exist_ok=True); (Path(cwd) / name).write_bytes(data); return ExecutionResult(summary="ok")
+        return self.go({**self.level("fast"), **body}, claude=Writes("claude", self.log), codex=self.scripted("codex"))[2]
+
+    def test_a_change_that_cannot_be_committed_is_not_approved(self):
+        for name, data, error in (("tests/new.txt", b"-----BEGIN " + b"PRIVATE KEY-----\n", "secret_in_commit"), ("tests/data/a.txt", b"x", "sensitive_commit_path")):
+            (self.root / "tests/data").mkdir(exist_ok=True); task = self.fast(name, data)
+            with self.assertRaisesRegex(HarnessError, error): self.answered(task)
+            self.assertEqual((self.store.get(task)["state"], set(self.item(task)["answers"])), ("REVIEW_REQUIRED", {"approve", "cancel"}))
+        task = self.fast()
+        import subprocess
+        run = subprocess.run
+        for failure in (subprocess.TimeoutExpired("git", 60), OSError()):
+            def fails(argv, *args, **kwargs):
+                if "read-tree" in argv: raise failure
+                return run(argv, *args, **kwargs)
+            with patch("subprocess.run", fails), self.assertRaisesRegex(HarnessError, "autocommit_git_failed"): self.answered(task)
+        with patch.object(self.store, "_approve", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.answered(task)
+        self.assertEqual(self.answered(task)["commit"]["status"], "committed")  # finds the commit it made before the interruption
+
+    def test_style_ignored_files_and_old_branches_do_not_refuse_a_commit(self):
+        (self.root / ".gitignore").write_text((self.root / ".gitignore").read_text(encoding="utf-8") + "\n*.out\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "ignore")
+        for name, data in (("tests/a.md", b"two spaces  \n"), ("tests/a.out", b"x\n"), ("tests/crlf.txt", b"a\r\n")):
+            done = self.answered(self.fast(name, data)); self.assertEqual(done["commit"]["status"], "committed", name)
+            self.assertEqual(git(self.root, "diff", "--name-only", "HEAD", done["commit"]["branch"]).split(), [name])
+        body = self.level("fast"); git(self.root, "branch", "codex/harness-" + body["task_id"].lower())
+        branch = self.answered(self.fast(task_id=body["task_id"]))["commit"]["branch"]
+        self.assertRegex(branch, "^codex/harness-" + body["task_id"].lower() + "-[0-9a-f]{8}$")
+
+    def test_a_dependent_task_waits_until_the_change_is_merged(self):
+        for take in ("merge", "cherry-pick"):
+            first = self.fast("tests/" + take + ".txt"); branch = self.answered(first)["commit"]["branch"]
+            second = {**self.level("fast"), "depends_on": [first]}; self.store.create(second); name = second["task_id"]
+            with self.assertRaisesRegex(HarnessError, "dependency_not_merged"): self.store.claim(name)
+            self.assertEqual(Orchestrator(self.store, {}).worker(once=True) and self.item(name)["reason"], "dependency_not_merged")
+            (self.root / (take + ".md")).write_text("x", encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "other")
+            git(self.root, take, branch); self.assertEqual(self.store.claim(name)["state"], "PLANNING")
+
+    def test_direct_approval_keeps_the_other_conditions(self):
+        task = self.fast()
+        def stored(**values):
+            with self.store.tx() as c:
+                row = json.loads(self.store.row(c, task)["result"]); row.update(values)
+                c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
+        stored(official_v3_unresolved=True)
+        with self.assertRaisesRegex(HarnessError, "official_v3_unresolved"): self.store.approve(task, "operator")
+        stored(official_v3_unresolved=False, wiki={"blocking": True, "event_id": "e"})
+        with patch("baton.wiki.Wiki.decision", return_value={"blocking": True}), self.assertRaisesRegex(HarnessError, "wiki_review_required"): self.store.approve(task, "operator")
+        self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED")
+        # A BATON checkout whose marker files are missing is still BATON by the commit the Task started from.
+        (self.root / "pyproject.toml").write_text('[project]\nname = "baton-ai"\n', encoding="utf-8"); git(self.root, "add", "."); git(self.root, "commit", "-m", "baton")
+        (self.root / "pyproject.toml").unlink(); task = self.fast()
+        self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
+        with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
 
     def test_standard_adds_one_review_by_another_provider(self):
         state, result, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))

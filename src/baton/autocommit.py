@@ -70,13 +70,18 @@ def _sync_entries(root, names):
 
 
 def _command(root, args, env=None):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60, env=env)
+    try: result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60, env=env)
+    except (OSError, subprocess.SubprocessError): raise HarnessError("autocommit_git_failed") from None
     if result.returncode: raise HarnessError("autocommit_git_failed")
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def commit_verified(root, task_id, task, result, *, scratch):
-    """Commit an exact validated manifest on a codex branch with a clean user index."""
+def commit_verified(root, task_id, task, result, *, scratch, direct=False):
+    """Commit an exact validated manifest on a codex branch with a clean user index.
+
+    `direct` belongs to POLICY-001 AC-09: the person approves exactly these files, so whitespace
+    style and .gitignore do not refuse them, and an earlier branch of the same name is kept.
+    """
     root = Path(root).resolve(); scratch = Path(scratch).resolve(); identifier(task_id)
     expected, base = result.get("changed_files"), result.get("base_commit")
     if result.get("validation_passed") is not True or not isinstance(expected, dict) or not isinstance(base, str):
@@ -109,7 +114,11 @@ def commit_verified(root, task_id, task, result, *, scratch):
             scan_content(target.read_bytes(), name)
     try: branch = git(root, "symbolic-ref", "--short", "HEAD").strip()
     except HarnessError:
+        if direct:
+            try: git(root, "var", "GIT_COMMITTER_IDENT"); git(root, "var", "GIT_AUTHOR_IDENT")
+            except HarnessError: raise HarnessError("git_identity_missing") from None
         branch = "codex/harness-" + task_id.lower()
+        if direct and git(root, "for-each-ref", "refs/heads/" + branch).strip(): branch += "-" + receipt[:8]
         git(root, "switch", "-c", branch)
     if not branch.startswith("codex/"): raise HarnessError("autocommit_requires_codex_branch")
     scratch.mkdir(parents=True, exist_ok=True)
@@ -119,12 +128,12 @@ def commit_verified(root, task_id, task, result, *, scratch):
         paths.write_bytes(b"\0".join(n.encode("utf-8") for n in names) + b"\0")
         env = dict(os.environ, GIT_INDEX_FILE=str(index))
         _command(root, ["read-tree", "HEAD"], env)
-        _command(root, ["add", "--pathspec-from-file=" + str(paths), "--pathspec-file-nul"], env)
+        _command(root, ["add", *(["--force"] if direct else []), "--pathspec-from-file=" + str(paths), "--pathspec-file-nul"], env)
         staged = _command(root, ["diff", "--cached", "--name-only", "--no-renames", "-z"], env).split("\0")
         if set(staged) - {""} != set(names): raise HarnessError("autocommit_manifest_mismatch")
         # Recheck after staging to detect edits during Git add/hook preparation.
         if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
-        _command(root, ["diff", "--cached", "--check"], env)
+        if not direct: _command(root, ["diff", "--cached", "--check"], env)
         _command(root, ["-c", "core.hooksPath=", "-c", "commit.gpgsign=false", "commit", "-m", "harness: " + task_id, "-m", trailer], env)
     sha = git(root, "rev-parse", "HEAD").strip()
     # Refresh committed entries only if nobody staged changes in the meantime.
@@ -136,16 +145,13 @@ def commit_verified(root, task_id, task, result, *, scratch):
 
 
 def auto_commit_task(store, task_id, *, force=False):
-    from .assurance import direct
     from .isolation import repository_lock
-    # A direct approval always leaves its change on a branch; nothing else would hold it.
-    force = force or direct(store.root, store.get(task_id)["task"]["execution"])
     if not force and not store.auto_commit_setting()["enabled"]: return store.export(task_id)
     row = store.get(task_id)
     if row["state"] != "COMPLETED" or row["lease"]: raise HarnessError("autocommit_requires_completed")
     if row["result"].get("commit_status") == "committed": return store.export(task_id)
     try:
         result = commit_verified(Path(row["worktree"]), task_id, row["task"], row["result"], scratch=store.directory / "commits")
-        return store.record_commit(task_id, {"commit_status": "committed" if result.get("commit_sha") else "no_changes", **result})
+        return store.record_commit(task_id, {"commit_status": "committed" if result.get("commit_sha") else "no_changes", "commit_error": None, **result})
     except HarnessError as exc:
         return store.record_commit(task_id, {"commit_status": "blocked", "commit_error": str(exc)})

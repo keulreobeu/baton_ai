@@ -310,6 +310,7 @@ class MetricsStore:
     def begin(self, row, root):
         from .isolation import git
         task = row["task"]
+        repository = (Path(root) / git(root, "rev-parse", "--git-common-dir").strip()).resolve()  # the same for every worktree
         context = []
         for name in task.get("context_files", []):
             path = (Path(root) / name).resolve()
@@ -317,7 +318,7 @@ class MetricsStore:
                 raise ValueError("metrics_context_unavailable")
             data = path.read_bytes()
             context.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "strategy": "full_file"})
-        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": hashed(Path(root).resolve().as_posix())[:16],
+        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": hashed(repository.as_posix())[:16],
                    "repo_commit_sha": git(root, "rev-parse", "HEAD").strip(),
                    "repo_dirty": bool(git(root, "status", "--porcelain")),
                    "task_hash": hashed(task), "ac_hash": hashed(task["acceptance_criteria"]),

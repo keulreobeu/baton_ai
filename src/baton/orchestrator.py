@@ -1218,7 +1218,7 @@ class Orchestrator:
                 try:
                     self.run(task["id"])
                 except HarnessError as exc:
-                    if str(exc) not in {"worker_busy", "dependency_not_completed", "unknown_task", "execution_budget_exhausted", "task_not_ready",
+                    if str(exc) not in {"worker_busy", "dependency_not_completed", "dependency_not_merged", "unknown_task", "execution_budget_exhausted", "task_not_ready",
                                         "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
             run_ready(experiments, self.providers)
             if once: return self.store.tasks()

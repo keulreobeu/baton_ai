@@ -370,7 +370,21 @@ class ManagedStore:
         with self.tx() as c:
             return [dict(r) for r in c.execute("SELECT id,state,priority,attempt,pid,worktree,elapsed FROM managed_tasks ORDER BY priority,id") if state is None or r["state"] == state]
 
+    def unmerged(self, row):
+        """The directly approved Tasks this one depends on whose change its checkout does not have yet."""
+        from .isolation import git
+        missing = []
+        for name in row["task"]["depends_on"]:
+            result = self.get(name)["result"]
+            if result.get("direct_approval") and result.get("commit_sha"):
+                # `+`: neither merged nor taken over as an equal change (cherry-pick, squash).
+                if any(line.startswith("+") for line in git(row["worktree"] or self.root, "cherry", "HEAD", result["commit_sha"]).splitlines()):
+                    missing.append(name)
+        return missing
+
     def claim(self, task, *, validation_only=False):
+        row = self.get(task)
+        if row["state"] == "READY" and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
         with self.tx() as c:
             r = self.row(c, task)
             if r["state"] != "READY":
@@ -566,36 +580,47 @@ class ManagedStore:
         identifier(reviewer)
         from .runtime import execution_lock
         from .assurance import direct
-        from .evidence import approval_proof, direct_proof
+        from .evidence import approval_proof, direct_commit
         with execution_lock(self.root, "task", task):
             row = self.get(task)
             if not row["worktree"]:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
-                alone = direct(self.root, row["task"]["execution"])
-                proof = direct_proof(self, row) if alone else approval_proof(self, row, reviewer)
-                return self._approve(task, reviewer, row, proof, **({"decision": decision} if decision else {}), **({"direct": True} if alone else {}))
+                extra = {"decision": decision} if decision else {}
+                if direct(self.root, row):
+                    self._approvable(row["state"], row["lease"], row["task"], row["result"])
+                    if row["control"]: raise HarnessError("changes_since_validation")
+                    extra["commit"] = direct_commit(self, row)
+                    proof = digest({"direct": row["task"]["execution"]["assurance"], "task": digest(row["task"]), "commit": extra["commit"]["commit_receipt"]})
+                else: proof = approval_proof(self, row, reviewer)
+                return self._approve(task, reviewer, row, proof, **extra)
 
-    def _approve(self, task, reviewer, checked, proof, decision=None, direct=False):
+    @staticmethod
+    def _approvable(state, lease, body, result):
+        from .assurance import gap
+        if state != "REVIEW_REQUIRED" or lease or result.get("validation_passed") is not True:
+            raise HarnessError("approval_requires_validated_result")
+        if result.get("official_v3_unresolved") is True:
+            # CI-VTIER-001 5th review R504: an unresolved official V3 failure blocks approval.
+            raise HarnessError("official_v3_unresolved")
+        if missing := gap(body, result): raise HarnessError(missing)
+
+    def _approve(self, task, reviewer, checked, proof, decision=None, commit=None):
         # Filesystem, candidate/test and wiki I/O have completed before BEGIN IMMEDIATE.
         with self.tx() as c:
             r = self.row(c, task); result = json.loads(r["result"])
-            if r["state"] != "REVIEW_REQUIRED" or r["lease"] or result.get("validation_passed") is not True:
-                raise HarnessError("approval_requires_validated_result")
+            self._approvable(r["state"], r["lease"], json.loads(r["body"]), result)
             if digest(result) != digest(checked["result"]) or r["hash"] != checked["hash"] or r["control"]:
                 raise HarnessError("changes_since_validation")
-            if result.get("official_v3_unresolved") is True:
-                # CI-VTIER-001 5th review R504: an unresolved official V3 failure blocks approval.
-                raise HarnessError("official_v3_unresolved")
-            from .assurance import gap
-            if missing := gap(json.loads(r["body"]), result):
-                raise HarnessError(missing)
-            if not direct:
+            if not commit:
                 from .evidence import validate_member_records
                 validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
             self._decide(c, r, decision)
-            c.execute("UPDATE managed_tasks SET state='COMPLETED' WHERE id=?", (task,))
-            self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": digest(result), "proof": proof})
+            result_hash = digest(result)
+            if commit:
+                safe(commit); result.update(commit); self.event(c, task, "auto_commit", commit)
+            c.execute("UPDATE managed_tasks SET state='COMPLETED',result=? WHERE id=?", (encode(result) if commit else r["result"], task))
+            self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": result_hash, "proof": proof})
         return self.observe_idle_state(task)
 
     def prepare_validation(self, task):

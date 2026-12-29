@@ -223,6 +223,12 @@ class CLIProviderTests(Base):
             time.sleep(.05)
         self.assertFalse(process_alive(int(out.split()[1])))
         self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None)[3], "timeout")  # tests keep the full wait
+        # The time limit passes while the helper is waited for: the finished answer still counts.
+        self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None, linger=2)[3], None)
+        # A helper outside the group survives: the last line counts although its line end never came.
+        lines = []; away = code.replace("sleep(60)'", "sleep(8)'").replace("])", "],start_new_session=True)").replace(",flush=True", ",end='',flush=True")
+        _, out, _, _ = run_process([sys.executable, "-c", away], self.root, None, 30, lambda: None, linger=.5, on_stdout_line=lines.append)
+        self.assertEqual(lines, [out])
         seen = []
         with patch("baton.cli_providers.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "", "", None)):
             for provider in (ClaudeCLIProvider(), AntigravityCLIProvider()):

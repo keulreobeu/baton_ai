@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 import re
+import tomllib
 
 from .auto_review import eligible, manifest_hash
 from .contracts import HarnessError, canonical_path
@@ -61,13 +62,19 @@ def _reviewers(execution, result):
     return eligible(execution.get("review_providers", []), result.get("author_providers") or [])
 
 
-def direct(root, execution):
+def direct(root, row):
     """Whether one answer of a person completes this Task, without separately recorded evidence.
 
-    Only where a level was chosen. BATON's own repository, or one that may be it, keeps its rules.
+    Only where a level was chosen. BATON's own repository, or one that may be it, keeps its rules:
+    judged by the checkout and by the commit the Task started from, which an unfinished edit cannot change.
     """
     from .orchestrator import baton_development_root
-    return execution.get("assurance") in LEVELS and baton_development_root(root) is False
+    if row["task"]["execution"].get("assurance") not in LEVELS or baton_development_root(root) is not False: return False
+    base = row["result"].get("base_commit") or "HEAD"
+    try:
+        if not git(root, "ls-tree", "--name-only", base, "--", "pyproject.toml").strip(): return True
+        return tomllib.loads(git(root, "show", base + ":pyproject.toml").lstrip("\ufeff")).get("project", {}).get("name") != "baton-ai"
+    except (HarnessError, ValueError, AttributeError, RecursionError): return False
 
 
 def next_step(task, result):

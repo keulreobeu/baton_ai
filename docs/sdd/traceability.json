@@ -2824,7 +2824,19 @@
             },
             {
               "file": "tests/test_assurance.py",
-              "symbol": "AssuranceTests.test_a_change_that_cannot_be_committed_is_reported"
+              "symbol": "AssuranceTests.test_a_change_that_cannot_be_committed_is_not_approved"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_style_ignored_files_and_old_branches_do_not_refuse_a_commit"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_dependent_task_waits_until_the_change_is_merged"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_direct_approval_keeps_the_other_conditions"
             }
           ]
         },
