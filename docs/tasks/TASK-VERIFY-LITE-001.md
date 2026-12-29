@@ -48,8 +48,9 @@ Route A. `check_sdd.py`와 검증 실행 경로를 바꾸는 L3 작업이다. �
 `test_readset`, `test_ci_plan`의 `SuiteReuseTests`, `test_handoff_flow_cli`에 있고 이 변경 전에도 있었다. 공식 V3와 Windows는 실행하지 않았다.
 `e1ebfcf` 위로 옮긴 뒤에는 영향받는 모듈 11개만 다시 돌렸고, 실패는 위의 `SuiteReuseTests` 2개뿐이다.
 이어 나머지 34개 모듈도 돌려 전체 1,050개를 확인했다. 실패는 구현 전과 같은 25개이고 새 실패는 없다. PR 33의 `e1ebfcf`는 Windows CI를 통과했다.
+PR 33의 `068efb1`까지 충돌 없이 병합한 뒤 전체 1,053개를 다시 돌렸다. 실패는 같은 25개이고 새 실패는 없다.
 
-게시 전 점검: 대상은 원격에 아직 없는 `claude/project-thread-imdxio`이고 미게시 커밋은 이 작업의 구현 커밋과 이어지는 기록 커밋이다. 변경 파일 15개는 모두 scope 안이며
+게시 전 점검: 대상은 원격에 아직 없는 `claude/project-thread-imdxio`이고 미게시 커밋은 이 작업의 구현 커밋과 이어지는 기록·병합 커밋이다. 변경 파일 15개는 모두 scope 안이며
 비밀값, 계정 이메일, 원장 DB는 없다. PR은 PR 33 병합 뒤에 연다.
 
 ## 독립 검토
