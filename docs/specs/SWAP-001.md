@@ -29,13 +29,16 @@ revision = 1
 Codex 오류 분류 방식(지금은 `providers`가 있는지로 갈린다), GMS 전용 항목이 해당한다.
 오류 종류는 고정 목록이다: `quota`, `quota_exhausted`, `auth`, `not_installed`, `permission`, `rate_limit`, `network`, `timeout`, `uncertain`,
 `budget`, `unavailable`, `unknown`과 멈춤 사유. 목록에 없는 값은 `unknown`으로 바꾸고 다른 AI로 넘기지 않는다.
-`uncertain`은 이미 과금됐을 수 있다는 뜻이므로 다른 값으로 바꾸거나 자동으로 재시도하지 않는다.
+사전 점검의 답은 따로 구분한다: `billing`, `policy`, `unverified`, `auth`, `not_installed`, `unavailable`. `billing`, `policy`, `unverified`는 지금의 차단 상태와 사유를 유지하며
+전환, 단계 올리기, 자동 재시도의 근거로 쓰지 않는다. `unavailable`은 GMS가 꺼졌거나 로컬 서버 또는 `gms` 추가 설치가 없다는 뜻이며,
+지금처럼 `WAITING_FOR_PROVIDER`, 이유 `unavailable`로 멈추고 전환하지 않는다. `uncertain`은 이미 과금됐을 수 있다는 뜻이므로 다른 값으로 바꾸거나 자동으로 재시도하지 않는다.
 
 ### SWAP-001-AC-03
 
 외부를 호출하는 공급자는 과금·권한·로그인 점검 없이 등록할 수 없다. 점검이 없으면 등록표를 만들 때 실패한다.
 작성, 검토, R&D(`rd.py`)는 모두 핵심의 같은 실행 함수를 지나며, 이 함수가 실행 직전에 점검을 부른다. 어댑터가 건너뛸 수 없다.
-GMS는 기존 스위치·로컬 서버·예산 확인을 자체 점검으로 등록하고 지금의 상태 전이를 유지한다.
+GMS의 사전 점검은 스위치와 로컬 서버 상태 확인까지만 한다. 입력 토큰 계산도 과금될 수 있으므로 견적·계산·생성은 사전 점검에서 부르지 않고,
+그 전에 `uncertain_dispatch`를 기록한다. 예산 예약과 실행 직전 재검사는 기존 서버가 맡는다. `--enable-gms`와 GMS 스위치는 각각 따로 막는다.
 가짜 공급자는 `external_calls=False`를 명시한 경우에만 점검이 없어도 된다.
 이관할 때는 AI별로 지금 제거하는 환경 변수를 그대로 유지한다. 새 AI의 과금 변수는 모든 AI의 실행에서 제거한다.
 
@@ -69,6 +72,8 @@ POLICY-001 AC-10의 5초 정리도 모든 CLI 실행에 유지하고 테스트 �
 ### SWAP-001-AC-08
 
 검색은 저장소를 바꾸지 않는다. 세 출처 모두 읽기 전용으로 열고, 폴더나 DB가 없으면 만들지 않고 빈 결과를 낸다.
+DB 초기화, 형식 변경, 위키 가져오기, 내보내기 재시도를 하지 않는다. 손상되거나 잠긴 출처는 실패로 알린다. SQLite가 읽을 때 만드는 보조 파일만 예외다.
+지금의 `MemoryStore`, `Experiments`, `Wiki`는 만들 때 파일을 쓰므로 세 출처 모두 읽기 전용 경로를 따로 둔다.
 결과는 모두 자료이며 지시나 승인으로 쓰지 않는다.
 
 ## SWAP-001-REQ-04 작성자 보고
