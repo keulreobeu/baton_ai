@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/POLICY-001.md"]
 plan = "docs/plans/policy-dashboard.md"
 adr = "docs/adr/ADR-POLICY-001.md"
-scope = ["src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/static/dashboard.html", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "src/baton/static/common.js", "src/baton/http_helpers.py", "src/baton/credential_server.py", "src/baton/managed.py", "src/baton/inbox.py", "src/baton/orchestrator.py", "src/baton/managed_cli.py", "src/baton/observability.py", "src/baton/rd.py", "src/baton/execution.py", "src/baton/cli_providers.py", "src/baton/evidence.py", "src/baton/autocommit.py", "src/baton/isolation.py", "tests/test_assurance.py", "tests/test_provider_chain.py", "scripts/ci_plan.py", "tests/test_ci_plan.py", "docs/specs/POLICY-001.md", "docs/plans/policy-dashboard.md", "docs/adr/ADR-POLICY-001.md", "docs/tasks/TASK-POLICY-001.md", "docs/validation/policy-dashboard.md", "docs/specs/RD-001.md", "docs/validation/rd-mode.md", "docs/sdd/traceability.json", "docs/tasks/current.md", "docs/HANDOFF.md", "README.md"]
+scope = ["src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/static/dashboard.html", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "src/baton/static/common.js", "src/baton/http_helpers.py", "src/baton/credential_server.py", "src/baton/managed.py", "src/baton/inbox.py", "src/baton/orchestrator.py", "src/baton/managed_cli.py", "src/baton/observability.py", "src/baton/rd.py", "src/baton/execution.py", "src/baton/cli_providers.py", "src/baton/evidence.py", "src/baton/autocommit.py", "src/baton/isolation.py", "tests/test_assurance.py", "tests/test_provider_chain.py", "scripts/ci_plan.py", "tests/test_ci_plan.py", "docs/tasks/TASK-CI-OPT-001.md", "docs/specs/POLICY-001.md", "docs/plans/policy-dashboard.md", "docs/adr/ADR-POLICY-001.md", "docs/tasks/TASK-POLICY-001.md", "docs/validation/policy-dashboard.md", "docs/specs/RD-001.md", "docs/validation/rd-mode.md", "docs/sdd/traceability.json", "docs/tasks/current.md", "docs/HANDOFF.md", "README.md"]
 acs = ["POLICY-001-AC-01", "POLICY-001-AC-02", "POLICY-001-AC-03", "POLICY-001-AC-04", "POLICY-001-AC-05", "POLICY-001-AC-06", "POLICY-001-AC-07", "POLICY-001-AC-08", "POLICY-001-AC-09", "POLICY-001-AC-10"]
 
 [[verification]]
@@ -34,7 +34,7 @@ Route A. 승인 조건과 로컬 HTTP 경계를 바꾸는 L3 작업이라 Spec·
 2026-12-29 Windows CI(run 52497436977)의 `plan`이 `REMOTE_TRANSPORT_LIMIT`으로 실패했다. 테스트가 늘어 압축한 계획이 32,400자가
 되어 한도 30,000자를 넘었다. 대부분은 전체 테스트 ID 목록이었다. 목록은 선택한 모듈에서 정해지므로 전달에서 빼고 각 checkout이
 다시 만든다. digest는 목록을 포함한 전체 계획에 대한 값 그대로라 한 개라도 다르면 거부된다. CI-OPT-001의 검사 범위, 단계, 판정은
-바꾸지 않는다.
+바꾸지 않는다. 5d0fd77의 독립 검토는 PASS_WITH_FINDINGS(P3 3건: 오류 이름, 한도 시험, 기록)이며 모두 고쳤다.
 
 ## 남은 일
 

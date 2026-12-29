@@ -1238,6 +1238,9 @@ def remote_main(argv):
                               "effective_tier": payload["effective_tier"], "reasons": payload["reasons"]},
                              sort_keys=True))
         else:
+            # Before the list is rebuilt from it: a wrong checkout is named as such.
+            need(sdd.commit(root, "HEAD") == facts["sha"], "STALE_REMOTE_HEAD")
+            need(not sdd.git(root, "status", "--porcelain", "--untracked-files=no").strip(), "DIRTY_REMOTE_CHECKOUT")
             payload = unpack_remote(root, os.environ.get("BATON_CI_PLAN", ""))
             commands = validate_remote(root, payload, facts, os.environ.get("BATON_CI_DIGEST", ""))
             if args.remote == "gate":

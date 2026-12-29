@@ -1749,6 +1749,36 @@ class RemoteTests(unittest.TestCase):
         with self.context(), patch.object(cp, "inventory", return_value=less), self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_DIGEST"):
             cp.validate_remote(self.root, cp.unpack_remote(self.root, raw), self.facts, digest)
 
+    def test_transport_limit_and_the_margin_of_this_repository(self):
+        with self.context(), self.assertRaisesRegex(cp.PlanError, "REMOTE_TRANSPORT_LIMIT"):
+            payload = cp.remote_plan(self.root, self.facts)
+            cp.pack_remote(self.root, {**payload, "required_ids": [cp.fingerprint(n) for n in range(1000)]})
+        # The real suite, with every test that any AC names required at once.
+        root = Path(__file__).resolve().parents[1]
+        trace = json.loads((root / "docs/sdd/traceability.json").read_text(encoding="utf-8"))
+        named, stack = set(), [trace]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict) and isinstance(item.get("symbol"), str) and str(item.get("file", "")).startswith("tests/"):
+                named.add(item["file"][:-3].replace("/", ".") + "." + item["symbol"])
+            stack.extend(item.values() if isinstance(item, dict) else item if isinstance(item, list) else [])
+        self.assertGreater(len(named), 100)
+        with self.context(): payload = cp.remote_plan(self.root, self.facts)
+        modules = sorted(cp.inventory(root)["modules"])
+        raw = cp.pack_remote(root, {**payload, "selected_modules": modules, "selected_ids": cp.expand_modules(root, modules), "required_ids": sorted(named)})
+        self.assertLess(len(raw), 25000, "the CI plan nears its transport limit of 30000")
+
+    def test_a_wrong_checkout_is_named_before_the_list_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, env = self.planned(self.remote_env(directory, "pull_request", self.event))
+            for name, value, code in (("commit", "e" * 40, "STALE_REMOTE_HEAD"), ("git", " M tests/test_value.py", "DIRTY_REMOTE_CHECKOUT")):
+                import os
+                out = io.StringIO()
+                with self.context(), patch.dict(os.environ, env), patch.object(cp.sdd, name, return_value=value), \
+                     patch.object(cp, "inventory", side_effect=AssertionError), redirect_stdout(out):
+                    self.assertEqual(cp.main(["--remote", "gate"]), 1)
+                self.assertIn(code, out.getvalue())
+
     def test_merge_parent_witness_is_actual_git_tied_to_checked_head(self):
         event = deepcopy(self.event); event["pull_request"]["head"] = {"sha": "d" * 40}
         facts = cp.remote_facts("pull_request", event, "refs/pull/1/merge", self.sha)
