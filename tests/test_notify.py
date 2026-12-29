@@ -93,6 +93,20 @@ class NotifyTests(chain_tests.ProviderChainTests):
         notify.setting(self.store, True); self.twice(first); self.assertEqual(len(self.sent), 3)
         notify.setting(self.store, False); notify.setting(self.store, True); self.twice(first); self.assertEqual(len(self.sent), 4)
 
+    def test_an_old_view_does_not_forget_a_newer_decision(self):
+        notify.setting(self.store, True); old = notify.Watch(self.store); task = self.decision(); self.twice(old)
+        self.change(task, state="RUNNING"); old.check()
+        real = notify._read
+        def read(store, key):  # another command tells attempt 2 right after this one read the record
+            value = real(store, key)
+            if key == notify.SENT and not self.sent[1:]:
+                self.sent.append("other")
+                with self.store.tx() as c: c.execute("UPDATE managed_settings SET value=? WHERE key=?", (json.dumps({"task:" + task: ["REVIEW_REQUIRED", "review_required", 2]}), key))
+            return value
+        with patch.object(notify, "_read", read): old.check()
+        self.change(task, state="REVIEW_REQUIRED", attempt=2); self.twice(old)
+        self.assertEqual(len(self.sent), 2)
+
     def test_commands_that_check_together_tell_once(self):
         notify.setting(self.store, True); self.decision()
         watches = [notify.Watch(self.store) for _ in range(6)]
@@ -132,7 +146,7 @@ class NotifyTests(chain_tests.ProviderChainTests):
                     self.assertRaisesRegex(HarnessError, reason): self.real_send(xml)
         if os.name == "nt":  # the real script up to the point of showing: Windows reads the same text back
             check = notify.LOAD + "[Console]::Out.Write((($notice.InnerText.ToCharArray() | ForEach-Object { [int]$_ }) -join ','))"
-            done = notify.powershell(check, xml)
+            done = notify.powershell(check, xml, 60)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual("".join(chr(int(n)) for n in done.stdout.decode("ascii").split(",")), "'; exit 9 #$(exit 9) 한글")
 
@@ -162,6 +176,10 @@ class NotifyTests(chain_tests.ProviderChainTests):
         self.decision()
         with patch.object(rd, "run", side_effect=HarnessError("unknown_experiment")): code, _, _ = self.cli("rd", "run", "--experiment", "EXP-1")
         self.assertEqual((code, len(self.sent)), (2, 4))
+        self.decision()
+        with patch.object(notify.Watch, "check", side_effect=KeyboardInterrupt), patch.object(notify.threading.Thread, "start", side_effect=RuntimeError):
+            code, out, _ = self.cli("worker", "--once")
+        self.assertEqual((code, len(json.loads(out))), (0, 4))
         self.decision(); told = threading.Event()
         with patch.object(notify, "SECONDS", .01), patch.object(notify, "send", lambda _: told.set()), notify.watching(self.store):
             self.assertTrue(told.wait(20))

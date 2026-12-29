@@ -48,7 +48,7 @@ $notifier.Show((New-Object Windows.UI.Notifications.ToastNotification $notice))
 # -- the setting --------------------------------------------------------------
 
 def _read(store, key):
-    """Without the write lock: this is asked every few seconds next to a running worker."""
+    """Without the write lock, so that a switched-off project never waits for it."""
     with closing(sqlite3.connect(f"{store.path.as_uri()}?mode=ro", uri=True, timeout=2)) as c:
         row = c.execute("SELECT value FROM managed_settings WHERE key=?", (key,)).fetchone()
     return json.loads(row[0]) if row else None
@@ -80,13 +80,13 @@ def _xml(title, body):
     return value.encode("ascii", "xmlcharrefreplace").decode("ascii")
 
 
-def powershell(script, xml):
+def powershell(script, xml, seconds=SEND_SECONDS):
     windows = Path(os.environ.get("SystemRoot") or r"C:\Windows")
     environment = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}  # PowerShell 7 leaves its own here
     return subprocess.run([str(windows / "System32/WindowsPowerShell/v1.0/powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive",
                            "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode("ascii")],
                           env={**environment, "BATON_NOTICE": xml}, cwd=windows, stdin=subprocess.DEVNULL, capture_output=True,
-                          timeout=SEND_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          timeout=seconds, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def send(xml):
@@ -149,11 +149,11 @@ class Watch:
         """Mark as told before telling, so that two commands never tell the same decision."""
         told = _read(self.store, SENT) or {}
         absent = set(told) - set(found)
-        forget, self.gone = absent & self.gone, absent  # twice absent: another command may have seen it a moment later
+        forget, self.gone = {key: told[key] for key in absent & self.gone}, absent  # twice absent: another command may have seen it a moment later
         if not forget and all(told.get(key) == item["mark"] for key, item in ready.items()): return {}
         with self.store.tx() as c:
             told = self._told(c)
-            for key in forget: told.pop(key, None)
+            told = {key: mark for key, mark in told.items() if key not in forget or forget[key] != mark}
             new = {key: item for key, item in ready.items() if told.get(key) != item["mark"]}
             told.update({key: item["mark"] for key, item in new.items()})
             self._keep(c, told)
@@ -183,9 +183,12 @@ def watching(store):
     """Check while the command runs and once when it ends, without changing its result."""
     watch = Watch(store)
     thread = threading.Thread(target=watch.loop, name="baton-notify", daemon=True)
-    thread.start()
+    try: thread.start()
+    except RuntimeError: thread = None  # no room for a thread: only the check at the end
     try: yield watch
     finally:
-        watch.stop.set()
-        thread.join(2 * SEND_SECONDS)
-        if not thread.is_alive(): watch.check(last=True)
+        try:
+            watch.stop.set()
+            if thread: thread.join(2 * SEND_SECONDS)
+            if not thread or not thread.is_alive(): watch.check(last=True)
+        except KeyboardInterrupt: pass  # an impatient Ctrl+C ends the wait, not the command's own result
