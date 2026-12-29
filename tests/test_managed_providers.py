@@ -174,7 +174,7 @@ else:
         with patch("baton.gms_work.LocalGMSWork") as runner, patch("baton.execution.run_process") as child:
             runner.return_value.work.return_value = {"result": {"status": "available", "text": "draft diff",
                                                        "usage": {"input_tokens": 12, "output_tokens": 9}}}
-            def fake_child(argv, cwd, payload, timeout, stop):
+            def fake_child(argv, cwd, payload, timeout, stop, *, env_remove):
                 return 0, json.dumps(_gms_delegate(json.loads(payload), int(argv[-1]))), "", None
             child.side_effect = fake_child
             result = provider.execute(RunRequest.from_task(task, "unselected context must not be sent", self.root), lambda: None)
@@ -192,7 +192,7 @@ else:
         task = {"id": "TASK-CLI-001", "objective": "Draft", "acceptance_criteria": ["Valid"], "context_files": []}
         with patch("baton.gms_work.LocalGMSWork") as runner, patch("baton.execution.run_process") as child:
             runner.return_value.work.side_effect = RuntimeError("Bearer SECRETVALUE")
-            child.side_effect = lambda argv, cwd, payload, timeout, stop: (0, json.dumps(_gms_delegate(json.loads(payload), int(argv[-1]))), "", None)
+            child.side_effect = lambda argv, cwd, payload, timeout, stop, env_remove: (0, json.dumps(_gms_delegate(json.loads(payload), int(argv[-1]))), "", None)
             result = GMSProvider().execute(RunRequest.from_task(task, "", self.root), lambda: None)
             self.assertEqual(result.error, "uncertain")
             self.assertNotIn("SECRETVALUE", result.summary)
