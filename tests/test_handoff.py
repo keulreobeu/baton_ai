@@ -128,8 +128,9 @@ class HandoffTests(unittest.TestCase):
         store.ready(result["new_task_id"])
         seen = []
         class ResumedProvider:
-            def execute(inner, task, context, cwd, stop):
-                seen.append((cwd / "src/a.py").read_bytes())
+            external_calls = False
+            def execute(inner, request, stop):
+                seen.append((request.cwd / "src/a.py").read_bytes())
                 return ExecutionResult()
         Orchestrator(store, {"codex": ResumedProvider()}).run(result["new_task_id"])
         self.assertEqual(seen, [b"unfinished = (\r\n"])
@@ -201,8 +202,9 @@ class HandoffTests(unittest.TestCase):
         store.ready(result["new_task_id"])
         seen = []
         class ResumedProvider:
-            def execute(inner, task, context, cwd, stop):
-                seen.append((cwd / "src/a.py").read_bytes())
+            external_calls = False
+            def execute(inner, request, stop):
+                seen.append((request.cwd / "src/a.py").read_bytes())
                 return ExecutionResult()
         resumed = Orchestrator(store, {"codex": ResumedProvider()}).run(result["new_task_id"])
         self.assertEqual(resumed["state"], "REVIEW_REQUIRED", resumed)
@@ -250,9 +252,10 @@ class HandoffTests(unittest.TestCase):
         started = threading.Event()
         stopped = threading.Event()
         class Provider:
-            def execute(inner, task, context, cwd, stop):
+            external_calls = False
+            def execute(inner, request, stop):
                 started.set()
-                rc, out, err, reason = run_process([sys.executable, "-c", "import time;time.sleep(30)"], cwd, "", 40, stop)
+                rc, out, err, reason = run_process([sys.executable, "-c", "import time;time.sleep(30)"], request.cwd, "", 40, stop)
                 stopped.set()
                 return ExecutionResult("error", reason or "unknown")
         runner = Orchestrator(self.handoff.store, {"mock": Provider()})

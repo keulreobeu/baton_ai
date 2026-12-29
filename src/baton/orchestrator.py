@@ -12,7 +12,9 @@ import uuid
 
 from .contracts import HarnessError, safe, digest, encode
 from .isolation import check_scope, git, pack_context, prepare_worktree, repository_lock, snapshot
+from .execution import RunRequest
 from .managed import ACTIVE, ManagedStore
+from .providers import PROVIDERS, REFUSED, check_provider
 
 
 # CI-VTIER-001 re-review N01: planner unittest checks record what actually ran through
@@ -286,11 +288,8 @@ class Orchestrator:
     def __init__(self, store: ManagedStore, providers=None, runtime_client=None):
         self.store = store
         if providers is None:
-            # GMS is an opt-in extension: it is registered only by an explicit --enable-gms.
-            from .cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
-            from .execution import CodexCLIProvider, MockProvider
-            providers = {"claude": ClaudeCLIProvider(), "antigravity": AntigravityCLIProvider(),
-                         "codex": CodexCLIProvider(), "mock": MockProvider()}
+            from .providers import create_providers
+            providers = create_providers()
         self.providers = providers
         self.runtime_client = runtime_client
 
@@ -419,7 +418,8 @@ class Orchestrator:
             authors = list(row["result"].get("author_providers", []))
             history = list(row["result"].get("provider_attempts", []))
             switched = False
-            from . import quota_wait
+            from . import author_report, quota_wait
+            reports = task["execution"].get("author_report") is True
             waited = row["result"].get("quota_wait")
             if chain and isinstance(waited, dict) and waited.get("status") == "resuming":
                 # LIMIT-001: an automatic resume continues only the state that was stopped, inside its time limit.
@@ -467,23 +467,21 @@ class Orchestrator:
                 reason = stop()
                 if reason:
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason)
-                provider = self.providers.get(provider_name)
-                if provider is None:
-                    if provider_name == "gms":
+                provider, spec = self.providers.get(provider_name), PROVIDERS.get(provider_name)
+                if provider is None or spec is None:
+                    if spec and spec.opt_in:
                         return self.finish(task_id, lease, "BLOCKED", reason="provider_disabled")
                     return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="provider_unavailable")
-                check = getattr(provider, "preflight", None)
-                kind, detail = check(tree, stop) if check else (None, "")
+                checked = check_provider(provider_name, provider, tree, stop, self.store.root)
+                kind, detail = checked.refused, checked.detail
                 if kind and not stop():  # a control or timeout during the check is handled above
                     detail = persisted_text(detail)[:500]
                     if chain and kind in {"not_installed", "auth"}:
                         blocked = leave(kind, detail)
                         if not blocked: continue
                         return exhausted(blocked)
-                    state, reason = {"not_installed": ("WAITING_FOR_PROVIDER", "provider_unavailable"),
-                                     "auth": ("BLOCKED", "auth"), "billing": ("BLOCKED", "billing_path_blocked"),
-                                     "policy": ("BLOCKED", "provider_policy_blocked")}.get(kind, ("BLOCKED", "login_status_unverified"))
-                    return self.finish(task_id, lease, state, reason=reason, blocked_provider=provider_name, provider_check=detail)
+                    state = "WAITING_FOR_PROVIDER" if kind in {"not_installed", "unavailable"} else "BLOCKED"
+                    return self.finish(task_id, lease, state, reason=REFUSED[kind], blocked_provider=provider_name, provider_check=detail)
                 if kind: continue
                 earlier_authors = list(authors)
                 if provider_name not in authors: authors.append(provider_name)
@@ -495,32 +493,31 @@ class Orchestrator:
                                   "author_providers": authors, **({"auto_review": review} if review else {}),
                                   **({"provider_index": position} if chain else {}),
                                   # A session belongs to one provider and must not be resumed by another.
-                                  **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if provider_name == "gms" else {})})
-                request = json.loads(json.dumps(task))
-                request["_attempt"] = row["attempt"]
-                request["_fallback"] = provider_name != task["execution"]["preferred_provider"]
+                                  **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if spec.metered else {})})
+                fallback_run = provider_name != task["execution"]["preferred_provider"]
+                values = {"attempt": row["attempt"], "fallback": fallback_run}
                 if chain:
-                    request["_model"], request["_effort"] = chain[position].get("model"), chain[position].get("effort")
-                if (provider_name == "codex" and not switched and row["result"].get("provider") == "codex"
+                    values.update(model=chain[position].get("model"), effort=chain[position].get("effort"))
+                if (spec.resumes and not switched and row["result"].get("provider") == provider_name
                         and row["result"].get("session_id") and task["execution"].get("resume_session", True)):
-                    request["execution"]["session_id"] = row["result"]["session_id"]
+                    values["session_id"] = row["result"]["session_id"]
                 remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
-                request["execution"]["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
+                values["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
-                purpose = ("fallback" if (switched if chain else request["_fallback"]) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
+                purpose = ("fallback" if (switched if chain else fallback_run) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
-                    request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                    values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = provider.execute(request, handover() + fix_note(review), tree, stop)
+                outcome = checked.run(RunRequest.from_task(task, handover() + fix_note(review) + (author_report.GUIDE if reports else ""), tree, **values))
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
                 # A definite outcome clears the marker; an uncertain one outlives pause, timeout and cancel.
-                uncertain = {"uncertain_dispatch": outcome.error == "uncertain" or outcome.status == "draft"} if provider_name == "gms" else {}
+                uncertain = {"uncertain_dispatch": outcome.error == "uncertain" or outcome.status == "draft"} if spec.metered else {}
                 if uncertain.get("uncertain_dispatch"):
                     uncertain["summary"] = persisted_text(outcome.summary)[:12000]
                 reason = stop()
@@ -530,7 +527,9 @@ class Orchestrator:
                 summary = persisted_text(outcome.summary)[:12000]
                 self.store.update(task_id, lease, "RUNNING", result={"session_id": outcome.session_id,
                                   "usage": outcome.usage, "summary": summary, "changed_files": after,
-                                  "provider_events": outcome.events[-100:], **uncertain})
+                                  "provider_events": outcome.events[-100:], **uncertain,
+                                  # Read before the summary above is cut: the report stands at the end of the answer.
+                                  **({"author_report": {**author_report.read(outcome.summary), "provider": provider_name}} if reports else {})})
                 if outcome.status == "draft":
                     return self.finish(task_id, lease, "WAITING_FOR_APPROVAL", reason="draft_requires_manual_apply_and_validation", validation_passed=False,
                                        **({"uncertain_dispatch": False} if uncertain else {}))
@@ -560,13 +559,13 @@ class Orchestrator:
                         if task["execution"]["allow_fallback"] and fallback not in self.providers and fallback != "none":
                             return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="fallback_provider_disabled")
                         return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="quota_or_changes_require_review")
-                    if error in {"rate_limit", "network"} and provider_name != "gms" and after == before:
+                    if error in {"rate_limit", "network"} and not spec.metered and after == before:
                         if row["attempt"] < task["execution"]["max_attempts"]:
                             self.store.update(task_id, lease, "RETRYING", result={"reason": error, "retry_cause": error}, release=True)
                             close_metrics()
                             self.store.ready(task_id, automatic=True)
                             return self._run(task_id)
-                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER" if provider_name == "gms" else "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error, **uncertain)
+                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER" if spec.metered else "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error, **uncertain)
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
@@ -635,7 +634,7 @@ class Orchestrator:
         `changes_requested` asks for a fix. Every other status ends the loop and leaves the
         result to a person: `passed`, `unresolved` (fix limit) or `stopped` with its reason.
         """
-        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, eligible, manifest_hash, parse_verdict, review_copy, review_prompt
+        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, eligible, manifest_hash, prompt_problem, readable, review_copy, review_material
         previous = previous if isinstance(previous, dict) else {}
         history = list(previous.get("history", []))
         fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
@@ -659,33 +658,43 @@ class Orchestrator:
             name = entry["provider"]
             if (reason := stop()): return settle("stopped", reason)
             note = lambda outcome: history.append({"round": fixes, "provider": name, "outcome": outcome})
-            provider = self.providers.get(name)
+            provider, reviewer = self.providers.get(name), REVIEWERS["cli"]
+            named = reviewer.uses(entry)
+            if not named or name not in named or set(named) & set(authors):
+                note("reviewer_not_independent"); continue
             if provider is None:
                 note("not_installed"); continue
+            ended, runs, touched = None, 0, False
+
+            def ask(objective, context):
+                """The answer of one checked, read-only run in the copy. The first failure ends the review, whatever the reviewer returns."""
+                nonlocal ended, runs
+                if ended: return None
+                if problem := prompt_problem(objective, context):
+                    ended = (problem, problem, False); return None
+                checked = check_provider(name, provider, copy, stop, self.store.root)
+                if checked.refused:
+                    ended = (checked.refused, REFUSED[checked.refused] + ":" + persisted_text(checked.detail)[:300], checked.refused in {"not_installed", "auth"})
+                    return None
+                invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
+                record_usage = (lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)) if invocation else None
+                request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
+                                     entry.get("model"), entry.get("effort"), review=True, listed=True, usage_sink=record_usage)
+                began = time.monotonic(); runs += 1
+                outcome = checked.run(request)
+                if invocation:
+                    self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
+                if outcome.status == "success": return outcome.summary
+                error = outcome.error or "unknown"
+                shown = error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown"
+                ended = (shown, "review_failed:" + shown, error in NEXT_REVIEWER)
+                return None
             try:
                 with review_copy(self.store, task_id, tree, base, manifest) as (copy, diff):
-                    objective, context, missing = review_prompt(task, manifest, diff, checks)
+                    material, missing = review_material(task, manifest, diff, checks)
                     if missing: return settle("stopped", missing)
-                    check = getattr(provider, "preflight", None)
-                    kind, detail = check(copy, stop) if check else (None, "")
-                    if kind in {"not_installed", "auth"}:
-                        note(kind); continue
-                    if kind:
-                        note(kind)
-                        return settle("stopped", {"billing": "billing_path_blocked", "policy": "provider_policy_blocked"}.get(
-                            kind, "login_status_unverified") + ":" + persisted_text(detail)[:300], entry)
-                    request = {"objective": objective, "_review": True, "_attempt": 1,
-                               "_model": entry.get("model"), "_effort": entry.get("effort"),
-                               "execution": {"sandbox": "read-only", "providers": [entry],
-                                             "timeout_seconds": min(task["execution"]["timeout_seconds"], max(1, remaining()))}}
-                    invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
-                    if invocation:
-                        request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
-                    began = time.monotonic()
-                    outcome = provider.execute(request, context, copy, stop)
-                    if invocation:
-                        self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
-                    touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
+                    answer = reviewer.review(material, ask)
+                    if runs: touched = snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
             except (HarnessError, OSError) as exc:
                 if isinstance(exc, HarnessError) and str(exc) not in COPY_ERRORS: raise
                 reason = str(exc) if str(exc).startswith("review_material_") else "review_copy_unavailable"
@@ -694,12 +703,13 @@ class Orchestrator:
             if touched:
                 note("changed_files")
                 return settle("stopped", "reviewer_changed_files", entry)
-            if outcome.status != "success":
-                error = outcome.error or "unknown"
-                note(error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown")
-                if error in {"quota", "quota_exhausted", "auth", "not_installed"}: continue
-                return settle("stopped", "review_failed:" + history[-1]["outcome"], entry)
-            answer = parse_verdict(outcome.summary)
+            if ended:
+                outcome, reason, move_on = ended
+                if outcome.startswith("review_material_"): return settle("stopped", reason)
+                note(outcome)
+                if move_on: continue
+                return settle("stopped", reason, entry)
+            answer = readable(answer) if runs else None  # a verdict needs a run of the AI it is recorded for
             if answer is None:
                 note("unreadable_verdict")
                 return settle("stopped", "unreadable_verdict", entry)

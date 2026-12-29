@@ -91,7 +91,14 @@
     "docs/tasks/TASK-POLICY-001.md",
     "docs/specs/NOTIFY-001.md",
     "docs/tasks/TASK-NOTIFY-001.md",
-    "docs/tasks/TASK-VAULT-DESIGN-001.md"
+    "docs/tasks/TASK-VAULT-DESIGN-001.md",
+    "docs/specs/SWAP-001.md",
+    "docs/specs/SELECT-001.md",
+    "docs/specs/WIKIMEM-001.md",
+    "docs/adr/ADR-SWAP-001.md",
+    "docs/plans/swap-ports.md",
+    "docs/tasks/TASK-SWAP-DESIGN-001.md",
+    "docs/tasks/TASK-SWAP-001.md"
   ],
   "features": [
     {
@@ -3463,6 +3470,221 @@
             {
               "file": "tests/test_notify.py",
               "symbol": "NotifyTests.test_the_commands_check_while_they_run_and_when_they_end"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SWAP-001",
+      "spec": "docs/specs/SWAP-001.md",
+      "requirements": [
+        {
+          "id": "SWAP-001-REQ-01",
+          "acs": [
+            "SWAP-001-AC-01",
+            "SWAP-001-AC-02",
+            "SWAP-001-AC-03",
+            "SWAP-001-AC-04"
+          ]
+        },
+        {
+          "id": "SWAP-001-REQ-02",
+          "acs": [
+            "SWAP-001-AC-05",
+            "SWAP-001-AC-06"
+          ]
+        },
+        {
+          "id": "SWAP-001-REQ-03",
+          "acs": [
+            "SWAP-001-AC-07",
+            "SWAP-001-AC-08"
+          ]
+        },
+        {
+          "id": "SWAP-001-REQ-04",
+          "acs": [
+            "SWAP-001-AC-09"
+          ]
+        },
+        {
+          "id": "SWAP-001-REQ-05",
+          "acs": [
+            "SWAP-001-AC-10",
+            "SWAP-001-AC-11"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "SWAP-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_the_fourth_ai_is_known_everywhere_by_its_registration"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_the_same_providers_as_before_and_gms_only_with_its_flag"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_an_error_outside_the_list_becomes_unknown"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_a_run_needs_one_passed_check_of_the_same_folder"
+            },
+            {
+              "file": "tests/test_gms_optional.py",
+              "symbol": "UncertainDispatchTests.test_uncertain_failure_requires_operator_review"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_a_provider_without_its_own_check_is_neither_listed_nor_run"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "CheckedRuns.test_the_gms_check_reads_only_the_local_switch"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "RunContract.test_secrets_are_masked_and_billing_variables_removed"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "Launches.test_arguments"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "Launches.test_prompt_environment_time_and_linger"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "Launches.test_codex_error_rules_depend_on_the_listed_providers"
+            },
+            {
+              "file": "tests/test_run_contract.py",
+              "symbol": "Launches.test_cli_usage_is_recorded_as_partial"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "OtherContracts.test_every_reviewer_names_its_ais_and_judges_only_what_it_was_given"
+            },
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_a_reviewer_that_calls_out_by_itself_is_not_listed"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_auto_review.py",
+              "symbol": "AutoReviewTests.test_the_core_keeps_its_rules_whatever_a_reviewer_returns"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_three_sources_answer_together_with_the_same_fields"
+            },
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_one_broken_source_does_not_hide_the_others"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_nothing_is_created_where_nothing_exists"
+            },
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_a_search_changes_no_stored_state"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "OtherContracts.test_every_knowledge_source_only_reads"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_an_author_report_is_kept_only_when_the_task_asks_for_it"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_either_settings_file_switches_an_ai_off"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_wrong_settings_stop_instead_of_choosing_something_else"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_a_person_chooses_the_knowledge_sources"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_settings_in_a_task_workspace_change_nothing"
+            }
+          ]
+        },
+        {
+          "id": "SWAP-001-AC-11",
+          "tests": [
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "RunContract.test_every_adapter_has_its_samples"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "RunContract.test_billing_settings_stop_before_any_process"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "RunContract.test_cancel_ends_the_program"
+            },
+            {
+              "file": "tests/test_adapter_contract.py",
+              "symbol": "Tasks.test_the_fourth_ai_writes_takes_over_and_reviews"
             }
           ]
         }

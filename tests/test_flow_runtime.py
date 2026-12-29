@@ -281,9 +281,10 @@ status = "available"
         second = deepcopy(self.body); second["task_id"] = "OTHER"; self.store.create(second)
         barrier = Barrier(2)
         class Author:
-            def execute(_, task, context, tree, stop):
+            external_calls = False
+            def execute(_, request, stop):
                 barrier.wait(timeout=15)
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda task: Orchestrator(self.store, {"mock": Author()}).run(task), ["FLOW", "OTHER"]))
@@ -558,8 +559,9 @@ status = "available"
         body = deepcopy(self.body); body["task_id"] = "FLOWRUN"
         self.store.create(body)
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         with patch.object(Orchestrator, "validate", edit_then_pass):
             row = Orchestrator(self.store, {"mock": Author()}).run("FLOWRUN")
@@ -656,8 +658,9 @@ status = "available"
         body = deepcopy(self.body); body["task_id"] = name
         self.store.create(body)
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         def checks(size):
             return lambda *a, **k: [{**deepcopy(self.PASSING[0]), "planner": None, "output": "o" * size}]

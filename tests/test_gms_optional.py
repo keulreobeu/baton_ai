@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from baton import managed_cli
 from baton.contracts import HarnessError
-from baton.execution import CodexCLIProvider, ExecutionResult, GMSProvider
+from baton.execution import CodexCLIProvider, ExecutionResult, GMSProvider, RunRequest
 from baton.isolation import git
 from baton.managed import ManagedStore
 from baton.orchestrator import Orchestrator
@@ -33,7 +33,7 @@ class GMSOptionalTests(unittest.TestCase):
                 patch.object(GMSProvider, "availability", return_value={"available": True}), \
                 patch("baton.execution._load_gms", side_effect=ImportError), \
                 patch("baton.execution.run_process") as process:
-            result = provider.execute({"task_id": "T"}, "context", Path(folder), lambda: None)
+            result = provider.execute(RunRequest.from_task({"task_id": "T"}, "context", Path(folder)), lambda: None)
         self.assertEqual((result.status, result.error), ("error", "unavailable"))
         process.assert_not_called()
 
@@ -42,7 +42,7 @@ class GMSOptionalTests(unittest.TestCase):
                 patch("baton.execution.http.client.HTTPConnection") as connection, \
                 patch("baton.execution.run_process") as process:
             connection.return_value.request.side_effect = OSError
-            result = GMSProvider().execute({"task_id": "T"}, "context", Path(folder), lambda: None)
+            result = GMSProvider().execute(RunRequest.from_task({"task_id": "T"}, "context", Path(folder)), lambda: None)
         self.assertEqual((result.status, result.error), ("error", "unavailable"))
         process.assert_not_called()
 
@@ -64,7 +64,9 @@ class Uncertain:
         self.calls, self.before = 0, before
         self.result = result or ExecutionResult("error", "uncertain", summary="Reconcile the ledger.")
 
-    def execute(self, task, context, cwd, stop):
+    external_calls = False
+
+    def execute(self, request, stop):
         self.calls += 1
         if self.before:
             self.before()
@@ -102,6 +104,13 @@ class UncertainDispatchTests(unittest.TestCase):
         recovered = self.store.ready("TASK-ONE", recover=True)
         self.assertEqual(recovered["state"], "READY")
         self.assertNotIn("uncertain_dispatch", recovered["result"])
+
+    def test_a_switched_off_gms_waits_as_before_and_leaves_no_marker(self):
+        with patch.object(GMSProvider, "availability", return_value={"available": False, "reason": "gms_disabled"}), \
+                patch("baton.execution.run_process") as process:
+            result = Orchestrator(self.store, {"gms": GMSProvider()}).run("TASK-ONE")
+        self.assertEqual((result["state"], result["result"]["reason"]), ("WAITING_FOR_PROVIDER", "unavailable"))
+        self.assertFalse(result["result"].get("uncertain_dispatch")); process.assert_not_called()
 
     def test_interrupt_during_dispatch_keeps_the_marker(self):
         def interrupt():

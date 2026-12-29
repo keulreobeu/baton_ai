@@ -53,9 +53,17 @@ def run(args, root):
 def assess(store, task_id, result):
     """Record verification without treating a worker's unmerged code as published truth."""
     from .contracts import digest
+    from .contracts import HarnessError
     from .wiki_contracts import WIKI_DIR
-    if not (store.root / WIKI_DIR / "LIFECYCLE_POLICY.md").is_file():
+    from .wiki_home import DEFAULT_DIR, original_folder, wiki_folder
+    folder, refused = None, None
+    try: folder = wiki_folder(store.root)[0]
+    except HarnessError as exc: refused = str(exc)
+    if refused not in {None, "wiki_folder_choice_required"}: return {"action": "REVIEW_REQUIRED", "reason": refused, "blocking": True}
+    if not any((store.root / name / "LIFECYCLE_POLICY.md").is_file() for name in ([folder] if folder else [WIKI_DIR, DEFAULT_DIR])):
         return {"action": "SKIP", "reason": "wiki_policy_not_enabled", "blocking": False}
+    if not refused and original_folder(store.root)[1]: refused = "wiki_original_folder_required"
+    if refused: return {"action": "REVIEW_REQUIRED", "reason": refused, "blocking": True}
     row = store.get(task_id)
     request = dict(row["task"].get("documentation", {}))
     request.update(event_id="VALIDATED-" + digest([task_id, result.get("changed_files"), result.get("validation")])[:32],

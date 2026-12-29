@@ -7,7 +7,7 @@ import sqlite3
 import sys
 
 from .contracts import HarnessError, encode
-from .memory import AUTHORS, KINDS, RETRYABLE, MemoryRefused, MemoryStore
+from .memory import KINDS, RETRYABLE, MemoryRefused, MemoryStore, authors
 
 EXIT_OK, EXIT_ERROR, EXIT_RETRY = 0, 2, 3
 
@@ -35,7 +35,7 @@ def _populate(p):
 
     def writer(name):
         s = commands.add_parser(name)
-        s.add_argument("--author", choices=AUTHORS, required=True)
+        s.add_argument("--author", choices=authors(), required=True)
         s.add_argument("--session", help="Claim holder session id; required for claim/renew/release")
         return s
 
@@ -62,7 +62,7 @@ def _populate(p):
     commands.add_parser("claims")
     s = commands.add_parser("export"); s.add_argument("--topic")
     s = commands.add_parser("mcp", help="Serve the memory tools over stdio MCP (no TCP)")
-    s.add_argument("--author", choices=AUTHORS, help="Identity this host writes as")
+    s.add_argument("--author", choices=authors(), help="Identity this host writes as")
     s.add_argument("--session", help="Holder session id (default: random per server process)")
     s.add_argument("--print-config", choices=("claude", "codex"), help="Print a host config snippet; writes nothing")
 
