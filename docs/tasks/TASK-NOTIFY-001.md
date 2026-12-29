@@ -1,18 +1,24 @@
-# TASK-NOTIFY-DESIGN-001 — 승인함 알림의 계약 초안
+# TASK-NOTIFY-001 — 승인함 알림
 
 ```toml
 kind = "task"
-id = "TASK-NOTIFY-DESIGN-001"
+id = "TASK-NOTIFY-001"
 status = "in_progress"
 owner = "Claude Code"
 level = 2
-specs = ["docs/specs/SDD-001.md"]
-scope = ["docs/tasks/TASK-NOTIFY-DESIGN-001.md", "docs/specs/NOTIFY-001.md", "docs/sdd/traceability.json"]
-acs = ["SDD-001-AC-01"]
+specs = ["docs/specs/NOTIFY-001.md"]
+scope = ["src/baton/notify.py", "src/baton/inbox.py", "src/baton/managed_cli.py", "tests/test_notify.py", "docs/specs/NOTIFY-001.md", "docs/tasks/TASK-NOTIFY-001.md", "docs/validation/inbox-notify.md", "docs/sdd/traceability.json", "docs/tasks/current.md", "README.md"]
+acs = ["NOTIFY-001-AC-01", "NOTIFY-001-AC-02", "NOTIFY-001-AC-03", "NOTIFY-001-AC-04", "NOTIFY-001-AC-05", "NOTIFY-001-AC-06", "NOTIFY-001-AC-07", "NOTIFY-001-AC-08"]
+
+[[verification]]
+command = "GitHub Actions verify.yml (pull_request): offline windows-latest 3.11/3.12 official V3"
+result = "not_run"
+evidence = "docs/validation/inbox-notify.md"
+acs = ["NOTIFY-001-AC-01", "NOTIFY-001-AC-02", "NOTIFY-001-AC-03", "NOTIFY-001-AC-04", "NOTIFY-001-AC-05", "NOTIFY-001-AC-06", "NOTIFY-001-AC-07", "NOTIFY-001-AC-08"]
 ```
 
-2026-12-29 사용자가 "실제 작업 10건부터"를 골랐고, 그 선택지에 그동안 승인함 알림을 구현한다는 내용이 있었다. NOTIFY-001의 세부 계약을
-승인한 것은 아니다. 이 Task는 문서만 만든다. 구현은 사용자가 계약을 승인한 뒤 별도 Task로 시작한다. 착수 base는 `fc1a364`이다.
+2026-12-29 사용자가 "실제 작업 10건부터"를 골랐고, 그 선택지에 그동안 승인함 알림을 구현한다는 내용이 있었다. 세부 계약은
+같은 날 결정 카드에서 "승인하고 구현"으로 승인했다. 착수 base는 `fc1a364`이다.
 
 ## Route
 
@@ -31,3 +37,7 @@ Route B. 기존 승인함을 읽어 알리는 L2 기능이다. 승인 조건, �
 
 2026-12-29 기준 PR 34는 `orchestrator.py`, PR 35는 `managed_cli.py`와 `rd.py`를 고친다. 이 계획은 `orchestrator.py`와 `rd.py`를 고치지 않는다.
 `managed_cli.py`는 PR 35와 겹치므로 먼저 병합된 쪽에 맞춘다. 승인된 PARALLEL-001은 승인함에 묶음을 더하므로 그 구현 때 같은 알림에 연결한다.
+
+## 남은 일
+
+Windows CI, 그리고 사용자 PC에서 `baton notify --test`로 실제로 보이는지 확인하는 일이 남았다. 그전에는 verified로 올리지 않는다.

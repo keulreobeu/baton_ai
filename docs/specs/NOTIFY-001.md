@@ -3,9 +3,12 @@
 ```toml
 kind = "spec"
 id = "NOTIFY-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-29"
+approval_ref = "2026-12-29 결정 '승인함 알림 계약(NOTIFY-001)을 승인하고 구현할까요?'에서 사용자가 '승인하고 구현' 선택 (c40ca9f의 내용)"
 ```
 
 사람이 답해야 할 일이 승인함에 새로 생기면 PC의 Windows 알림으로 알린다. 무엇이 결정할 일인지는 LIMIT-001과 RD-001의 승인함
