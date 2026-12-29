@@ -5,10 +5,14 @@ import json
 import hashlib
 import os
 import re
-from pathlib import Path
+import shutil
 import sys
+import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, wait
+from pathlib import Path
+from threading import Event
 
 from .contracts import HarnessError, safe, digest, encode
 from .isolation import check_scope, git, pack_context, prepare_worktree, repository_lock, snapshot
@@ -51,6 +55,28 @@ with open(out, "w", encoding="utf-8") as stream:
     json.dump(record, stream)
 sys.exit(0 if result.wasSuccessful() else 1)
 '''
+
+
+# VERIFY-LITE-001: V1 batches run at the same time. Four keeps room for other work on the PC.
+FAST_WORKERS = min(4, os.cpu_count() or 1)
+
+
+def fast_batches(ids, workers=None, limit=24000):
+    """Deal the selected V1 test IDs out in turn, so slow neighbours in one module spread.
+
+    Every ID lands in exactly one batch. A batch over the Windows argv bound is split."""
+    count = workers or FAST_WORKERS
+    batches = []
+    for dealt in (ids[start::count] for start in range(min(count, len(ids)))):
+        batch, size = [], 0
+        for test in dealt:
+            if batch and size + len(test) + 1 > limit:
+                batches.append(batch)
+                batch, size = [], 0
+            batch.append(test)
+            size += len(test) + 1
+        batches.append(batch)
+    return batches
 
 
 def read_unittest_record(path):
@@ -847,8 +873,11 @@ class Orchestrator:
                 internal.append({"argv": [sys.executable, "-X", "utf8", str(tree / "scripts/verify_environment.py"), "--base", target_base],
                                  "acs": [], "official": True})
             else:
-                if local_plan["selected_ids"]:
-                    targets = local_plan.get("selected_modules", local_plan["selected_ids"]) if tier == "V2" else local_plan["selected_ids"]
+                if local_plan["selected_ids"] and tier == "V1":
+                    internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
+                                     "parallel": True} for batch in fast_batches(local_plan["selected_ids"]))
+                elif local_plan["selected_ids"]:
+                    targets = local_plan.get("selected_modules", local_plan["selected_ids"])
                     # Bound argv size on Windows, preserving the entire selection.
                     batches, batch, size = [], [], 0
                     for target in targets:
@@ -886,40 +915,74 @@ class Orchestrator:
             # Retain every declared Task/AC check, including generic commands.
             checks.extend(internal)
         internal_ids = {id(check) for check in internal}
-        executed_ids, duplicate_ids = set(), set()
-        for check in checks:
+        executed_ids, duplicate_ids, batch_runs = set(), set(), {}
+        from .runtime import project_paths
+        source_paths = os.pathsep.join(str(tree / p) for p in project_paths(tree)["source_roots"] + ["."])
+
+        def execute(check, stop_now=bounded_stop if local_plan else stop):
             argv = list(check["argv"])
             if argv[0] == "python": argv[0] = sys.executable
             if argv[1:3] == ["-m", "pytest"]:
                 argv[3:3] = ["-o", "addopts=", "-p", "no:cacheprovider"]
-            from .runtime import project_paths
-            source_paths = os.pathsep.join(str(tree / p) for p in project_paths(tree)["source_roots"] + ["."])
+            timeout = min(300, task["execution"]["timeout_seconds"])
+            if check.get("official") or id(check) in internal_ids:
+                # CI-VTIER-001 review P2: planner checks (a V2 module run can exceed 300 s)
+                # are bounded by the Task's remaining total time, like the official V3.
+                timeout = max(0.05, total - (time.monotonic() - started))
+            overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"}
+            if not check.get("recorded"):
+                return *run_process(argv, tree, "", timeout, stop_now,
+                                    env_overrides=overrides), None
+            record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
+            try:
+                record_path = os.path.join(record_dir, "record.json")
+                argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
+                ran = run_process(argv, tree, "", timeout, stop_now, env_overrides=overrides)
+                return *ran, read_unittest_record(record_path)
+            finally:
+                shutil.rmtree(record_dir, ignore_errors=True)
+
+        def execute_together(group):
+            """A stop or an error in one batch, or Ctrl+C here, ends the other batches too."""
+            halt, reasons = Event(), []
+
+            def one(check):
+                try:
+                    ran = execute(check, lambda: (reasons or ["cancel"])[0] if halt.is_set() else bounded_stop())
+                    if ran[3]:  # also run_process's own time limit, which bounded_stop does not know
+                        reasons.append(ran[3])
+                        halt.set()
+                    return ran
+                except BaseException:
+                    halt.set()
+                    raise
+
+            with ThreadPoolExecutor(max_workers=FAST_WORKERS) as pool:
+                try:
+                    futures = [pool.submit(one, check) for check in group]
+                    # A timed wait: Windows does not deliver Ctrl+C during an untimed one.
+                    while wait(futures, timeout=0.2).not_done:
+                        pass
+                    return {id(check): future.result() for check, future in zip(group, futures)}
+                except BaseException:
+                    halt.set()
+                    raise
+
+        for check in checks:
+            argv = check["argv"]
             if local_plan is not None and bounded_stop():
                 results.append({"argv": check["argv"], "acs": check["acs"], "exit_code": -1,
                                 "test_count": 0, "skipped": 0, "expected_failures": 0, "unexpected_successes": 0,
                                 "output": "validation_stopped", "stop_reason": bounded_stop(),
                                 "_planner_internal": id(check) in internal_ids})
                 break
-            timeout = min(300, task["execution"]["timeout_seconds"])
-            if check.get("official") or id(check) in internal_ids:
-                # CI-VTIER-001 review P2: planner checks (a V2 module run can exceed 300 s)
-                # are bounded by the Task's remaining total time, like the official V3.
-                timeout = max(0.05, total - (time.monotonic() - started))
-            record = None
-            if check.get("recorded"):
-                import shutil
-                import tempfile
-                record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
-                record_path = os.path.join(record_dir, "record.json")
-                argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
-            try:
-                rc, out, err, reason = run_process(argv, tree, "", timeout, bounded_stop if local_plan else stop,
-                                                  env_overrides={"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"})
-                if check.get("recorded"):
-                    record = read_unittest_record(record_path)
-            finally:
-                if check.get("recorded"):
-                    shutil.rmtree(record_dir, ignore_errors=True)
+            if check.get("parallel"):
+                # VERIFY-LITE-001: the V1 batches run together; the first one starts them all.
+                if not batch_runs:
+                    batch_runs = execute_together([c for c in checks if c.get("parallel")])
+                rc, out, err, reason, record = batch_runs[id(check)]
+            else:
+                rc, out, err, reason, record = execute(check)
             output = out + "\n" + err
             counts = re.findall(r"Ran (\d+) tests?", output) if argv[1:3] == ["-m", "unittest"] else re.findall(r"(\d+) passed", output) if argv[1:3] == ["-m", "pytest"] else []
             skipped = sum(int(n) for n in re.findall(r"(?:skipped[= ]|skip=)(\d+)", output))

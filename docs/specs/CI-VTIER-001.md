@@ -14,6 +14,7 @@ approval_ref = "2026-11-17 user instruction 'BATON 검증 시스템 단계별 �
 CI-OPT-001(rev5)의 AC-07·AC-08·AC-09 중 **로컬 중간 단계(stage `in_progress`/`debugging`/`checkpoint`, event `local`)의 상향 규칙만** 이 Spec으로 대체한다.
 V3(stage `task_complete`/`pre_merge`), 원격 event(`draft`/`ready`/`main`/`dispatch`), 공식 증거·재사용(AC-11/AC-12), 독립 검토·원격 CI·verified 조건은 CI-OPT-001 그대로다.
 새 정책 엔진·그래프 엔진·검증 DB·병렬 실행기·캐시는 만들지 않는다(`scripts/ci_plan.py` 단일 planner 유지). Bazel 연동은 범위 밖이다.
+V1의 동시 실행은 [VERIFY-LITE-001](VERIFY-LITE-001.md) AC-03을 따른다(2026-12-29 사용자 승인).
 
 ## 배경 (실측)
 

@@ -140,7 +140,7 @@ def projection(root):
             sources.update(test["file"] for test in ac["tests"])
     for meta in documents.values():
         if meta["kind"] == "task":
-            for record in meta.get("verification", []):
+            for record in meta.get("verification", []) + meta.get("design_review", []):
                 sources.add(record["evidence"].split("#", 1)[0])
             if meta["status"] == "verified" and meta["level"] == 3:
                 sources.add(meta["independent_review"]["evidence"].split("#", 1)[0])
