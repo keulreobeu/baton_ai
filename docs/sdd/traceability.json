@@ -88,7 +88,9 @@
     "docs/specs/POLICY-001.md",
     "docs/plans/policy-dashboard.md",
     "docs/adr/ADR-POLICY-001.md",
-    "docs/tasks/TASK-POLICY-001.md"
+    "docs/tasks/TASK-POLICY-001.md",
+    "docs/specs/NOTIFY-001.md",
+    "docs/tasks/TASK-NOTIFY-DESIGN-001.md"
   ],
   "features": [
     {
