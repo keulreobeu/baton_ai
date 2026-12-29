@@ -210,6 +210,27 @@ class CLIProviderTests(Base):
                 self.assertEqual(provider.availability()["reason"], "not_installed")
                 self.assertEqual(provider.preflight(self.root, lambda: None)[0], "not_installed")
 
+    def test_a_helper_that_keeps_the_output_open_does_not_delay_the_result(self):
+        import sys, time
+        from baton.execution import run_process
+        code = ("import subprocess,sys; p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)']); "
+                "print('answer '+str(p.pid),flush=True)")
+        began = time.monotonic(); rc, out, _, stop = run_process([sys.executable, "-c", code], self.root, None, 30, lambda: None, linger=.5)
+        self.assertEqual((rc, out.split()[0], stop), (0, "answer", None)); self.assertLess(time.monotonic() - began, 15)
+        from baton.isolation import process_alive
+        for _ in range(100):
+            if not process_alive(int(out.split()[1])): break
+            time.sleep(.05)
+        self.assertFalse(process_alive(int(out.split()[1])))
+        self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None)[3], "timeout")  # tests keep the full wait
+        seen = []
+        with patch("baton.cli_providers.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "", "", None)):
+            for provider in (ClaudeCLIProvider(), AntigravityCLIProvider()):
+                with patch.object(provider, "_command", return_value=["x"]): provider.execute({"objective": "o"}, "", self.root, lambda: None)
+        with patch("baton.execution.run_process", side_effect=lambda *a, **k: seen.append(k.get("linger")) or (0, "codex-cli 1.2.3", "", None)):
+            CodexCLIProvider("x").execute({"objective": "o"}, "", self.root, lambda: None)
+        self.assertEqual(seen, [5, 5, None, 5])
+
     def test_usage_is_normalized_without_claiming_completeness(self):
         seen = []
         result = self.run_one("antigravity", {"_usage_sink": seen.append})
@@ -217,7 +238,10 @@ class CLIProviderTests(Base):
         normalized = normalize_usage("antigravity", seen[0]["usage"])
         self.assertEqual(normalized["validation_flags"], [])
         self.assertEqual({k: normalized["normalized_usage"][k] for k in ("input_uncached", "cache_read", "reasoning_output", "processed_total")},
-                         {"input_uncached": 4, "cache_read": 6, "reasoning_output": 3, "processed_total": 14})
+                         {"input_uncached": 10, "cache_read": 6, "reasoning_output": 3, "processed_total": 20})
+        # The first real run (agy 1.6.4): cache reads are not part of input_tokens.
+        real = normalize_usage("antigravity", {"input_tokens": 23201, "output_tokens": 1215, "thinking_tokens": 881, "cache_read_tokens": 41357, "total_tokens": 24416})
+        self.assertEqual((real["coverage_state"], real["validation_flags"], real["normalized_usage"]["input_total"]), ("observed", [], 64558))
         result = self.run_one("claude", {"_usage_sink": seen.append})
         self.assertEqual(normalize_usage("claude", seen[1]["usage"])["normalized_usage"]["input_total"], 5)
         self.assertNotIn("service_tier", result.usage)

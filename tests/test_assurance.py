@@ -59,6 +59,49 @@ class AssuranceTests(AutoReviewTests):
         self.assertNotIn("auto_review", result); self.assertNotIn("clean_check", result)
         self.evidence(task); self.assertEqual(self.approve(task), "COMPLETED")
 
+    def answered(self, task, choice="approve"):
+        return inbox.respond(self.store, rd.Experiments(self.store), task=task, choice=choice, token=self.item(task)["token"], by="operator")
+
+    def test_one_approval_completes_and_commits_to_a_branch(self):
+        head = git(self.root, "rev-parse", "HEAD"); branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD")
+        for level in ("fast", "standard", "strict"):
+            _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+            self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
+            done = self.answered(task); name = "codex/harness-" + task.lower()
+            self.assertEqual((done["state"], done["commit"]), ("COMPLETED", {"status": "committed", "branch": name, "error": None}))
+            self.assertEqual(git(self.root, "diff", "--name-only", "HEAD", name).split(), ["tests/new.txt"])
+            event, = [e["body"] for e in self.store.events(task) if e["kind"] == "COMPLETED"]
+            self.assertEqual(event["reviewer"], "operator")
+        self.assertEqual((git(self.root, "rev-parse", "HEAD"), git(self.root, "rev-parse", "--abbrev-ref", "HEAD")), (head, branch))
+        self.assertFalse(self.store.auto_commit_setting()["enabled"])
+
+    def test_direct_approval_needs_the_validated_files_and_a_level(self):
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; file.write_text("by hand", encoding="utf-8")
+        with self.assertRaisesRegex(HarnessError, "changes_since_validation"): self.answered(task)
+        with self.assertRaisesRegex(HarnessError, "changes_since_validation"): self.store.approve(task, "operator")
+        self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED")
+        _, _, plain = self.go(self.body(("claude",)), claude=self.scripted("claude"))
+        self.assertEqual(self.item(plain)["unavailable"], {"approve": "independent_review_required"})
+        with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(plain, "operator")
+        # BATON's own repository, or one that may be it, keeps its evidence rules.
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        for known in (True, None):
+            with patch("baton.orchestrator.baton_development_root", return_value=known):
+                self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
+                with self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
+
+    def test_a_change_that_cannot_be_committed_is_reported(self):
+        class Secret(Scripted):
+            def execute(self, task, context, cwd, stop):
+                result = super().execute(task, context, cwd, stop)
+                (Path(cwd) / "tests/new.txt").write_text("-----BEGIN " + "PRIVATE KEY-----\n", encoding="utf-8"); return result
+        _, _, task = self.go(self.level("fast"), claude=Secret("claude", self.log), codex=self.scripted("codex"))
+        done = self.answered(task); self.assertEqual((done["state"], done["commit"]["status"], done["commit"]["error"]), ("COMPLETED", "blocked", "secret_in_commit"))
+        shown, = [row for row in dashboard.state(self.store, rd.Experiments(self.store), "operator")["tasks"] if row["task"] == task]
+        self.assertEqual(shown["commit"], done["commit"])
+        self.assertTrue((Path(self.store.get(task)["worktree"]) / "tests/new.txt").exists())
+
     def test_standard_adds_one_review_by_another_provider(self):
         state, result, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
         self.assertEqual((state, result["auto_review"]["status"], result["auto_review"]["reviewer_provider"]), ("REVIEW_REQUIRED", "unresolved", "codex"))
@@ -304,11 +347,14 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((row["assurance"], row["state"], row["running"], row["usage"]), ("fast", "REVIEW_REQUIRED", False, {"claude": {"calls": 1, "unclear": 1, "input": 0, "output": 0}}))
         answer = {"task": task, "answer": "cancel", "token": shown["pending"][0]["token"]}
         self.assertEqual(self.call(server, "/api/answer", {**answer, "token": "0" * 16}), (409, {"error": "state_changed_since_shown"}))
-        self.assertEqual(self.call(server, "/api/answer", {**answer, "answer": "approve"}), (409, {"error": "independent_review_required"}))
+        self.assertEqual(self.call(server, "/api/answer", {**answer, "answer": "retry"}), (409, {"error": "answer_not_available"}))
         self.assertEqual(self.call(server, "/api/answer", answer), (200, {"task": task, "answer": "cancel", "state": "CANCELLED"}))
         self.assertEqual(self.call(server, "/api/answer", answer)[0], 409)
         decision, = [e["body"] for e in self.store.events(task) if e["kind"] == "decision"]
         self.assertEqual((decision["answer"], decision["by"]), ("cancel", "operator"))
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        done = self.call(server, "/api/answer", {"task": task, "answer": "approve", "token": self.item(task)["token"]})
+        self.assertEqual((done[0], done[1]["state"], done[1]["commit"]["status"]), (200, "COMPLETED", "committed"))
 
     def test_the_page_is_local_and_needs_its_address(self):
         self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))

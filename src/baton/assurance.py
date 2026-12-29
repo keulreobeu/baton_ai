@@ -61,6 +61,15 @@ def _reviewers(execution, result):
     return eligible(execution.get("review_providers", []), result.get("author_providers") or [])
 
 
+def direct(root, execution):
+    """Whether one answer of a person completes this Task, without separately recorded evidence.
+
+    Only where a level was chosen. BATON's own repository, or one that may be it, keeps its rules.
+    """
+    from .orchestrator import baton_development_root
+    return execution.get("assurance") in LEVELS and baton_development_root(root) is False
+
+
 def next_step(task, result):
     """What a person can do about `gap`: `validate`, `edit` the files first, or `new_task`."""
     reason = gap(task, result)

@@ -475,9 +475,20 @@ def approval_proof(store, row, approver):
         tree = _tree(store, integration["integration_root"], integration["integration_sha"])
         if git(tree, "rev-parse", "HEAD^{tree}").strip() != integration.get("integration_tree"):
             raise HarnessError("integration_tree_requires_review")
+    _documented(store, row)
+    return completion_evidence_proof(candidate, row["result"]["review_evidence"], integration)
+
+
+def direct_proof(store, row):
+    """POLICY-001 AC-09: the files are still the validated ones; the level is checked at the transition."""
+    proof = source_proof(row)
+    _documented(store, row)
+    return digest({"direct": row["task"]["execution"]["assurance"], **proof})
+
+
+def _documented(store, row):
     documentation = row["result"].get("wiki")
     if documentation and documentation.get("blocking"):
         from .wiki import Wiki
         if Wiki(store.root).decision(documentation["event_id"]).get("blocking"):
             raise HarnessError("wiki_review_required_before_completion")
-    return completion_evidence_proof(candidate, row["result"]["review_evidence"], integration)

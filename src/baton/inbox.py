@@ -14,6 +14,7 @@ from .isolation import process_alive, snapshot
 from .quota_wait import expired
 
 SHOWN_FILES = 50
+DIRECT = "완료로 승인하고 변경을 별도 브랜치에 커밋. 병합은 직접 해야 함"
 ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 승인",
            "retry": "남은 실행 횟수 안에서 다시 실행",
            "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
@@ -31,7 +32,7 @@ def _exhausted(row):
     return row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]
 
 
-def _options(row):
+def _options(row, direct=False):
     """(answers that can be given, {answer: why it cannot})"""
     state, result = row["state"], row["result"]
     if row["task"]["execution"].get("runtime") == "orca":
@@ -41,7 +42,7 @@ def _options(row):
     if state == "REVIEW_REQUIRED":
         missing = ("validation_required" if result.get("validation_passed") is not True else
                    "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
-                   assurance.gap(row["task"], result) if assurance.gap(row["task"], result) else
+                   assurance.gap(row["task"], result) if direct or assurance.gap(row["task"], result) else
                    "independent_review_required" if not result.get("review_evidence") else
                    "integration_evidence_required" if not result.get("integration_evidence") else None)
         return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
@@ -89,7 +90,8 @@ def _describe(store, row):
               _stuck(store, row) if row["state"] == "READY" else
               "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
-    answers, refused = _options(row)
+    direct = assurance.direct(store.root, row["task"]["execution"])
+    answers, refused = _options(row, direct)
     return {"task": row["id"], "state": row["state"], "reason": reason,
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
@@ -108,7 +110,7 @@ def _describe(store, row):
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
             "next_step": assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
-            "answers": {name: ANSWERS[name] for name in answers}, "unavailable": refused,
+            "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 
 
@@ -153,7 +155,12 @@ def respond(store, experiments, *, task=None, experiment=None, choice, token, by
             answer(store, task, choice, token, by)
             row = auto_commit_task(store, task)
     else: row = answer(store, task, choice, token, by)
-    return {"task": task, "answer": choice, "state": row["state"]}
+    return {"task": task, "answer": choice, "state": row["state"], **({"commit": commit(row["result"])} if choice == "approve" else {})}
+
+
+def commit(result):
+    """Where an approved change is: {status, branch, error}, or None when no commit was asked for."""
+    return {"status": result["commit_status"], "branch": result.get("branch"), "error": result.get("commit_error")} if result.get("commit_status") else None
 
 
 def record(store, c, row, decision):

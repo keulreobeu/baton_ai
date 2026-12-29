@@ -2653,6 +2653,13 @@
             "POLICY-001-AC-07",
             "POLICY-001-AC-08"
           ]
+        },
+        {
+          "id": "POLICY-001-REQ-03",
+          "acs": [
+            "POLICY-001-AC-09",
+            "POLICY-001-AC-10"
+          ]
         }
       ],
       "acs": [
@@ -2791,12 +2798,42 @@
           "id": "POLICY-001-AC-08",
           "tests": [
             {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_usage_is_normalized_without_claiming_completeness"
+            },
+            {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_token_counts_never_guess"
             },
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_the_page_shows_experiments_and_their_tokens"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_one_approval_completes_and_commits_to_a_branch"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_direct_approval_needs_the_validated_files_and_a_level"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_change_that_cannot_be_committed_is_reported"
+            }
+          ]
+        },
+        {
+          "id": "POLICY-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_a_helper_that_keeps_the_output_open_does_not_delay_the_result"
             }
           ]
         }

@@ -68,7 +68,7 @@ def _task(row, usage, lost):
             "tests_passed": result.get("validation_passed") is True, "review": review.get("status"), "clean_check": assurance.standing(clean or None, result),
             "resume_at": wait.get("resume_at") if wait.get("status") == "waiting" else None,
             "reason": result.get("reason"), "usage": None if usage is None else usage.get(row["id"], {}),
-            "usage_incomplete": row["id"] in lost}
+            "usage_incomplete": row["id"] in lost, "commit": inbox.commit(result)}
 
 
 def _experiment(row):

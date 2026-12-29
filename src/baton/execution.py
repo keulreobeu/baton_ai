@@ -77,6 +77,10 @@ def classify_run(reported: str, stderr: str) -> str:
     return kind
 
 
+# Codex on Windows starts a sandbox helper that can hold the output open for minutes after the answer.
+LINGER_SECONDS = 5
+
+
 class _WindowsJob:
     """Kill-on-close kernel job also covers children whose original parent exits."""
     def __init__(self, process):
@@ -146,8 +150,12 @@ def _kill_tree(process: subprocess.Popen, job=None) -> None:
 
 def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                 should_stop: StopCheck, *, env_overrides=None, env_remove=(), on_stdout_line=None,
-                on_stream_error=None) -> tuple[int, str, str, str | None]:
-    """Drain capped streams concurrently and terminate the entire subprocess group."""
+                on_stream_error=None, linger=None) -> tuple[int, str, str, str | None]:
+    """Drain capped streams concurrently and terminate the entire subprocess group.
+
+    With `linger`, a helper that keeps the output open that many seconds after the program itself
+    has ended is ended too, and the result counts. Without it the wait lasts until `timeout`.
+    """
     timeout = min(MAX_TIMEOUT, max(0.05, float(timeout)))
     stop = should_stop()
     if stop:
@@ -217,9 +225,14 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
     for thread in [*readers, writer]:
         thread.start()
     started = time.monotonic()
-    reason = None
+    reason = ended = None
     try:
         while process.poll() is None or any(thread.is_alive() for thread in readers):
+            if linger is not None and process.poll() is not None:
+                ended = ended or time.monotonic()
+                if time.monotonic() - ended >= linger:
+                    _kill_tree(process, job)
+                    break
             reason = should_stop()
             if not reason and time.monotonic() - started >= timeout:
                 reason = "timeout"
@@ -324,7 +337,8 @@ class CodexCLIProvider:
                 argv.append("-")
             prompt = codex_prompt(task, context)
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, settings.get("timeout_seconds", 600), should_stop,
-                                                  env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem)
+                                                  env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem,
+                                                  linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
             missing = isinstance(exc, FileNotFoundError) and settings.get("providers")
             return ExecutionResult("error", "not_installed" if missing else "unknown", summary="Codex process could not be started.")

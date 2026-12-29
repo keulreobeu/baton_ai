@@ -145,13 +145,12 @@ def normalize_usage(provider, value):
         if all(n is not None for n in parts):
             result["input_total"] = sum(parts)
     elif provider == "antigravity":
-        # Documented envelope: cached input is part of input, thinking is part of output.
-        result.update(input_total=raw.get("input_tokens"), cache_read=raw.get("cache_read_tokens"),
+        # agy 1.6.4 reported more cache reads than input in a real run: they are counted beside the
+        # input, and its total_tokens leaves them out. Thinking is part of output.
+        result.update(input_uncached=raw.get("input_tokens"), cache_read=raw.get("cache_read_tokens"),
                       reasoning_output=raw.get("thinking_tokens"))
-        if result["input_total"] is not None and result["cache_read"] is not None:
-            result["input_uncached"] = result["input_total"] - result["cache_read"]
-            if result["input_uncached"] < 0:
-                flags.append("cache_exceeds_input")
+        if result["input_uncached"] is not None and result["cache_read"] is not None:
+            result["input_total"] = result["input_uncached"] + result["cache_read"]
     else:
         flags.append("unsupported_provider")
     result.update(output_total=raw.get("output_tokens"),
@@ -161,7 +160,9 @@ def normalize_usage(provider, value):
         result["processed_total"] = result["input_total"] + result["output_total"]
     if result["reasoning_output"] is not None and result["output_total"] is not None and result["reasoning_output"] > result["output_total"]:
         flags.append("reasoning_exceeds_output")
-    if result["provider_reported_total"] is not None and result["processed_total"] is not None and result["provider_reported_total"] != result["processed_total"]:
+    counted = result["processed_total"]
+    if provider == "antigravity" and counted is not None: counted -= result["cache_read"]
+    if result["provider_reported_total"] is not None and counted is not None and result["provider_reported_total"] != counted:
         flags.append("total_conflict")
     if any(n is not None and abs(n) > MAX_TOKENS for n in result.values()):
         flags.append("total_overflow")
@@ -316,7 +317,7 @@ class MetricsStore:
                 raise ValueError("metrics_context_unavailable")
             data = path.read_bytes()
             context.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "strategy": "full_file"})
-        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": "jipdam",
+        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": hashed(Path(root).resolve().as_posix())[:16],
                    "repo_commit_sha": git(root, "rev-parse", "HEAD").strip(),
                    "repo_dirty": bool(git(root, "status", "--porcelain")),
                    "task_hash": hashed(task), "ac_hash": hashed(task["acceptance_criteria"]),
@@ -346,7 +347,7 @@ class MetricsStore:
         surface = {"codex": "codex_cli_local", "claude": "claude_cli_local",
                    "antigravity": "antigravity_cli_local", "mock": "mock", "gms": "gms"}.get(provider, "not_integrated")
         self._append(ids["run_id"], "invocation.started", {"provider": identity(provider), "execution_surface": surface,
-                     "orchestration_owner": "jipdam", "primary_phase_id": "review" if purpose == "review" else "implementation", "purpose": purpose},
+                     "orchestration_owner": "baton", "primary_phase_id": "review" if purpose == "review" else "implementation", "purpose": purpose},
                      attempt_id=ids["attempt_id"], invocation_id=invocation_id)
         return invocation_id
 

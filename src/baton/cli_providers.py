@@ -13,7 +13,7 @@ import shutil
 import uuid
 
 from .auto_review import READ_ONLY
-from .execution import (ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
+from .execution import (LINGER_SECONDS, ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
 from .quota_wait import parse_reset
 from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
 
@@ -90,7 +90,7 @@ class _CLIProvider:
             rc, _, stderr, stop = run_process([*self._command(), *self._argv(task, sandbox)], cwd, self._input(prompt),
                                               settings.get("timeout_seconds", 600), should_stop,
                                               env_remove=self.strip_env, on_stdout_line=line,
-                                              on_stream_error=problems.append)
+                                              on_stream_error=problems.append, linger=LINGER_SECONDS)
         except (OSError, ValueError, TypeError) as exc:
             missing = isinstance(exc, FileNotFoundError)
             return ExecutionResult("error", "not_installed" if missing else "unknown", summary=f"{self.title} process could not be started.")

@@ -92,7 +92,7 @@ def commit_verified(root, task_id, task, result, *, scratch):
                 if git(root, "diff", "--cached", "--name-only", base).strip():
                     raise HarnessError("autocommit_index_recovery_required")
                 _sync_entries(root, names)
-            return {"commit_sha": head, "commit_receipt": receipt, "reused": True}
+            return {"commit_sha": head, "commit_receipt": receipt, "branch": git(root, "rev-parse", "--abbrev-ref", "HEAD").strip(), "reused": True}
         raise HarnessError("worktree_head_changed")
     if not names: return {"commit_sha": None, "commit_receipt": receipt, "reason": "no_changes"}
     if len(names) > 200: raise HarnessError("commit_too_many_files")
@@ -136,7 +136,10 @@ def commit_verified(root, task_id, task, result, *, scratch):
 
 
 def auto_commit_task(store, task_id, *, force=False):
+    from .assurance import direct
     from .isolation import repository_lock
+    # A direct approval always leaves its change on a branch; nothing else would hold it.
+    force = force or direct(store.root, store.get(task_id)["task"]["execution"])
     if not force and not store.auto_commit_setting()["enabled"]: return store.export(task_id)
     row = store.get(task_id)
     if row["state"] != "COMPLETED" or row["lease"]: raise HarnessError("autocommit_requires_completed")

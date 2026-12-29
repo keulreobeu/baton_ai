@@ -88,7 +88,7 @@
         yes.disabled = no.disabled = true; busy = true;
         try {
           const done = await request("api/answer", { method: "POST", body: JSON.stringify({ ...target, answer: name, token: item.token }) });
-          showMessage(done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment}: ${say("answer", name)} 처리했습니다.`, "success-text");
+          showMessage(done.commit ? `${done.task}: 승인했습니다. ${committed(done.commit)}` : done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment}: ${say("answer", name)} 처리했습니다.`, done.commit && done.commit.error ? "error-text" : "success-text");
         } catch (error) { showMessage(say("reason", error.message), "error-text"); }
         armed = null; busy = false; await load(true);
       });
@@ -140,12 +140,17 @@
     return box;
   }
 
+  function committed(commit) {
+    if (commit.status === "committed") return `${commit.branch} 브랜치에 커밋됨`;
+    return commit.status === "blocked" ? `커밋하지 못함 (${commit.error}), 변경은 작업 폴더에 있음` : "커밋할 변경 없음";
+  }
+
   function when(seconds) { return seconds ? `, ${new Date(seconds * 1000).toLocaleString("ko-KR")} 재개 예정` : ""; }
 
   function taskRow(item) {
     const name = make("div", item.task); name.append(make("small", item.objective));
     const checks = [item.tests_passed ? "테스트 통과" : null, item.review ? `검토 ${say("check", item.review)}` : null, item.clean_check ? `새 폴더 ${say("check", item.clean_check)}` : null];
-    return [name, `${say("state", item.state)}${when(item.resume_at)}`, item.assurance ? say("level", item.assurance) : "지정 안 함",
+    return [name, `${say("state", item.state)}${when(item.resume_at)}${item.commit ? `, ${committed(item.commit)}` : ""}`, item.assurance ? say("level", item.assurance) : "지정 안 함",
       `${(item.authors.length ? item.authors : item.providers).join(", ")} (${item.attempt}/${item.max_attempts})`, checks.filter(Boolean).join(", ") || "없음", `${tokens(item.usage)}${item.usage_incomplete ? " (일부 기록 실패)" : ""}`];
   }
 

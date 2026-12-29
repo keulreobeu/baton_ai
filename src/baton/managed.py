@@ -565,16 +565,18 @@ class ManagedStore:
     def approve(self, task, reviewer, *, decision=None):
         identifier(reviewer)
         from .runtime import execution_lock
-        from .evidence import approval_proof
+        from .assurance import direct
+        from .evidence import approval_proof, direct_proof
         with execution_lock(self.root, "task", task):
             row = self.get(task)
             if not row["worktree"]:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
-                proof = approval_proof(self, row, reviewer)
-                return self._approve(task, reviewer, row, proof, **({"decision": decision} if decision else {}))
+                alone = direct(self.root, row["task"]["execution"])
+                proof = direct_proof(self, row) if alone else approval_proof(self, row, reviewer)
+                return self._approve(task, reviewer, row, proof, **({"decision": decision} if decision else {}), **({"direct": True} if alone else {}))
 
-    def _approve(self, task, reviewer, checked, proof, decision=None):
+    def _approve(self, task, reviewer, checked, proof, decision=None, direct=False):
         # Filesystem, candidate/test and wiki I/O have completed before BEGIN IMMEDIATE.
         with self.tx() as c:
             r = self.row(c, task); result = json.loads(r["result"])
@@ -588,8 +590,9 @@ class ManagedStore:
             from .assurance import gap
             if missing := gap(json.loads(r["body"]), result):
                 raise HarnessError(missing)
-            from .evidence import validate_member_records
-            validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
+            if not direct:
+                from .evidence import validate_member_records
+                validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
             self._decide(c, r, decision)
             c.execute("UPDATE managed_tasks SET state='COMPLETED' WHERE id=?", (task,))
             self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": digest(result), "proof": proof})
