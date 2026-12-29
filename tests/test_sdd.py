@@ -206,6 +206,26 @@ class SddTests(unittest.TestCase):
             self.write("tests/test_contract.py", "import unittest\nclass T(unittest.TestCase):\n " + decorator + "\n def test_ok(self): pass\n")
             self.rejected("UNVERIFIED_AC")
 
+    def test_design_review_is_bounded_and_needs_a_run(self):
+        """VERIFY-LITE-001: at most two document reviews, the second only after something ran."""
+        review = '\n[[design_review]]\nresult="{0}"\nevidence="docs/evidence.md"\n'
+        first, second = review.format("failed"), review.format("passed")
+        ran = 'ran="python -m unittest tests.test_contract"\n'
+        for extra in (first, first + second + ran):
+            self.set_task(extra=extra)
+            self.assertEqual(self.check()["status"], "PASS")
+        for code, extra in {"DESIGN_REVIEW_NEEDS_RUN": first + second,
+                            "DESIGN_REVIEW_LIMIT": first + (second + ran) * 2,
+                            "INVALID_DESIGN_REVIEW": review.format("skipped")}.items():
+            with self.subTest(code=code):
+                self.set_task(extra=extra)
+                self.rejected(code)
+        self.set_task(extra=first + second + 'ran=" "\n'); self.rejected("DESIGN_REVIEW_NEEDS_RUN")
+        self.set_task(extra='design_review="none"\n'); self.rejected("INVALID_DESIGN_REVIEW")
+        self.set_task(extra=first.replace("evidence.md", "missing.md"))
+        with self.assertRaises(sdd.SddError):
+            self.check()
+
     def test_scope_requires_updated_task(self):
         self.rejected("CHANGE_WITHOUT_UPDATED_TASK", changed=["src/module.py"])
         self.assertEqual(self.check([self.task, "src/module.py"])["status"], "PASS")
@@ -526,6 +546,13 @@ class SddTests(unittest.TestCase):
         self.assertNotEqual(first.get("content_sha256"), second.get("content_sha256"))
         self.assertTrue(second["git_status_dirty"])
         self.assertEqual(second["content_basis"], "working_tree")
+
+    def test_projection_carries_design_review_evidence(self):
+        """VERIFY-LITE-001: a design review may cite a file nothing else references."""
+        mapping, before = self.map_fixture()
+        self.write("docs/design-review.md", "Synthetic review.\n")
+        self.set_task(extra='\n[[design_review]]\nresult="passed"\nevidence="docs/design-review.md"\n')
+        self.assertEqual(mapping.create(self.root, before.with_name("design-review"))["status"], "PASS")
 
     def test_projection_uses_legacy_review_evidence_condition(self):
         mapping, before = self.map_fixture()

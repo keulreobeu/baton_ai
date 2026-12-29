@@ -171,6 +171,16 @@ class AdaptRouteDocsTests(unittest.TestCase):
         self.assertIn("Route는 L을 낮추지 않는다", template)
 
 
+class DesignReviewDocsTests(unittest.TestCase):
+    def test_design_review_rule_is_in_the_contract(self):
+        """VERIFY-LITE-001 AC-02: the limit, run-first rule and what it leaves alone are in the SDD."""
+        text = section(SDD)
+        for phrase in ("검토는 Task마다 최대 2회다", "실패하는 시험이나 시제품부터", "`[[design_review]]`",
+                       "안전·권한·데이터 손실·승인 경계면 사용자에게", "독립 검토·V3·사용자 승인을 줄이지 않는다"):
+            self.assertIn(phrase, text)
+        self.assertIn("[[design_review]]", read("docs/templates/task.md"))
+
+
 class AdaptReplanDocsTests(unittest.TestCase):
     TERMS = (
         "같은 근본 원인의 차단 결함이 두 회차 연속",
