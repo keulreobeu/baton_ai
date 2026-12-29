@@ -475,9 +475,25 @@ def approval_proof(store, row, approver):
         tree = _tree(store, integration["integration_root"], integration["integration_sha"])
         if git(tree, "rev-parse", "HEAD^{tree}").strip() != integration.get("integration_tree"):
             raise HarnessError("integration_tree_requires_review")
+    _documented(store, row)
+    return completion_evidence_proof(candidate, row["result"]["review_evidence"], integration)
+
+
+def direct_commit(store, row):
+    """POLICY-001 AC-09: commit exactly the validated files, before the Task may complete.
+
+    Refused files leave the Task as it was. Repeated after an interruption it finds its own commit.
+    """
+    from .autocommit import commit_verified
+    _documented(store, row)
+    try: done = commit_verified(Path(row["worktree"]), row["id"], row["task"], row["result"], scratch=store.directory / "commits", direct=True)
+    except OSError: raise HarnessError("autocommit_git_failed") from None
+    return {"direct_approval": True, "commit_status": "committed" if done["commit_sha"] else "no_changes", "commit_error": None, **done}
+
+
+def _documented(store, row):
     documentation = row["result"].get("wiki")
     if documentation and documentation.get("blocking"):
         from .wiki import Wiki
         if Wiki(store.root).decision(documentation["event_id"]).get("blocking"):
             raise HarnessError("wiki_review_required_before_completion")
-    return completion_evidence_proof(candidate, row["result"]["review_evidence"], integration)

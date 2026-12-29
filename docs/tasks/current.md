@@ -1,5 +1,25 @@
 # BATON 현재 개발
 
+## 세 공급자 직접 실행과 순차 전환
+
+[TASK-PROVIDER-001](TASK-PROVIDER-001.md) in_progress. Claude·Codex·Antigravity를 구독 로그인으로 실행하고 Task에 적힌 순서로만 전환한다. Windows CI와 첫 실제 실행을 통과했다.
+
+## 자동 교차 검토
+
+[TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 첫 실제 교차 검토를 통과했다.
+
+## 한도 대기와 재개, 승인함
+
+[TASK-LIMIT-001](TASK-LIMIT-001.md) in_progress. 모두 한도에 걸리면 최대 3회, 24시간 안에서 기다렸다 재개하고 결정할 일은 `baton inbox`에 모은다. Windows CI를 통과했다.
+
+## R&D 모드
+
+[TASK-RD-001](TASK-RD-001.md) in_progress. 숫자 지표 하나로 최대 30회 실험하고 한 공급자가 제안하면 다른 공급자가 반박한다. 반영은 사람이 고른다. Windows CI를 통과했다.
+
+## 검증 강도 선택과 관제 화면
+
+[TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI를 통과했다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.

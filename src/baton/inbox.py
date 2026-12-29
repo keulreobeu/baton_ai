@@ -1,0 +1,171 @@
+"""LIMIT-001: the Tasks that need a person's decision, and one fixed answer to each.
+
+Reading changes nothing. An answer applies once, only to the state that was shown, and never
+merges or pushes.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from . import assurance
+from .contracts import HarnessError, digest, identifier
+from .isolation import process_alive, snapshot
+from .quota_wait import expired
+
+SHOWN_FILES = 50
+DIRECT = "완료로 승인하고 변경을 별도 브랜치에 커밋. 병합은 직접 해야 함"
+ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 승인",
+           "retry": "남은 실행 횟수 안에서 다시 실행",
+           "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
+           "cancel": "이 Task를 취소"}
+_STOPPED = {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL", "WAITING_FOR_PROVIDER", "FAILED", "BLOCKED", "INTERRUPTED",
+            "RETRYING", "QUOTA_EXHAUSTED"}  # the last two without a lease: the process ended between two steps
+
+
+def _stored(row):
+    return digest({key: row[key] for key in ("state", "hash", "attempt", "control", "lease", "worktree", "result")})
+
+
+def _exhausted(row):
+    execution = row["task"]["execution"]
+    return row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]
+
+
+def _options(row, direct=False):
+    """(answers that can be given, {answer: why it cannot})"""
+    state, result = row["state"], row["result"]
+    if row["task"]["execution"].get("runtime") == "orca":
+        return [], {"all": "orca_runtime_commands_required"}
+    if row["lease"]:
+        return (["cancel"], {"recover": "uncertain_dispatch_requires_review"}) if result.get("uncertain_dispatch") else (["recover", "cancel"], {})
+    if state == "REVIEW_REQUIRED":
+        missing = ("validation_required" if result.get("validation_passed") is not True else
+                   "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
+                   assurance.gap(row["task"], result) if direct or assurance.gap(row["task"], result) else
+                   "independent_review_required" if not result.get("review_evidence") else
+                   "integration_evidence_required" if not result.get("integration_evidence") else None)
+        return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
+    if state == "WAITING_FOR_APPROVAL" or state == "READY" and not _overdue(row):
+        return ["cancel"], {}
+    refused = ("uncertain_dispatch_requires_review" if result.get("uncertain_dispatch") else
+               "execution_budget_exhausted" if _exhausted(row) else None)
+    return (["cancel"], {"retry": refused}) if refused else (["retry", "cancel"], {})
+
+
+def _overdue(row):
+    """An automatic resume that no worker carried out within its limit: only a person can go on."""
+    wait = row["result"].get("quota_wait")
+    return isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"} and expired(wait)
+
+
+def _stuck(store, row):
+    """Why no worker can ever start this READY Task, or None."""
+    if row["task"]["execution"].get("runtime") == "orca":
+        return None
+    if any(store.get(name)["state"] == "CANCELLED" for name in row["task"]["depends_on"]):
+        return "dependency_cancelled"
+    if store.unmerged(row): return "dependency_not_merged"
+    return "execution_budget_exhausted" if _exhausted(row) else None
+
+
+def _pending(store, row):
+    if row["lease"]:  # only a local worker that no longer exists
+        return row["task"]["execution"].get("runtime") != "orca" and not process_alive(row["pid"])
+    if row["state"] == "READY":
+        return bool(_stuck(store, row)) or _overdue(row)
+    if row["state"] not in _STOPPED:
+        return False
+    wait = row["result"].get("quota_wait")
+    waiting = row["state"] == "WAITING_FOR_PROVIDER" and isinstance(wait, dict) and wait.get("status") == "waiting"
+    return not waiting or _overdue(row)
+
+
+def _describe(store, row):
+    result = row["result"]
+    try:
+        files = snapshot(Path(row["worktree"]), base=result.get("base_commit") or "HEAD") if row["worktree"] else {}
+    except (HarnessError, OSError):
+        files = None
+    reason = ("worker_stopped" if row["lease"] else "quota_wait_expired" if _overdue(row) else
+              _stuck(store, row) if row["state"] == "READY" else
+              "review_required" if row["state"] == "REVIEW_REQUIRED" else result.get("reason") or row["state"].lower())
+    review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
+    direct = assurance.direct(store.root, row)
+    answers, refused = _options(row, direct)
+    return {"task": row["id"], "state": row["state"], "reason": reason,
+            "requested": row["control"],  # a pause or cancel nobody has carried out yet
+            "objective": row["task"]["objective"],
+            "attempt": row["attempt"], "max_attempts": row["task"]["execution"]["max_attempts"],
+            "changed_files": None if files is None else sorted(files)[:SHOWN_FILES],
+            "changed_file_count": None if files is None else len(files),
+            "validation_passed": result.get("validation_passed") is True,
+            # A stopped or changed run keeps older checks; the flag above says whether they count.
+            "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")}
+                       for check in result.get("validation") or [] if isinstance(check, dict)],
+            "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
+            if isinstance(review, dict) else None,
+            "assurance": row["task"]["execution"].get("assurance"),
+            "clean_check": {"status": assurance.standing(clean, result), "reason": clean.get("reason")} if isinstance(clean, dict) else None,
+            "advice": assurance.advice(row, store.root, files),
+            "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
+            "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
+            "next_step": assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
+            "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
+            "token": digest({"stored": _stored(row), "files": files})[:16]}
+
+
+def pending(store):
+    """Every Task that waits for a person, in priority order."""
+    rows = [store.get(item["id"]) for item in store.tasks()]
+    return [_describe(store, row) for row in rows if _pending(store, row)]
+
+
+def answer(store, task, choice, token, by):
+    """Apply one answer to the state shown with `token`; a changed state is refused."""
+    identifier(by)
+    if choice not in ANSWERS:
+        raise HarnessError("unknown_answer")
+    row = store.get(task)
+    if not _pending(store, row):
+        raise HarnessError("no_decision_required")
+    item = _describe(store, row)
+    if item["token"] != token:
+        raise HarnessError("state_changed_since_shown")
+    if choice not in item["answers"]:
+        raise HarnessError(item["unavailable"].get(choice, "answer_not_available"))
+    decision = {"answer": choice, "by": by, "token": token, "stored": _stored(row)}
+    if choice == "approve":
+        return store.approve(task, by, decision=decision)
+    if choice == "cancel":
+        return store.control(task, "cancel", decision=decision)
+    return store.ready(task, recover=choice == "recover", decision=decision)
+
+
+def respond(store, experiments, *, task=None, experiment=None, choice, token, by):
+    """One answer from the command or the screen, with the same rules: never a merge or push."""
+    from . import rd
+    if experiment:
+        row = rd.answer(experiments, experiment, choice, token, by)
+        return {"experiment": experiment, "answer": choice, "state": row["status"], "draft": row["result"].get("draft")}
+    if choice == "approve":
+        # As `approve`: a local commit when auto-commit is on.
+        from .autocommit import auto_commit_task
+        from .isolation import repository_lock
+        with repository_lock(store.root):
+            answer(store, task, choice, token, by)
+            row = auto_commit_task(store, task)
+    else: row = answer(store, task, choice, token, by)
+    return {"task": task, "answer": choice, "state": row["state"], **({"commit": commit(row["result"])} if choice == "approve" else {})}
+
+
+def commit(result):
+    """Where an approved change is: {status, branch, error}, or None when no commit was asked for."""
+    return {"status": result["commit_status"], "branch": result.get("branch"), "error": result.get("commit_error")} if result.get("commit_status") else None
+
+
+def record(store, c, row, decision):
+    """Inside the transaction of the transition: refuse a changed state, then log who chose what."""
+    if _stored({**dict(row), "result": json.loads(row["result"])}) != decision["stored"]:
+        raise HarnessError("state_changed_since_shown")
+    store.event(c, row["id"], "decision", {"answer": decision["answer"], "by": decision["by"], "token": decision["token"]})

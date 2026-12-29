@@ -19,11 +19,11 @@ import shutil
 import sqlite3
 import sys
 import time
-import tomllib
 import uuid
 
 from .contracts import HarnessError
 from .execution import classify_error, redact, run_process
+from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, billing_findings, login_status
 
 # Korea has no DST; zoneinfo needs tzdata, which Windows Python does not ship.
 KST = timezone(timedelta(hours=9), "KST")
@@ -31,7 +31,6 @@ TRIGGERS = {"0700": (7, 0), "1205": (12, 5)}
 PROVIDERS = ("claude", "codex")
 EARLY_SECONDS = 60
 RECOVER_MARGIN_SECONDS = 120
-AUTH_STATUS_TIMEOUT_SECONDS = 30
 REASON_MAX_CHARS = 500
 KST_OFFSET_SECONDS = 9 * 3600
 MAX_TOLERANCE_SECONDS = 3600
@@ -40,13 +39,6 @@ CODEX_EFFORTS = ("minimal", "low", "medium", "high")
 DEFAULTS = {"enabled": False, "dry_run": True, "providers": ["claude", "codex"], "timeout_seconds": 120,
             "window_hours": 5, "tolerance_seconds": {"0700": 180, "1205": 900},
             "claude_model": "haiku", "codex_reasoning_effort": "low"}
-# Any of these routes a request away from the subscription login; they are blocked and stripped.
-BILLING_ENV = {"claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-                          "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"),
-               "codex": ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL")}
-STRIP_ENV = tuple(sorted({name for names in BILLING_ENV.values() for name in names}))
-SUBSCRIPTION_AUTH = {"claude.ai", "oauth_token"}
-API_AUTH = {"api_key", "api_key_helper", "third_party"}
 ISSUE = {"BLOCKED_AUTH", "BLOCKED_BILLING", "SKIPPED_EARLY", "SKIPPED_LATE", "LIMITED", "FAILED", "UNKNOWN"}
 
 
@@ -203,36 +195,7 @@ class QuotaWindow:
         return None
 
     def billing_findings(self, provider: str) -> list[str]:
-        found = [name for name in BILLING_ENV[provider] if name in self.env]
-        if provider == "claude":
-            settings = Path(self.env.get("CLAUDE_CONFIG_DIR") or self.user_home / ".claude") / "settings.json"
-            try:
-                data = json.loads(settings.read_text(encoding="utf-8")) if settings.is_file() else {}
-            except (OSError, ValueError):
-                return found + ["claude_settings_unreadable"]
-            env = data.get("env") if isinstance(data.get("env"), dict) else {}
-            found += [f"settings.env.{name}" for name in BILLING_ENV["claude"] if name in env]
-            if data.get("apiKeyHelper"):
-                found.append("settings.apiKeyHelper")
-        else:
-            config = Path(self.env.get("CODEX_HOME") or self.user_home / ".codex") / "config.toml"
-            try:
-                data = tomllib.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
-            except (OSError, ValueError):
-                return found + ["codex_config_unreadable"]
-            profiles = data.get("profiles") if isinstance(data.get("profiles"), dict) else {}
-            active = profiles.get(data.get("profile")) if data.get("profile") else None
-            active_provider = active.get("model_provider") if isinstance(active, dict) else None
-            for where, value in (("config.model_provider", data.get("model_provider")),
-                                 ("config.profiles.model_provider", active_provider)):
-                if value not in (None, "openai"):
-                    found.append(where)
-            if data.get("model_providers"):
-                found.append("config.model_providers")
-            for key in ("preferred_auth_method", "forced_login_method"):
-                if "api" in str(data.get(key, "")).lower():
-                    found.append(f"config.{key}")
-        return found
+        return billing_findings(provider, env=self.env, user_home=self.user_home)
 
     def preflight(self, provider: str) -> tuple[str | None, str]:
         """Returns (blocking outcome or None, reason). Never sends a model request."""
@@ -242,32 +205,9 @@ class QuotaWindow:
         command = self.resolve(provider)
         if command is None:
             return "BLOCKED_AUTH", "cli_not_installed"
-        argv = command + (["auth", "status"] if provider == "claude" else ["login", "status"])
-        try:
-            rc, stdout, stderr, stop = self.runner(argv, self.ping_cwd, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV)
-        except OSError:
-            return "BLOCKED_AUTH", "auth_status_unavailable"
-        if stop:
-            return "BLOCKED_AUTH", "auth_status_timeout"
-        if provider == "claude":
-            try:
-                status = json.loads(stdout)
-            except ValueError:
-                return "BLOCKED_AUTH", "auth_status_unparsed"
-            if not isinstance(status, dict):
-                return "BLOCKED_AUTH", "auth_status_unparsed"
-            method = status.get("authMethod")
-            if method in API_AUTH:
-                return "BLOCKED_BILLING", f"authMethod={method}"
-            if status.get("loggedIn") is not True or method not in SUBSCRIPTION_AUTH:
-                return "BLOCKED_AUTH", f"loggedIn={status.get('loggedIn')},authMethod={method}"
-            return None, f"authMethod={method}"
-        text = (stdout + "\n" + stderr).lower()
-        if "api key" in text:
-            return "BLOCKED_BILLING", "codex_api_key_login"
-        if rc != 0 or "logged in using chatgpt" not in text:
-            return "BLOCKED_AUTH", "codex_not_logged_in_with_chatgpt"
-        return None, "chatgpt"
+        kind, reason = login_status(provider, command, lambda argv: self.runner(
+            argv, self.ping_cwd, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV))
+        return {None: None, "billing": "BLOCKED_BILLING"}.get(kind, "BLOCKED_AUTH"), reason
 
     # -- ping ----------------------------------------------------------------------------
     def ping_argv(self, provider: str, cfg: dict) -> list[str] | None:

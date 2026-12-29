@@ -19,6 +19,9 @@ from typing import Callable
 MAX_OUTPUT = 128 * 1024
 MAX_TIMEOUT = 3600
 StopCheck = Callable[[], str | None]
+# A used-up subscription window only; request-rate, token and spend limits are not one.
+_PLAN_LIMIT = re.compile(r"\bhit your (?:(?:session|weekly|5-hour|opus|sonnet|haiku|fable) )?(?:usage )?limit\b(?! (?:of|for)\b)")
+_AUTH_FAILURE = re.compile(r"\b401\b|(?<!proxy )authentication(?:[ _](?:required|error|failed|expired))")
 
 
 def redact(value: str) -> str:
@@ -40,15 +43,17 @@ def classify_error(value: str) -> str:
     text = value.lower()
     if any(marker in text for marker in ("insufficient_quota", "quota_exceeded", "quota exhausted",
             "quota has been exceeded", "exceeded your current quota", "usage limit reached", "hit your usage limit",
-            "usage_limit_reached", "credit balance is too low", "out of credits", "quota exceeded")):
+            "usage_limit_reached", "credit balance is too low", "out of credits", "quota exceeded",
+            "quota reached")) or _PLAN_LIMIT.search(text):
         return "quota"
-    if any(marker in text for marker in ("401", "unauthorized", "authentication", "not logged in",
+    if _AUTH_FAILURE.search(text) or any(marker in text for marker in ("unauthorized", "not logged in",
             "login required", "invalid_api_key", "please log in")):
         return "auth"
     if any(marker in text for marker in ("permission denied", "access is denied", "sandbox denied",
             "operation not permitted", "403", "forbidden")):
         return "permission"
-    if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+    if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests",
+            "overloaded", "temporarily limiting requests", "resource_exhausted")):
         return "rate_limit"
     if any(marker in text for marker in ("connection refused", "connection reset", "network",
             "timed out", "dns", "failed to connect", "connection error")):
@@ -56,9 +61,35 @@ def classify_error(value: str) -> str:
     return "unknown"
 
 
+def classify_run(reported: str, stderr: str) -> str:
+    """Error kind of a provider-chain run (PROVIDER-001 AC-07).
+
+    `quota` and `auth` select another provider, so only the error the CLI itself reported may
+    produce them. stderr also carries warnings of hooks and MCP servers. A paid-credit or
+    spending limit is not a used-up subscription window and stops as unknown.
+    """
+    kind = classify_error(reported) if reported else "unknown"
+    if kind == "quota" and re.search(r"credit balance|out of credits|spend(?:ing)? limit", reported.lower()):
+        return "unknown"
+    if kind == "unknown":
+        kind = classify_error(stderr)
+        return "unknown" if kind in {"quota", "auth"} else kind
+    return kind
+
+
+# Codex on Windows starts a sandbox helper that can hold the output open for minutes after the answer.
+LINGER_SECONDS = 5
+
+
 class _WindowsJob:
-    """Kill-on-close kernel job also covers children whose original parent exits."""
-    def __init__(self, process):
+    """Kill-on-close kernel job also covers children whose original parent exits.
+
+    Made before the program, which starts suspended and runs only after `start` put it in the job:
+    a child it started earlier than that would stay outside and outlive it.
+    """
+    SUSPENDED = 0x4  # CREATE_SUSPENDED
+
+    def __init__(self):
         self.handle = None
         if os.name != "nt":
             return
@@ -83,15 +114,26 @@ class _WindowsJob:
         self.kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
         self.kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.resume = ctypes.WinDLL("ntdll").NtResumeProcess  # Popen keeps no thread handle for ResumeThread
+        self.resume.argtypes, self.resume.restype = [wintypes.HANDLE], ctypes.c_long
         handle = self.kernel.CreateJobObjectW(None, None)
         if not handle:
             return
         limits = Extended()
         limits.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)) or not self.kernel.AssignProcessToJobObject(handle, int(process._handle)):
+        if not self.kernel.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
             self.kernel.CloseHandle(handle)
             return
         self.handle = handle
+
+    def start(self, process):
+        if os.name != "nt":
+            return
+        if self.handle and not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)):
+            self.close()  # without a job, _kill_tree uses taskkill
+        status = self.resume(int(process._handle))
+        if status < 0:
+            raise OSError("the program could not be started: NTSTATUS 0x%08X" % (status & 0xFFFFFFFF))
 
     def close(self):
         if self.handle:
@@ -125,39 +167,52 @@ def _kill_tree(process: subprocess.Popen, job=None) -> None:
 
 def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                 should_stop: StopCheck, *, env_overrides=None, env_remove=(), on_stdout_line=None,
-                on_stream_error=None) -> tuple[int, str, str, str | None]:
-    """Drain capped streams concurrently and terminate the entire subprocess group."""
+                on_stream_error=None, linger=None) -> tuple[int, str, str, str | None]:
+    """Drain capped streams concurrently and terminate the entire subprocess group.
+
+    With `linger`, a helper that keeps the output open that many seconds after the program itself
+    has ended is ended too, and the result counts. Without it the wait lasts until `timeout`.
+    """
     timeout = min(MAX_TIMEOUT, max(0.05, float(timeout)))
     stop = should_stop()
     if stop:
         return -1, "", "", stop
-    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | _WindowsJob.SUSPENDED} if os.name == "nt" else {"start_new_session": True}
     environment = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", PYTEST_ADDOPTS="", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
     environment.update(env_overrides or {})
     for name in env_remove:  # absent, not empty: an empty value can still select a billing path
         environment.pop(name, None)
-    process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, shell=False, env=environment, **options)
-    job = _WindowsJob(process)
+    job, process = _WindowsJob(), None
+    try:
+        process = subprocess.Popen(list(argv), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, shell=False, env=environment, **options)
+        job.start(process)
+    except BaseException:
+        if process is not None: process.kill()  # never leave a suspended program behind
+        job.close()
+        raise
     captured = [bytearray(), bytearray()]
+    pending, given_up = bytearray(), threading.Event()
+
+    def problem(code):
+        if on_stream_error:
+            try: on_stream_error(code)
+            except Exception: pass
+
+    def emit(line):
+        if on_stdout_line:
+            try: on_stdout_line(line.decode("utf-8", "strict"))
+            except UnicodeError: problem("malformed_json")
+            except Exception: problem("collector_failed")
 
     def drain(stream, bucket, observe=False):
-        pending = bytearray()
         dropping = False
-        def problem(code):
-            if on_stream_error:
-                try: on_stream_error(code)
-                except Exception: pass
-        def emit(line):
-            if on_stdout_line:
-                try: on_stdout_line(line.decode("utf-8", "strict"))
-                except UnicodeError: problem("malformed_json")
-                except Exception: problem("collector_failed")
         try:
             while True:
                 chunk = stream.read1(8192)
                 if not chunk:
                     break
+                if given_up.is_set(): break  # the result was already taken
                 if observe and on_stdout_line:
                     for part in chunk.splitlines(keepends=True):
                         # Split on LF only: JSON strings may contain escaped newlines,
@@ -175,7 +230,7 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                     # even when intermediate command output is very large.
                     half = MAX_OUTPUT // 2
                     bucket[:] = bucket[:half] + (bucket[half:] + chunk)[-half:]
-            if observe and pending and not dropping:
+            if observe and pending and not dropping and not given_up.is_set():
                 emit(bytes(pending))
         except (OSError, ValueError):
             if observe: problem("collector_failed")
@@ -196,11 +251,17 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
     for thread in [*readers, writer]:
         thread.start()
     started = time.monotonic()
-    reason = None
+    reason = ended = None
     try:
         while process.poll() is None or any(thread.is_alive() for thread in readers):
+            if linger is not None and process.poll() is not None:
+                ended = ended or time.monotonic()
+                if time.monotonic() - ended >= linger:
+                    _kill_tree(process, job)
+                    break
             reason = should_stop()
-            if not reason and time.monotonic() - started >= timeout:
+            if ended is not None and reason == "timeout": reason = None  # the answer came in time
+            if not reason and ended is None and time.monotonic() - started >= timeout:
                 reason = "timeout"
             if reason:
                 _kill_tree(process, job)
@@ -212,6 +273,9 @@ def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
         job.close()
         for thread in [*readers, writer]:
             thread.join(timeout=1)
+        given_up.set()
+        # A helper that survived still holds the output: the last line may lack its line end.
+        if ended is not None and readers[0].is_alive() and pending.strip(): emit(bytes(pending))
     return process.returncode, captured[0].decode("utf-8", "replace"), captured[1].decode("utf-8", "replace"), reason
 
 
@@ -225,13 +289,15 @@ class ExecutionResult:
     events: list[dict] = field(default_factory=list)
     usage_observations: list[dict] = field(default_factory=list)
     measurement: dict | None = None
+    reset_at: float | None = None  # when the CLI said its subscription window opens again
 
 
 def _usage(value) -> dict | None:
     if not isinstance(value, dict):
         return None
     safe = {key: count for key, count in value.items()
-            if key in {"input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "reasoning_output_tokens"}
+            if key in {"input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "reasoning_output_tokens",
+                       "cache_read_input_tokens", "cache_creation_input_tokens", "cache_read_tokens", "thinking_tokens"}
             and type(count) is int and count >= 0}
     return safe or None
 
@@ -262,6 +328,12 @@ class CodexCLIProvider:
         except OSError:
             return {"provider": "codex", "available": False, "reason": "not_installed"}
 
+    def preflight(self, cwd: Path, should_stop: StopCheck):
+        from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
+        return preflight("codex", self._command,
+                         lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
+                                                  env_remove=STRIP_ENV), project=cwd)
+
     def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
         settings = task.get("execution", {})
         sandbox = settings.get("sandbox", "workspace-write")
@@ -270,6 +342,9 @@ class CodexCLIProvider:
         try:
             command = self._command()
             from .observability import CodexUsageCollector
+            from .subscription import STRIP_ENV
+            model, effort = task.get("_model") or self.model, task.get("_effort")
+            options = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
             version_code, version_text, _, version_stop = run_process([*command, "--version"], cwd, None, 10, should_stop)
             match = re.fullmatch(r"codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*", version_text) if version_code == 0 and not version_stop else None
             collector = CodexUsageCollector(match[1] if match else None, task.get("_usage_sink"))
@@ -282,17 +357,21 @@ class CodexCLIProvider:
                     return ExecutionResult("error", "unknown", summary="Installed Codex does not support safe JSON resume.")
                 # Resume lacks --sandbox/--cd in supported releases. Root config and cwd
                 # preserve the requested sandbox without unsupported resume flags.
-                argv = [*command, "-c", f'sandbox_mode="{sandbox}"', "exec", "resume", "--json", session, "-"]
+                if task.get("_model"):
+                    options += ["-c", f'model="{model}"']
+                argv = [*command, "-c", f'sandbox_mode="{sandbox}"', *options, "exec", "resume", "--json", session, "-"]
             else:
-                argv = [*command, "exec", "--json", "--sandbox", sandbox, "--cd", str(cwd), "--color", "never"]
-                if self.model:
-                    argv.extend(["--model", self.model])
+                argv = [*command, "exec", "--json", "--sandbox", sandbox, "--cd", str(cwd), "--color", "never", *options]
+                if model:
+                    argv.extend(["--model", model])
                 argv.append("-")
             prompt = codex_prompt(task, context)
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, settings.get("timeout_seconds", 600), should_stop,
-                                                  on_stdout_line=collector.line, on_stream_error=collector.problem)
-        except (OSError, ValueError, TypeError):
-            return ExecutionResult("error", "unknown", summary="Codex process could not be started.")
+                                                  env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem,
+                                                  linger=LINGER_SECONDS)
+        except (OSError, ValueError, TypeError) as exc:
+            missing = isinstance(exc, FileNotFoundError) and settings.get("providers")
+            return ExecutionResult("error", "not_installed" if missing else "unknown", summary="Codex process could not be started.")
         result = ExecutionResult()
         failed = False
         completed = False
@@ -325,8 +404,13 @@ class CodexCLIProvider:
         if stop:
             result.status, result.error, result.summary = "error", stop, "Codex execution stopped: " + redact(stop)
         elif rc != 0 or failed:
-            result.status, result.error = "error", classify_error("\n".join(error_parts))
+            result.status, result.error = "error", (
+                classify_run("\n".join(error_parts[1:]), stderr) if settings.get("providers") else
+                classify_error("\n".join(error_parts)))
             result.summary = "Codex execution failed: " + result.error
+            if result.error == "quota" and settings.get("providers"):
+                from .quota_wait import parse_reset
+                result.reset_at = parse_reset("\n".join(error_parts[1:]))
         elif not completed:
             result.status, result.error, result.summary = "error", "unknown", "Codex produced no completed turn."
         # The bounded diagnostic stream can lose middle lines; usage never comes

@@ -134,6 +134,103 @@ wheel에는 `share/baton/scripts`, `share/baton/skills`의 같은 상대 배치�
 
 </details>
 
+## 여러 공급자로 이어서 실행 (PROVIDER-001)
+
+로컬 Task에 공급자 순서를 적으면 앞 공급자의 한도가 끝났거나, CLI가 없거나, 로그인이 만료됐을 때만 다음으로 넘어간다.
+Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 로그인으로 실행하며 API 키나 외부 주소 설정이
+있으면 시작하지 않는다.
+
+```json
+"execution": {
+  "providers": [{"provider": "claude"}, {"provider": "codex", "effort": "high"}, {"provider": "antigravity"}],
+  "continue_partial": false
+}
+```
+
+`model`과 `effort`는 선택이며 비우면 그 CLI의 기본값을 쓴다. `continue_partial`을 켜야만 작업 중이던 변경을 다음 공급자가
+이어받는다. 사용자 설정에서 작업 폴더 밖 쓰기나 모든 명령을 미리 허용해 두었으면 그 공급자는 시작하지 않으며, 막은
+설정 이름을 결과의 `provider_check`에 남긴다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
+[계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
+
+### 다른 공급자가 자동으로 검토 (REVIEW-001)
+
+위 `execution`에 검토자 목록을 더하면, 테스트를 통과한 뒤 작성에 참여하지 않은 첫 공급자가 읽기 전용으로 검토한다.
+
+```json
+"review_providers": [{"provider": "codex"}, {"provider": "antigravity"}]
+```
+
+변경에 비밀값처럼 보이는 글자(`password: str` 포함), 바이너리, LFS 파일이 있거나 80KB를 넘으면 검토하지 않고 사람에게 넘긴다.
+지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
+완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
+
+### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
+
+위 `execution`에 `"wait_for_quota": true`를 더하면, 목록의 공급자가 모두 한도에 걸렸을 때 CLI가 알려 준 초기화 시각까지
+기다린다. 시각을 모르면 5시간 뒤에 시도한다. 켜 둔 `baton worker`가 재개하며 PC를 깨우거나 예약을 등록하지 않는다.
+대기는 최대 3회, 24시간이고 재개할 때마다 실행 횟수를 하나 쓰므로 `max_attempts`(기본 2, 최대 5)를 함께 늘린다.
+앞 공급자가 파일을 쓰다가 한도에 걸렸을 때도 이어 가려면 `continue_partial`도 켠다.
+
+### 결정할 일만 모아 보기
+
+```powershell
+baton inbox
+baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
+```
+
+`baton inbox`는 멈춘 이유, 바뀐 파일, 검사와 검토 결과, 고를 수 있는 답을 보여 준다. 보여 준 뒤 상태나 파일이 바뀌었으면 답을
+거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
+[계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
+
+## 숫자 지표로 반복 실험 (RD-001)
+
+속도나 정확도처럼 숫자 하나로 비교할 수 있는 일을 실험한다. 한 공급자가 고치고 다른 공급자가 결과를 반박하며, 가장 좋은 기록보다
+잡음 폭을 넘게 좋아진 변경만 남긴다.
+
+```json
+{
+  "experiment_id": "EXP-1", "objective": "추론 시간을 줄인다",
+  "metric": {"name": "latency_ms", "direction": "min", "noise": 2.0},
+  "scope": {"allowed_paths": ["src/model"]},
+  "evaluation": {"argv": ["python", "bench/latency.py"], "timeout_seconds": 300},
+  "proposer": {"provider": "claude"}, "critic": {"provider": "codex"},
+  "limits": {"experiments": 10}
+}
+```
+
+```powershell
+baton rd start --request exp.json
+baton rd run --experiment EXP-1
+baton inbox --experiment EXP-1 --answer promote --token 보여준-token --by my-name
+```
+
+평가 스크립트는 커밋돼 있고 `allowed_paths` 밖에 있어야 하며, 마지막 줄에 `{"latency_ms": 12.3}`처럼 점수를 출력한다. 작업 폴더에
+파일을 남기면 안 된다. 에이전트가 고친 코드가 PC에서 실행되므로 테스트처럼 믿을 수 있는 프로젝트에서만 쓴다. 켜 둔 `baton worker`도
+등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. 측정이 의심되는 변경은 승인함에서 `discard`로 버리고 이어 갈 수 있다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
+등록, 병합, push를 하지 않는다. [계약](docs/specs/RD-001.md), [검증](docs/validation/rd-mode.md).
+
+## 검증 강도와 관제 화면 (POLICY-001)
+
+`providers`를 적은 Task에 `"assurance"`를 더해 강도를 고른다. 적지 않으면 지금까지와 똑같이 동작한다.
+
+| 값 | 승인 전에 하는 일 |
+|---|---|
+| `fast` (빠름) | Task의 테스트 |
+| `standard` (표준) | 테스트, 작성하지 않은 공급자의 검토 |
+| `strict` (엄격) | 표준에 더해 변경만 옮긴 새 폴더에서 테스트 반복. 둘 다 통과해야 승인 가능 |
+
+```powershell
+baton dashboard --by my-name
+baton assurance --task TASK-1 --value strict
+baton validate --task TASK-1
+```
+
+`dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
+`assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
+강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다. Claude 데스크톱 앱
+안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
+[계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며
