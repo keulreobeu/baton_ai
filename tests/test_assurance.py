@@ -140,9 +140,17 @@ class AssuranceTests(AutoReviewTests):
 
     def own(self, known=True): return patch("baton.orchestrator.baton_development_root", return_value=known)
 
+    def planned(self, task, **values):
+        """The planner record of the stored checks, as `Orchestrator.validate` leaves it in BATON's repository."""
+        with self.store.tx() as c:
+            row = json.loads(self.store.row(c, task)["result"])
+            row["validation"][0]["planner"] = {"effective_tier": "V3", "actual_status": "passed", "execution_complete": True, **values}
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
+
     def test_a_small_change_to_baton_itself_is_completed_by_one_approval(self):
         (self.root / "pyproject.toml").write_text('[project]\nname = "baton-ai"\n', encoding="utf-8")
         git(self.root, "add", "."); git(self.root, "commit", "-m", "baton")
+        listed = patch.object(assurance, "_SMALL_FOLDERS", ("tests/new.txt",)); listed.start(); self.addCleanup(listed.stop)  # the file the fixture writes
         for level in ("standard", "strict"):
             _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
             for known in (False, None):  # the checkout and the commit it started from must agree
@@ -150,6 +158,12 @@ class AssuranceTests(AutoReviewTests):
             with self.own(), patch("baton.orchestrator.validation_planner", return_value=None):
                 self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
             with self.own():
+                # A run ends with V1: only a complete, passing V3 of the same files can be approved.
+                for v3 in (None, {"effective_tier": "V1"}, {"effective_tier": "V3", "execution_complete": False}, {"effective_tier": "V3", "actual_status": "failed"}):
+                    if v3: self.planned(task, **v3)
+                    item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "official_v3_required"}, "validate"))
+                    with self.assertRaisesRegex(HarnessError, "official_v3_required"): self.store.approve(task, "operator")
+                self.planned(task)
                 self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
                 self.assertEqual(self.answered(task)["commit"]["status"], "committed")
         # Open findings, or files changed after the review, need the evidence rules.
@@ -157,6 +171,7 @@ class AssuranceTests(AutoReviewTests):
         with self.own(), self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
         _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
         (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        self.planned(task)
         with self.own(), self.assertRaisesRegex(HarnessError, "changes_since_validation"): self.store.approve(task, "operator")
 
     def test_contracts_and_the_approval_code_of_baton_are_never_a_small_change(self):
@@ -168,7 +183,9 @@ class AssuranceTests(AutoReviewTests):
         self.assertTrue(small("src/baton/managed_cli.py", "tests/test_cli.py", "README.md", "docs/tasks/current.md"))
         for name in ("AGENTS.md", "docs/sdd.md", "docs/sdd/traceability.json", "docs/specs/X.md", "docs/adr/X.md", ".github/workflows/verify.yml", "scripts/ci_plan.py",
                      "pyproject.toml", "skills/baton-flow/SKILL.md", "src/baton/assurance.py", "src/baton/evidence.py", "src/baton/orchestrator.py", "src/baton/managed.py",
-                     "src/baton/credential_vault.py", "src/baton/gms_budget.py", "src/baton/quota_window.py", "SRC/Baton/Evidence.py"):
+                     "src/baton/credential_vault.py", "src/baton/gms_budget.py", "src/baton/quota_window.py", "SRC/Baton/Evidence.py", "src/baton/managed/__init__.py", "src/baton/__init__.py",
+                     "src/baton/new.py", "src/baton/http_helpers.py", "src/baton/static/dashboard.js", "src/baton/wiki.py", "tests/test_assurance.py", "tests/test_sdd.py",
+                     "tests/__init__.py", ".claude/settings.json", "sitecustomize.py", "src/subprocess.py"):
             with self.subTest(name): self.assertFalse(small("README.md", name))
         self.assertFalse(small()); self.assertFalse(small("README.md", level="fast"))
         for status in ("unresolved", "stopped", "changes_requested"): self.assertFalse(small("README.md", status=status))

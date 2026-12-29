@@ -239,7 +239,7 @@ baton validate --task TASK-1
 `dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
 `assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
 강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
-BATON 저장소 자체에서는 교차 검토를 통과한 작은 변경에만 적용되고, 계약이나 승인 코드를 고치면 기존 증거가 필요하다. Claude 데스크톱 앱
+BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate`의 전체 테스트를 통과한 변경에만 적용된다. Claude 데스크톱 앱
 안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
 [계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
 

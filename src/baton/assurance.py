@@ -19,11 +19,13 @@ MANY_FILES, MANY_LINES, MAX_COUNTED_BYTES = 3, 80, 4 * 1024 * 1024
 _AUTH = {"auth", "oauth", "login", "logout", "password", "credential", "credentials", "permission", "permissions", "security", "token", "tokens"}
 _DATABASE = {"db", "database", "databases", "migration", "migrations", "schema", "schemas", "sql", "sqlite"}
 _CI = {"ci", "jenkinsfile", "pipelines"}
-# BATON's own contracts, and the code that validates, limits, commits and approves a change (AC-09).
-_GUARDED = (".git", ".specify/", "scripts/", "skills/", "tooling/", "docs/specs/", "docs/adr/", "docs/sdd", "docs/templates/", "agents.md", "claude.md", "pyproject.toml",
-            *("src/baton/" + name for name in ("assurance.", "auto_review.", "autocommit.", "cli_providers.", "contracts.", "dashboard.", "evidence.", "execution.",
-                                               "gateway.", "git_", "gms", "codex_gms.", "inbox.", "isolation.", "managed.", "orchestrator.", "runtime.", "subscription.",
-                                               "verification_")))
+# POLICY-001 AC-11: the only files of BATON itself that a small change may touch. Everything else, also a
+# new module, is a contract or can take part in validating, approving, committing, paying or signing in.
+_SMALL_FILES = {"readme.md", "setup.md", *("src/baton/" + name + ".py" for name in (
+    "cli", "managed_cli", "input_check", "input_check_cli", "memory", "memory_cli", "memory_mcp", "metrics_cli", "notify", "observability", "planning", "wiki_cli"))}
+_SMALL_FOLDERS = ("docs/", "tests/test_")
+_CONTRACTS = ("docs/specs/", "docs/adr/", "docs/sdd", "docs/templates/",
+              *("tests/test_" + name for name in ("assurance", "auto_review", "ci_", "flow_evidence", "managed_harness", "sdd", "verif")))
 
 
 def settle(execution):
@@ -70,9 +72,8 @@ def _reviewers(execution, result):
 def _small(row):
     """Whether a change to BATON itself is one that a person may complete with one answer.
 
-    The review by another provider must have passed, and no file may belong to a contract, to the checks
-    and approvals themselves, or to an area for which the SDD checker asks more than an ordinary Task.
-    Judged by the running BATON, never by the changed files.
+    The review by another provider must have passed for these files, and each file must be on the list above
+    and not ask for more than an ordinary Task in the SDD checker of the running BATON.
     """
     from .orchestrator import validation_planner
     files = row["result"].get("changed_files")
@@ -81,7 +82,14 @@ def _small(row):
     try: level = validation_planner().sdd.required_level
     except (HarnessError, AttributeError): return False
     names = [name.replace("\\", "/").lower() for name in files]
-    return all(level(name) == 1 and not name.startswith(_GUARDED) for name in names)
+    return all(level(name) == 1 and (name in _SMALL_FILES or name.startswith(_SMALL_FOLDERS)) and not name.startswith(_CONTRACTS) for name in names)
+
+
+def unverified(root, row):
+    """AC-11: a change to BATON itself also needs a complete, passing V3 of the same files. A run ends with V1."""
+    from .orchestrator import baton_development_root, official_v3_fields
+    if baton_development_root(root) is False or official_v3_fields(row["result"].get("validation")) == {"official_v3_unresolved": False}: return None
+    return "official_v3_required"
 
 
 def direct(root, row):
