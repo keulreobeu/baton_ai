@@ -18,6 +18,7 @@ ACTIVE = {"PLANNING", "RUNNING", "VALIDATING", "RETRYING"}
 TERMINAL = {"COMPLETED", "CANCELLED"}
 STATES = ACTIVE | TERMINAL | {"CREATED", "READY", "REVIEW_REQUIRED", "FAILED", "BLOCKED", "PAUSED",
                             "QUOTA_EXHAUSTED", "WAITING_FOR_PROVIDER", "WAITING_FOR_APPROVAL", "INTERRUPTED"}
+LOCAL_CLI_PROVIDERS = ("claude", "codex", "antigravity")
 PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 
 
@@ -26,6 +27,37 @@ def _validate_orca_settings(model, effort):
         raise HarnessError("invalid_orca_model")
     if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
         raise HarnessError("invalid_orca_effort")
+
+
+def _provider_chain(execution):
+    """PROVIDER-001: the approved local providers in switching order; None without `providers`."""
+    if "providers" not in execution:
+        if "continue_partial" in execution:
+            raise HarnessError("continue_partial_requires_providers")
+        return None
+    chain = execution["providers"]
+    if execution.get("runtime", "local") != "local":
+        raise HarnessError("provider_chain_requires_local_runtime")
+    if "routing" in execution or "routing_selection" in execution:
+        raise HarnessError("routing_conflicts_with_explicit_execution")
+    if not isinstance(chain, list) or not chain or any(not isinstance(entry, dict) for entry in chain):
+        raise HarnessError("invalid_provider_chain")
+    names = [entry.get("provider") for entry in chain]
+    if any(name not in LOCAL_CLI_PROVIDERS for name in names):
+        raise HarnessError("unsupported_provider")
+    if len(set(names)) != len(names) or any(set(entry) - {"provider", "model", "effort"} for entry in chain):
+        raise HarnessError("invalid_provider_chain")
+    for entry in chain:
+        _validate_orca_settings(entry.get("model"), entry.get("effort"))
+    if type(execution.setdefault("continue_partial", False)) is not bool:
+        raise HarnessError("invalid_continue_partial")
+    # The chain is the only switching rule of its Task; contradictory settings are rejected.
+    if (execution.get("preferred_provider", names[0]) != names[0] or execution.get("fallback_provider", "none") != "none"
+            or execution.get("allow_fallback", False) is not False
+            or any(key in execution for key in ("model", "effort"))):
+        raise HarnessError("provider_chain_conflicts_with_execution")
+    execution["preferred_provider"] = names[0]
+    return names
 
 
 def _replace_orca_settings(execution, provider, model, effort):
@@ -100,6 +132,7 @@ def validate(body, root, *, for_registration=False):
         execution = dict(body.get("execution", {}))
         if "routing" in execution and "routing_selection" not in execution and "preferred_provider" in execution:
             raise HarnessError("routing_conflicts_with_explicit_execution")
+        chain = _provider_chain(execution)
         defaults = {"preferred_provider": "codex", "fallback_provider": "none", "max_attempts": 2,
                     "timeout_seconds": 1800, "total_timeout_seconds": 3600, "sandbox": "workspace-write",
                     "allow_fallback": False, "runtime": "local"}
@@ -107,7 +140,7 @@ def validate(body, root, *, for_registration=False):
             execution.setdefault(k, v)
         if execution["runtime"] not in {"local", "orca"}:
             raise HarnessError("unsupported_runtime")
-        providers = {"codex", "gms", "mock"} if execution["runtime"] == "local" else {"codex", "claude", "antigravity"}
+        providers = set(chain) if chain else {"codex", "gms", "mock"} if execution["runtime"] == "local" else {"codex", "claude", "antigravity"}
         if execution["preferred_provider"] not in providers:
             raise HarnessError("unsupported_provider")
         if execution["runtime"] == "orca":
@@ -465,6 +498,8 @@ class ManagedStore:
             if provider is not None:
                 if body["execution"].get("routing_selection"):
                     raise HarnessError("registered_route_requires_new_task")
+                if "providers" in body["execution"]:
+                    raise HarnessError("provider_chain_requires_new_task")
                 choices = {"codex", "claude", "antigravity"} if orca_change else {"codex", "gms", "mock"}
                 if provider not in choices: raise HarnessError("unsupported_provider")
                 if orca_change:

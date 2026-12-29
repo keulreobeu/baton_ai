@@ -68,7 +68,11 @@
     "docs/specs/SETUP-001.md",
     "docs/plans/setup-mvp.md",
     "docs/adr/ADR-SETUP-001.md",
-    "docs/tasks/TASK-SETUP-001.md"
+    "docs/tasks/TASK-SETUP-001.md",
+    "docs/specs/PROVIDER-001.md",
+    "docs/plans/provider-chain.md",
+    "docs/adr/ADR-PROVIDER-001.md",
+    "docs/tasks/TASK-PROVIDER-001.md"
   ],
   "features": [
     {
@@ -2375,6 +2379,226 @@
             {
               "file": "tests/test_flow_skill.py",
               "symbol": "FlowSkillTests.test_unmanaged_or_modified_skill_is_preserved"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PROVIDER-001",
+      "spec": "docs/specs/PROVIDER-001.md",
+      "requirements": [
+        {
+          "id": "PROVIDER-001-REQ-01",
+          "acs": [
+            "PROVIDER-001-AC-01",
+            "PROVIDER-001-AC-02",
+            "PROVIDER-001-AC-03"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-02",
+          "acs": [
+            "PROVIDER-001-AC-04",
+            "PROVIDER-001-AC-05"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-03",
+          "acs": [
+            "PROVIDER-001-AC-06",
+            "PROVIDER-001-AC-07",
+            "PROVIDER-001-AC-08"
+          ]
+        },
+        {
+          "id": "PROVIDER-001-REQ-04",
+          "acs": [
+            "PROVIDER-001-AC-09",
+            "PROVIDER-001-AC-10"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "PROVIDER-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_claude_gets_file_tools_only_and_its_own_login"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_read_only_tasks_cannot_edit"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_npm_shims_start_their_own_target"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_antigravity_is_sandboxed_and_reads_the_prompt_from_stdin"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_read_only_tasks_cannot_edit"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_only_an_explicit_finished_result_is_success"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_errors_are_classified_and_redacted"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_subscription_limit_messages_are_quota_not_unknown"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_api_keys_and_base_urls_block_before_any_process"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_codex_project_config_is_checked_too"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_settings_that_widen_permissions_or_models_block"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_findings_hold_names_never_values"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_single_codex_tasks_are_checked_too"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_only_a_definite_answer_means_signed_out"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_clean_logins_pass_without_a_model_run"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_cancel_during_the_login_check_starts_no_model"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_quota_moves_through_the_list_in_order_and_once_each"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_a_provider_outside_the_list_is_never_used"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_automatic_retry_stays_on_the_reached_provider"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_listed_model_and_effort_reach_their_provider_only"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_chain_registration_rejects_anything_implicit"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_missing_cli_or_signed_out_provider_is_skipped_and_is_no_author"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_login_that_expires_during_the_run_switches"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_billing_policy_and_uncertain_results_stop_the_whole_chain"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_partial_changes_stop_by_default_and_continue_only_when_enabled"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_partial_changes_outside_the_scope_are_never_handed_over"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_changes_from_an_earlier_attempt_also_need_the_opt_in"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_resume_keeps_an_unfinished_workspace_with_its_own_provider"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_first_provider_success_stops_at_review_without_switching"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_missing_cli_or_signed_out_provider_is_skipped_and_is_no_author"
+            }
+          ]
+        },
+        {
+          "id": "PROVIDER-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_single_codex_tasks_are_checked_too"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "CLIProviderTests.test_usage_is_normalized_without_claiming_completeness"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_cli_lists_the_three_providers"
             }
           ]
         }

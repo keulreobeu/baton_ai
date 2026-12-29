@@ -134,6 +134,23 @@ wheel에는 `share/baton/scripts`, `share/baton/skills`의 같은 상대 배치�
 
 </details>
 
+## 여러 공급자로 이어서 실행 (PROVIDER-001)
+
+로컬 Task에 공급자 순서를 적으면 앞 공급자의 한도가 끝났거나, CLI가 없거나, 로그인이 만료됐을 때만 다음으로 넘어간다.
+Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 로그인으로 실행하며 API 키나 외부 주소 설정이
+있으면 시작하지 않는다.
+
+```json
+"execution": {
+  "providers": [{"provider": "claude"}, {"provider": "codex", "effort": "high"}, {"provider": "antigravity"}],
+  "continue_partial": false
+}
+```
+
+`model`과 `effort`는 선택이며 비우면 그 CLI의 기본값을 쓴다. `continue_partial`을 켜야만 작업 중이던 변경을 다음 공급자가
+이어받는다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
+[계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며

@@ -1,0 +1,182 @@
+"""Claude Code and Antigravity adapters: the official, unmodified CLIs with the user's own login.
+
+Both get a narrow permission set (PROVIDER-001 REQ-03): file edits inside the Task worktree, no
+shell or MCP for Claude, sandboxed and never blanket-approved for Antigravity. BATON runs the
+tests. Neither adapter reads tokens or asks for the remaining quota.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import shutil
+import uuid
+
+from .execution import (ExecutionResult, StopCheck, _usage, classify_error, codex_prompt, redact, run_process)
+from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
+
+FILE_ONLY = ("Edit files with your file tools only. Do not run shell commands, tests or git; "
+             "the harness runs the declared validation after you finish.")
+
+
+class _CLIProvider:
+    name = binary = title = ""
+    strip_env: tuple[str, ...] = STRIP_ENV
+    shim: tuple[str, ...] = ()  # native program or Node script behind an npm .cmd shim
+
+    def _command(self) -> list[str]:
+        found = shutil.which(self.binary)
+        if not found:
+            raise FileNotFoundError(self.binary)
+        if Path(found).suffix.lower() not in {".cmd", ".bat"}:
+            return [found]
+        # cmd.exe would reinterpret the arguments, so the shim's own target is started instead.
+        for relative in self.shim:
+            target = Path(found).parent / relative
+            if target.is_file():
+                if target.suffix != ".js":
+                    return [str(target)]
+                node = shutil.which("node")
+                if node:
+                    return [node, str(target)]
+        raise FileNotFoundError(self.binary)
+
+    def availability(self) -> dict:
+        try:
+            rc, _, _, stopped = run_process([*self._command(), "--version"], Path.cwd(), None, 10, lambda: None,
+                                            env_remove=self.strip_env)
+            return {"provider": self.name, "available": rc == 0 and not stopped, "authentication": "unverified"}
+        except OSError:
+            return {"provider": self.name, "available": False, "reason": "not_installed"}
+
+    def preflight(self, cwd: Path, should_stop: StopCheck):
+        return preflight(self.name, self._command,
+                         lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
+                                                  env_remove=self.strip_env), project=cwd)
+
+    def _argv(self, task, sandbox):
+        raise NotImplementedError
+
+    def _input(self, prompt):
+        return prompt
+
+    def _final(self, record):
+        """The final payload held by one parsed stdout line, or None."""
+        raise NotImplementedError
+
+    def _outcome(self, payload) -> tuple[bool, str, str]:
+        """(succeeded, text, diagnostic) of the final payload."""
+        raise NotImplementedError
+
+    def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
+        settings = task.get("execution", {})
+        sandbox = settings.get("sandbox", "workspace-write")
+        if sandbox not in {"read-only", "workspace-write"}:
+            return ExecutionResult("error", "permission", summary="Unsupported sandbox policy.")
+        finals, problems = [], []
+
+        def line(text):
+            try:
+                record = json.loads(text)
+            except ValueError:
+                return  # a notice before the result is not the result
+            final = self._final(record)
+            if final is not None:
+                finals.append(final)
+        try:
+            prompt = codex_prompt(task, context) + "\n\n" + FILE_ONLY
+            rc, _, stderr, stop = run_process([*self._command(), *self._argv(task, sandbox)], cwd, self._input(prompt),
+                                              settings.get("timeout_seconds", 600), should_stop,
+                                              env_remove=self.strip_env, on_stdout_line=line,
+                                              on_stream_error=problems.append)
+        except (OSError, ValueError, TypeError):
+            return ExecutionResult("error", "unknown", summary=f"{self.title} process could not be started.")
+        payload = finals[-1] if finals else {}
+        result = ExecutionResult(events=[{"type": self.name + ".result"} for _ in finals[:1]])
+        session = payload.get("session_id") or payload.get("conversation_id")
+        if isinstance(session, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session):
+            result.session_id = session
+        result.usage = _usage(payload.get("usage"))
+        succeeded, text, diagnostic = self._outcome(payload)
+        if stop:
+            result.status, result.error = "error", stop
+            result.summary = f"{self.title} execution stopped: " + redact(stop)
+        elif succeeded and rc == 0 and len(finals) == 1 and not problems:
+            result.summary = redact(text)
+        else:
+            # The CLI's own error field decides; stderr may carry unrelated warnings.
+            kind = classify_error(diagnostic) if diagnostic else "unknown"
+            if kind == "unknown" and not succeeded:
+                kind = classify_error(stderr)
+            result.status, result.error = "error", kind
+            result.summary = f"{self.title} execution failed: " + kind
+        observed = bool(result.usage)
+        if observed and task.get("_usage_sink"):
+            try:
+                task["_usage_sink"]({"event_id": uuid.uuid4().hex, "provider": self.name,
+                                     "accounting_semantics": "unknown", "request_local_id": "turn-1",
+                                     "provider_session_id": result.session_id, "usage": result.usage})
+            except Exception:
+                observed = False
+        # Usage of these CLIs is recorded but never claimed as complete accounting.
+        result.measurement = {"coverage_state": "partial" if observed else "unavailable", "flags": [],
+                              "source_version": None}
+        return result
+
+
+class ClaudeCLIProvider(_CLIProvider):
+    name = binary = "claude"
+    title = "Claude"
+    shim = ("node_modules/@anthropic-ai/claude-code/bin/claude.exe", "node_modules/@anthropic-ai/claude-code/cli.js")
+
+    def _argv(self, task, sandbox):
+        # Never --bare (API key only), --fallback-model or a permission bypass. Project settings
+        # are not loaded: a worktree must not bring its own hooks, MCP servers or base URL.
+        write = sandbox == "workspace-write"
+        argv = ["-p", "--output-format", "json", "--tools", "Read,Edit,Write,Glob,Grep" if write else "Read,Glob,Grep",
+                "--disallowedTools", "mcp__*", "--strict-mcp-config", "--setting-sources", "user",
+                "--permission-mode", "acceptEdits" if write else "dontAsk", "--no-session-persistence"]
+        if task.get("_model"): argv += ["--model", task["_model"]]
+        if task.get("_effort"): argv += ["--effort", task["_effort"]]
+        return argv
+
+    def _final(self, record):
+        if isinstance(record, list):  # a user's verbose setting returns every message
+            record = next((r for r in reversed(record) if isinstance(r, dict) and r.get("type") == "result"), None)
+        return record if isinstance(record, dict) and record.get("type") == "result" else None
+
+    def _outcome(self, payload):
+        text = payload.get("result") if isinstance(payload.get("result"), str) else ""
+        # subtype can say "success" on an API error, so is_error must be explicitly false.
+        succeeded = payload.get("is_error") is False and payload.get("subtype") == "success"
+        return succeeded, text, "" if succeeded else text
+
+
+class AntigravityCLIProvider(_CLIProvider):
+    name = "antigravity"
+    binary = "agy"
+    title = "Antigravity"
+    strip_env = ANTIGRAVITY_STRIP_ENV
+
+    def _argv(self, task, sandbox):
+        # The prompt goes through stdin: Windows limits a command line to 32K characters.
+        argv = ["--input-format", "stream-json", "--output-format", "stream-json", "--sandbox",
+                "--mode", "accept-edits" if sandbox == "workspace-write" else "plan"]
+        if task.get("_model"): argv += ["--model", task["_model"]]
+        if task.get("_effort"): argv += ["--effort", task["_effort"]]
+        return argv
+
+    def _input(self, prompt):
+        return json.dumps({"event": "user", "message": {"content": prompt}}, ensure_ascii=False) + "\n"
+
+    def _final(self, record):
+        if isinstance(record, dict) and record.get("event") == "result" and isinstance(record.get("result"), dict):
+            return record["result"]
+        return None
+
+    def _outcome(self, payload):
+        text = payload.get("response") if isinstance(payload.get("response"), str) else ""
+        error = payload.get("error") if isinstance(payload.get("error"), str) else ""
+        # Exit 0 also covers cancelled and waiting turns; only SUCCESS is a finished one.
+        succeeded = payload.get("status") == "SUCCESS" and not error
+        return succeeded, text, error

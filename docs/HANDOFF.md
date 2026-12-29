@@ -17,6 +17,10 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 ```
 <!-- BATON_RESUME_END -->
 
+## 세 공급자 직접 실행 (1단계)
+
+[TASK-PROVIDER-001](tasks/TASK-PROVIDER-001.md)과 [검증 기록](validation/provider-chain.md)을 읽는다. 실제 모델은 아직 호출하지 않았다. 다음 단계는 원격 Windows CI와 사용자 PC의 첫 실제 실행이다. 자동 교차 검토, 한도 대기 후 재개, 연구 모드는 아직 승인되지 않았다.
+
 ## 다음 Orca Task의 역할 배정
 
 [모델 라우팅](../skills/baton-flow/references/model-routing.md)과 [라우팅 Task](tasks/TASK-FLOW-MODEL-ROUTING-001.md)를 읽는다. `baton routing show`로 작업 루트의 활성 프로필을 확인하고, 적용할 역할과 정확한 승인 tuple을 `execution.routing`에 넣어 미리보기 후 등록한다.

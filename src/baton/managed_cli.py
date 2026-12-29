@@ -174,8 +174,10 @@ def main(argv=None, *, workspace=None):
             print(encode(metrics_run(args, directory, root=root)))
             return 0
         store = ManagedStore(directory, root)
+        from .cli_providers import AntigravityCLIProvider, ClaudeCLIProvider
         from .execution import CodexCLIProvider, GMSProvider, MockProvider
-        providers = {"codex": CodexCLIProvider(**({"binary": args.codex_bin} if args.codex_bin else {})), "mock": MockProvider()}
+        providers = {"claude": ClaudeCLIProvider(), "antigravity": AntigravityCLIProvider(),
+                     "codex": CodexCLIProvider(**({"binary": args.codex_bin} if args.codex_bin else {})), "mock": MockProvider()}
         if args.enable_gms:
             providers["gms"] = GMSProvider(port=args.gms_port, scratch=store.directory / "requests")
         runner = Orchestrator(store, providers)

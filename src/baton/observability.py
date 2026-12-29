@@ -22,7 +22,8 @@ MAX_TOKENS = 2**53 - 1
 CODEX_VERSIONS = {"0.164.0"}
 USAGE_FIELDS = {"input_tokens", "cached_input_tokens", "cache_write_input_tokens",
                 "output_tokens", "reasoning_output_tokens", "total_tokens",
-                "cache_read_input_tokens", "cache_creation_input_tokens"}
+                "cache_read_input_tokens", "cache_creation_input_tokens",
+                "cache_read_tokens", "thinking_tokens"}
 GATES = ("ac", "regression", "security", "scope", "review", "approval")
 PURPOSES = {"initial", "repair", "retry", "fallback", "unknown"}
 FAILURES = {"quota", "quota_exhausted", "rate_limit", "timeout", "auth", "network", "permission",
@@ -143,9 +144,18 @@ def normalize_usage(provider, value):
         parts = [result[k] for k in ("input_uncached", "cache_read", "cache_write")]
         if all(n is not None for n in parts):
             result["input_total"] = sum(parts)
+    elif provider == "antigravity":
+        # Documented envelope: cached input is part of input, thinking is part of output.
+        result.update(input_total=raw.get("input_tokens"), cache_read=raw.get("cache_read_tokens"),
+                      reasoning_output=raw.get("thinking_tokens"))
+        if result["input_total"] is not None and result["cache_read"] is not None:
+            result["input_uncached"] = result["input_total"] - result["cache_read"]
+            if result["input_uncached"] < 0:
+                flags.append("cache_exceeds_input")
     else:
         flags.append("unsupported_provider")
-    result.update(output_total=raw.get("output_tokens"), reasoning_output=raw.get("reasoning_output_tokens"),
+    result.update(output_total=raw.get("output_tokens"),
+                  reasoning_output=raw.get("reasoning_output_tokens", result["reasoning_output"]),
                   provider_reported_total=raw.get("total_tokens"))
     if result["input_total"] is not None and result["output_total"] is not None:
         result["processed_total"] = result["input_total"] + result["output_total"]
@@ -319,7 +329,8 @@ class MetricsStore:
     def invocation(self, ids, provider, purpose="unknown"):
         if purpose not in PURPOSES: raise ValueError("invalid_invocation_purpose")
         invocation_id = uuid.uuid4().hex
-        surface = {"codex": "codex_cli_local", "mock": "mock", "gms": "gms"}.get(provider, "not_integrated")
+        surface = {"codex": "codex_cli_local", "claude": "claude_cli_local",
+                   "antigravity": "antigravity_cli_local", "mock": "mock", "gms": "gms"}.get(provider, "not_integrated")
         self._append(ids["run_id"], "invocation.started", {"provider": identity(provider), "execution_surface": surface,
                      "orchestration_owner": "jipdam", "primary_phase_id": "implementation", "purpose": purpose},
                      attempt_id=ids["attempt_id"], invocation_id=invocation_id)
@@ -337,7 +348,8 @@ class MetricsStore:
         semantics = observation.get("accounting_semantics", "unknown")
         if provider != "codex" or version not in CODEX_VERSIONS or semantics != "incremental_turn":
             semantics = "unknown"
-        body = {**normalized, "provider": provider, "source_type": "codex_cli_jsonl" if provider == "codex" else "offline_contract",
+        body = {**normalized, "provider": provider, "source_type": {"codex": "codex_cli_jsonl", "claude": "claude_cli_json",
+                                "antigravity": "antigravity_cli_jsonl"}.get(provider, "offline_contract"),
                 "source_version": version, "source_scope": "turn", "accounting_semantics": semantics,
                 "request_local_id": identity(observation["request_local_id"]),
                 "provider_session_id": None, "provider_request_id": None, "provider_turn_id": None,
@@ -644,7 +656,8 @@ class MetricsStore:
                 "human_attention_minutes": None, "outside_scope_possible": True,
                 "scope_coverage": "managed_provider_turns_only", "as_of": utc(), "normalizer_version": VERSION,
                 "contract_basis": "official_jsonl_documentation_and_offline_fixtures",
-                "provider_coverage": {"codex_cli_local": "supported_0.164.0", "claude_cli_local": "not_integrated", "codex_cloud": "not_integrated", "gms": "not_integrated", "mock": "synthetic_only"}}
+                "provider_coverage": {"codex_cli_local": "supported_0.164.0", "claude_cli_local": "observed_unverified",
+                                      "antigravity_cli_local": "observed_unverified", "codex_cloud": "not_integrated", "gms": "not_integrated", "mock": "synthetic_only"}}
 
     def runs(self, task_id=None):
         with self.tx() as c:

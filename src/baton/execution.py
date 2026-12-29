@@ -19,6 +19,8 @@ from typing import Callable
 MAX_OUTPUT = 128 * 1024
 MAX_TIMEOUT = 3600
 StopCheck = Callable[[], str | None]
+# "You've hit your session limit", "... weekly limit", "... Opus limit": a used-up subscription window.
+_PLAN_LIMIT = re.compile(r"\bhit your (?!rate\b)(?:[a-z0-9.-]+ ){1,3}limit\b")
 
 
 def redact(value: str) -> str:
@@ -40,15 +42,17 @@ def classify_error(value: str) -> str:
     text = value.lower()
     if any(marker in text for marker in ("insufficient_quota", "quota_exceeded", "quota exhausted",
             "quota has been exceeded", "exceeded your current quota", "usage limit reached", "hit your usage limit",
-            "usage_limit_reached", "credit balance is too low", "out of credits", "quota exceeded")):
+            "usage_limit_reached", "credit balance is too low", "out of credits", "quota exceeded",
+            "quota reached")) or _PLAN_LIMIT.search(text):
         return "quota"
-    if any(marker in text for marker in ("401", "unauthorized", "authentication", "not logged in",
+    if re.search(r"\b401\b", text) or any(marker in text for marker in ("unauthorized", "authentication", "not logged in",
             "login required", "invalid_api_key", "please log in")):
         return "auth"
     if any(marker in text for marker in ("permission denied", "access is denied", "sandbox denied",
             "operation not permitted", "403", "forbidden")):
         return "permission"
-    if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+    if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests",
+            "overloaded", "temporarily limiting requests", "resource_exhausted")):
         return "rate_limit"
     if any(marker in text for marker in ("connection refused", "connection reset", "network",
             "timed out", "dns", "failed to connect", "connection error")):
@@ -231,7 +235,8 @@ def _usage(value) -> dict | None:
     if not isinstance(value, dict):
         return None
     safe = {key: count for key, count in value.items()
-            if key in {"input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "reasoning_output_tokens"}
+            if key in {"input_tokens", "output_tokens", "cached_input_tokens", "total_tokens", "reasoning_output_tokens",
+                       "cache_read_input_tokens", "cache_creation_input_tokens", "cache_read_tokens", "thinking_tokens"}
             and type(count) is int and count >= 0}
     return safe or None
 
@@ -262,6 +267,12 @@ class CodexCLIProvider:
         except OSError:
             return {"provider": "codex", "available": False, "reason": "not_installed"}
 
+    def preflight(self, cwd: Path, should_stop: StopCheck):
+        from .subscription import AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
+        return preflight("codex", self._command,
+                         lambda argv: run_process(argv, cwd, None, AUTH_STATUS_TIMEOUT_SECONDS, should_stop,
+                                                  env_remove=STRIP_ENV), project=cwd)
+
     def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
         settings = task.get("execution", {})
         sandbox = settings.get("sandbox", "workspace-write")
@@ -270,6 +281,9 @@ class CodexCLIProvider:
         try:
             command = self._command()
             from .observability import CodexUsageCollector
+            from .subscription import STRIP_ENV
+            model, effort = task.get("_model") or self.model, task.get("_effort")
+            options = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
             version_code, version_text, _, version_stop = run_process([*command, "--version"], cwd, None, 10, should_stop)
             match = re.fullmatch(r"codex-cli ([0-9]+\.[0-9]+\.[0-9]+)\s*", version_text) if version_code == 0 and not version_stop else None
             collector = CodexUsageCollector(match[1] if match else None, task.get("_usage_sink"))
@@ -282,15 +296,17 @@ class CodexCLIProvider:
                     return ExecutionResult("error", "unknown", summary="Installed Codex does not support safe JSON resume.")
                 # Resume lacks --sandbox/--cd in supported releases. Root config and cwd
                 # preserve the requested sandbox without unsupported resume flags.
-                argv = [*command, "-c", f'sandbox_mode="{sandbox}"', "exec", "resume", "--json", session, "-"]
+                if task.get("_model"):
+                    options += ["-c", f'model="{model}"']
+                argv = [*command, "-c", f'sandbox_mode="{sandbox}"', *options, "exec", "resume", "--json", session, "-"]
             else:
-                argv = [*command, "exec", "--json", "--sandbox", sandbox, "--cd", str(cwd), "--color", "never"]
-                if self.model:
-                    argv.extend(["--model", self.model])
+                argv = [*command, "exec", "--json", "--sandbox", sandbox, "--cd", str(cwd), "--color", "never", *options]
+                if model:
+                    argv.extend(["--model", model])
                 argv.append("-")
             prompt = codex_prompt(task, context)
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, settings.get("timeout_seconds", 600), should_stop,
-                                                  on_stdout_line=collector.line, on_stream_error=collector.problem)
+                                                  env_remove=STRIP_ENV, on_stdout_line=collector.line, on_stream_error=collector.problem)
         except (OSError, ValueError, TypeError):
             return ExecutionResult("error", "unknown", summary="Codex process could not be started.")
         result = ExecutionResult()
