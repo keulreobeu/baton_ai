@@ -131,7 +131,8 @@ def _any_command(target):
     if not target.startswith("regex:"):
         return not target.strip("*/")
     try:
-        return any(re.search(target[6:], probe) for probe in ("rm -rf x", "zq/zq"))
+        # Antigravity matches each command token as a whole; a full command line is probed too.
+        return any(re.fullmatch(target[6:], probe) for probe in ("rm", "zq", "zq/zq", "rm -rf x"))
     except re.error:
         return True
 

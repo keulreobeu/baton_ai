@@ -19,7 +19,7 @@ evidence = "docs/validation/provider-chain.md"
 acs = ["PROVIDER-001-AC-01", "PROVIDER-001-AC-02", "PROVIDER-001-AC-03", "PROVIDER-001-AC-04", "PROVIDER-001-AC-05", "PROVIDER-001-AC-06", "PROVIDER-001-AC-07", "PROVIDER-001-AC-08", "PROVIDER-001-AC-09", "PROVIDER-001-AC-10"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/validation/provider-chain.md#review"
 ```
 

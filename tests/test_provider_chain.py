@@ -269,6 +269,7 @@ class SubscriptionTests(Base):
                                 ("antigravity", {"permissions": {"allow": "command(*)"}}),
                                 ("antigravity", {"permissions": {"allow": ["command(regex:^.*$)"]}}),
                                 ("antigravity", {"permissions": {"allow": ["command(**)"]}}),
+                                ("antigravity", {"permissions": {"allow": ["command(regex:^\\w+$)"]}}),
                                 ("antigravity", {"permissions": {"allow": ["write_file(//)"]}}),
                                 ("antigravity", {"allowNonWorkspaceAccess": True}),
                                 ("claude", {"permissions": {"allow": ["Edit"]}}), ("claude", {"permissions": {"allow": ["Edit(**)"]}}),
