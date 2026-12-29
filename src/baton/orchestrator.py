@@ -410,6 +410,10 @@ class Orchestrator:
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
             packed = pack_context(task, tree, row["result"].get("validation"))
+            from . import knowledge_use
+            if task["execution"].get("knowledge"):
+                packed, used = knowledge_use.attach(task, self.store.root, packed)
+                self.store.update(task_id, lease, "PLANNING", result={"knowledge": used})
             # PROVIDER-001: an automatic retry, or a workspace that already holds changes, stays on the
             # provider last reached. Only a clean operator resume starts from the first one again.
             chain = task["execution"].get("providers")
@@ -530,6 +534,13 @@ class Orchestrator:
                                   "provider_events": outcome.events[-100:], **uncertain,
                                   # Read before the summary above is cut: the report stands at the end of the answer.
                                   **({"author_report": {**author_report.read(outcome.summary), "provider": provider_name}} if reports else {})})
+                if reports:
+                    stored = self.store.get(task_id)["result"]
+                    notes = knowledge_use.keep_notes(self.store.root, task_id, provider_name, stored["author_report"], stored.get("memory_notes"))
+                    try:
+                        if notes: self.store.update(task_id, lease, "RUNNING", result={"memory_notes": notes})
+                    except HarnessError as exc:
+                        if str(exc) != "unsafe_payload": raise  # a full record loses this note list, not the Task
                 if outcome.status == "draft":
                     return self.finish(task_id, lease, "WAITING_FOR_APPROVAL", reason="draft_requires_manual_apply_and_validation", validation_passed=False,
                                        **({"uncertain_dispatch": False} if uncertain else {}))

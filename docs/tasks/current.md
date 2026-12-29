@@ -2,7 +2,11 @@
 
 ## 교체 규격
 
-[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택과 위키 공유 메모리는 사용자가 정한 뒤에 시작한다.
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택은 별도 Task에서 구현한다.
+
+## 위키 공유 메모리
+
+[TASK-WIKIMEM-001](TASK-WIKIMEM-001.md) in_progress. 작업에 지식을 넣고 메모를 돌려받으며, 메모와 요약 초안을 사람이 승인하면 위키에 올린다. 저장소 문서 원본도 검색된다. Windows CI와 요약 초안 4개의 승인이 남았다.
 
 ## 승인함 알림
 

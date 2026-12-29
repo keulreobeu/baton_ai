@@ -51,6 +51,11 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def source_hash(path):
+    """The hash a new page records: line endings differ between a Windows and a Linux checkout of the same commit."""
+    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def remote_hash(html):
     """Stable read-back hash: UTF-8, LF line endings, exactly one final newline."""
     normalized = html.replace("\r\n", "\n").rstrip("\n") + "\n"
@@ -77,7 +82,7 @@ def evidence_errors(root, knowledge, roots=EVIDENCE_ROOTS):
     for item in sources:
         try:
             path = source_path(root, item["path"], roots)
-            if not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) or sha(path) != item["sha256"]:
+            if not re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) or item["sha256"] not in {sha(path), source_hash(path)}:
                 errors.append("source_changed")
         except (HarnessError, OSError, KeyError, TypeError):
             errors.append("source_unavailable")

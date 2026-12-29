@@ -194,6 +194,8 @@ def validate(body, root, *, for_registration=False):
             raise HarnessError("unsafe_safety_policy")
         if type(execution.get("author_report", False)) is not bool: raise HarnessError("invalid_author_report")
         if execution.get("author_report") and execution["runtime"] != "local": raise HarnessError("author_report_requires_local_runtime")
+        from .knowledge_use import settle as settle_knowledge
+        settle_knowledge(execution)
         deps = body.get("depends_on", [])
         if not isinstance(deps, list) or body["task_id"] in deps:
             raise HarnessError("invalid_dependencies")
