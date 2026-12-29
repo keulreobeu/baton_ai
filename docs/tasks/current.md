@@ -2,7 +2,7 @@
 
 ## 교체 규격
 
-[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행 규격과 등록표(S1), 읽기 전용 지식 검색(S4)만 미리 구현한다. PR은 PR 33 병합 뒤에 연다.
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행 규격과 등록표(S1), 읽기 전용 지식 검색(S4)을 구현했고 Windows CI를 기다린다. S2 이후는 사용자가 정한 뒤에 시작한다.
 
 ## 세 공급자 직접 실행과 순차 전환
 
