@@ -12,7 +12,11 @@ import tomllib
 
 # Any of these routes a request away from the subscription login; they are blocked and stripped.
 BILLING_ENV = {"claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-                          "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"),
+                          "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+                          "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+                          "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY",
+                          "ANTHROPIC_UNIX_SOCKET", "CLAUDE_CODE_API_BASE_URL",
+                          "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR"),
                "codex": ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL")}
 STRIP_ENV = tuple(sorted({name for names in BILLING_ENV.values() for name in names}))
 # Antigravity ignores these unless its settings select another provider (checked below), so a
@@ -43,10 +47,15 @@ def antigravity_settings(user_home):
     return _json_object(Path(user_home) / ".gemini/antigravity-cli/settings.json")
 
 
-def _codex_findings(path):
+def _codex_config(path):
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except (OSError, ValueError):
+        return None
+
+
+def _codex_findings(data):
+    if data is None:
         return ["codex_config_unreadable"]
     found = []
     profiles = data.get("profiles") if isinstance(data.get("profiles"), dict) else {}
@@ -79,9 +88,14 @@ def billing_findings(provider, *, env, user_home, project=None):
         if data.get("apiKeyHelper"):
             found.append("settings.apiKeyHelper")
     elif provider == "codex":
-        found += _codex_findings(Path(env.get("CODEX_HOME") or Path(user_home) / ".codex") / "config.toml")
-        if project is not None:  # Codex also loads the config of a trusted project
-            found += ["project." + name for name in _codex_findings(Path(project) / ".codex/config.toml")]
+        user = _codex_config(Path(env.get("CODEX_HOME") or Path(user_home) / ".codex") / "config.toml")
+        found += _codex_findings(user)
+        # Codex also loads the config of a trusted project, on top of the user's own profiles.
+        local = _codex_config(Path(project) / ".codex/config.toml") if project is not None else {}
+        if not found and local != {}:
+            profiles = [d.get("profiles") for d in (user, local or {}) if isinstance(d.get("profiles"), dict)]
+            merged = None if local is None else {**user, **local, "profiles": {k: v for p in profiles for k, v in p.items()}}
+            found += ["project." + name for name in _codex_findings(merged)]
     elif provider == "antigravity":
         data = antigravity_settings(user_home)
         if data is None:
@@ -92,31 +106,47 @@ def billing_findings(provider, *, env, user_home, project=None):
     return found
 
 
-def _match_all(rule):
-    """An allow rule that approves every command, write or MCP tool."""
-    if not isinstance(rule, str):
-        return True
-    action, _, target = rule.strip().partition("(")
-    target = target.rstrip(")").strip()
-    if action == "unsandboxed":
-        return True
-    return action in {"command", "write_file", "mcp"} and target in {"", "*", "*/*", "/", "regex:.*", "regex:.+"}
+def _rules(data):
+    """Allow rules as (action, target); None when their shape is unknown."""
+    permissions = data.get("permissions") or {}
+    allow = permissions.get("allow") or [] if isinstance(permissions, dict) else None
+    if not isinstance(allow, list) or any(not isinstance(rule, str) for rule in allow):
+        return None
+    return [(action.strip(), target.strip().removesuffix(")").strip())
+            for action, _, target in (rule.partition("(") for rule in allow)]
 
 
-def policy_findings(provider, *, env, user_home):
-    """User settings that would widen the Task's permissions or model list."""
+def policy_findings(provider, *, env, user_home, project=None):
+    """Settings that would widen the Task's permissions or model list.
+
+    A write allowed outside the worktree would escape the scope check. Edits inside it are
+    already allowed by the mode BATON selects, so no write rule is needed.
+    """
+    found = []
     if provider == "claude":
-        data = claude_settings(env, user_home)
-        return ["settings.fallbackModel"] if data and data.get("fallbackModel") else []
-    if provider == "antigravity":
-        data = antigravity_settings(user_home) or {}
-        found = ["settings.toolPermission"] if data.get("toolPermission") == "always-proceed" else []
-        permissions = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
-        allow = permissions.get("allow") or []
-        if not isinstance(allow, list) or any(_match_all(rule) for rule in allow):
+        data = claude_settings(env, user_home) or {}
+        rules = _rules(data)
+        if data.get("fallbackModel"):
+            found.append("settings.fallbackModel")
+        if rules is None or any(action in {"Edit", "Write", "MultiEdit", "NotebookEdit", "*"} for action, _ in rules):
             found.append("settings.permissions.allow")
-        return found
-    return []
+        if isinstance(data.get("permissions"), dict) and data["permissions"].get("additionalDirectories"):
+            found.append("settings.permissions.additionalDirectories")
+    elif provider == "antigravity":
+        data = antigravity_settings(user_home) or {}
+        rules = _rules(data)
+        if data.get("toolPermission") == "always-proceed":
+            found.append("settings.toolPermission")
+        if data.get("allowNonWorkspaceAccess"):
+            found.append("settings.allowNonWorkspaceAccess")
+        if rules is None or any(action in {"unsandboxed", "write_file", "*"} or action in {"command", "mcp"} and
+                                (not target.strip("*/") or target.startswith("regex:")) for action, target in rules):
+            found.append("settings.permissions.allow")
+        # Antigravity loads these from the workspace; a Task must not bring its own hooks or servers.
+        for name in ("hooks.json", "mcp_config.json"):
+            if project is not None and (Path(project) / ".agents" / name).exists():
+                found.append("project.agents/" + name)
+    return found
 
 
 def login_status(provider, command, run):
@@ -146,8 +176,8 @@ def login_status(provider, command, run):
             return "billing", f"authMethod={method}"
         if status.get("loggedIn") is True and method in SUBSCRIPTION_AUTH:
             return None, f"authMethod={method}"
-        signed_out = status.get("loggedIn") is False
-        return "auth" if signed_out else "unverified", f"loggedIn={status.get('loggedIn')},authMethod={method}"
+        # Unknown values are not repeated: they could hold an account name.
+        return ("auth", "claude_not_logged_in") if status.get("loggedIn") is False else ("unverified", "auth_status_unknown")
     if provider == "codex":
         text = (stdout + "\n" + stderr).lower()
         if "api key" in text:
@@ -167,7 +197,7 @@ def preflight(provider, command, run, *, env=None, user_home=None, project=None)
     billing = billing_findings(provider, env=env, user_home=user_home, project=project)
     if billing:
         return "billing", ",".join(billing)
-    policy = policy_findings(provider, env=env, user_home=user_home)
+    policy = policy_findings(provider, env=env, user_home=user_home, project=project)
     if policy:
         return "policy", ",".join(policy)
     try:

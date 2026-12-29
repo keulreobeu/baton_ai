@@ -2526,6 +2526,10 @@
             },
             {
               "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_a_session_is_never_resumed_by_another_provider"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_listed_model_and_effort_reach_their_provider_only"
             },
             {
@@ -2547,6 +2551,10 @@
             },
             {
               "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_only_an_error_the_cli_reported_can_switch"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_billing_policy_and_uncertain_results_stop_the_whole_chain"
             }
           ]
@@ -2561,6 +2569,10 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "ProviderChainTests.test_partial_changes_outside_the_scope_are_never_handed_over"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "ProviderChainTests.test_the_handover_note_survives_an_automatic_retry"
             },
             {
               "file": "tests/test_provider_chain.py",

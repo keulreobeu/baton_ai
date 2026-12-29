@@ -397,7 +397,7 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
-            context = packed = pack_context(task, tree, row["result"].get("validation"))
+            packed = pack_context(task, tree, row["result"].get("validation"))
             # PROVIDER-001: an automatic retry, or a workspace that already holds changes, stays on the
             # provider last reached. Only a clean operator resume starts from the first one again.
             chain = task["execution"].get("providers")
@@ -407,9 +407,15 @@ class Orchestrator:
             history = list(row["result"].get("provider_attempts", []))
             switched = False
 
+            def handover():
+                """Tell a provider about unfinished files of an earlier one. Their HEAD and scope are checked."""
+                if not chain or not before or not set(authors) - {provider_name}: return packed
+                return packed + ("\n\nAnother provider stopped before finishing. Its partial changes are already in this "
+                                 "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
+
             def leave(cause, detail):
                 """Move to the next listed provider: None, or the reason for stopping instead."""
-                nonlocal position, provider_name, switched, context
+                nonlocal position, provider_name, switched
                 history.append({"attempt": row["attempt"], "provider": provider_name, "outcome": cause, "detail": detail})
                 # Any change in the workspace is unfinished work of an earlier provider, whichever attempt wrote it.
                 blocked = ("provider_chain_exhausted" if position + 1 >= len(chain) else
@@ -420,10 +426,6 @@ class Orchestrator:
                 if blocked: return blocked
                 position += 1
                 provider_name, switched = chain[position]["provider"], True
-                if before:
-                    # The caller has checked these files: same HEAD and inside the Task scope.
-                    context = packed + ("\n\nAnother provider stopped before finishing. Its partial changes are already in this "
-                                        "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
                 return None
 
             while True:
@@ -446,11 +448,12 @@ class Orchestrator:
                     state, reason = {"not_installed": ("WAITING_FOR_PROVIDER", "provider_unavailable"),
                                      "auth": ("BLOCKED", "auth"), "billing": ("BLOCKED", "billing_path_blocked"),
                                      "policy": ("BLOCKED", "provider_policy_blocked")}.get(kind, ("BLOCKED", "login_status_unverified"))
-                    return self.finish(task_id, lease, state, reason=reason, provider=provider_name, provider_check=detail)
+                    return self.finish(task_id, lease, state, reason=reason, blocked_provider=provider_name, provider_check=detail)
                 if kind: continue
                 if provider_name not in authors: authors.append(provider_name)
                 # Set before dispatch so a crash, Ctrl+C or late error still blocks a plain resume.
                 self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None,
+                                  **({"blocked_provider": None, "provider_check": None} if row["result"].get("blocked_provider") else {}),
                                   "author_providers": authors, **({"provider_index": position} if chain else {}),
                                   # A session belongs to one provider and must not be resumed by another.
                                   **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None}), **({"uncertain_dispatch": True} if provider_name == "gms" else {})})
@@ -465,14 +468,14 @@ class Orchestrator:
                 remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
                 request["execution"]["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
-                purpose = ("fallback" if request["_fallback"] else "initial" if row["attempt"] == 1
+                purpose = ("fallback" if (switched if chain else request["_fallback"]) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
                     request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = provider.execute(request, context, tree, stop)
+                outcome = provider.execute(request, handover(), tree, stop)
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")

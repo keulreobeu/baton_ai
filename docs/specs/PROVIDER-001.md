@@ -38,7 +38,8 @@ Claude의 `session/weekly/Opus/Sonnet limit`과 `quota reached`는 한도 소진
 
 Claude·Codex는 실행 전에 API 키, 외부 base URL, 구독이 아닌 공급자 설정이 있으면 시작하지 않는다. 단독 Codex Task에도 같다.
 Antigravity는 API 키 환경 변수를 자식 프로세스에서 제거하고, 유료 크레딧·Gemini API·사용자 모델·Cloud 프로젝트 설정이
-켜져 있으면 시작하지 않는다. 권한이나 모델 목록을 넓히는 사용자 설정(일괄 승인 규칙, Claude `fallbackModel`)도 막는다.
+켜져 있으면 시작하지 않는다. 작업 폴더 밖 쓰기를 열거나 일괄 승인하거나 모델 목록을 넓히는 사용자 설정과,
+Antigravity가 읽는 작업 폴더의 훅·MCP 설정도 막는다.
 기록에는 설정 이름만 남기고 값, 토큰, 계정은 남기지 않는다. 자격 증명 파일은 읽지 않는다.
 
 ### PROVIDER-001-AC-05
@@ -55,7 +56,8 @@ Antigravity는 API 키 환경 변수를 자식 프로세스에서 제거하고, 
 
 ### PROVIDER-001-AC-07
 
-한도 소진, CLI 미설치, 로그인 만료일 때만 전환한다. 과금 경로, 권한, 네트워크, 시간 초과, 결과 불확실은 전환하지 않는다.
+한도 소진, CLI 미설치, 로그인 만료일 때만 전환한다. 실행 중 판단은 CLI가 결과로 보고한 오류만 근거로 하고
+stderr의 경고는 근거로 쓰지 않는다. 유료 크레딧이나 지출 한도는 한도 소진으로 보지 않고 멈춘다. 과금 경로, 권한, 네트워크, 시간 초과, 결과 불확실은 전환하지 않는다.
 
 ### PROVIDER-001-AC-08
 
@@ -67,7 +69,7 @@ Antigravity는 API 키 환경 변수를 자식 프로세스에서 제거하고, 
 
 ### PROVIDER-001-AC-09
 
-모델 실행을 시작한 모든 공급자를 `author_providers`에 기록한다. 시작하지 못한 공급자는 `provider_attempts`에만 남긴다.
+모델 실행을 요청한 모든 공급자를 `author_providers`에 기록한다. 사전 확인을 통과하지 못한 공급자는 `provider_attempts`에만 남긴다.
 테스트 통과 뒤에는 `REVIEW_REQUIRED`에서 멈춘다. 자동 승인, 병합, push는 없다.
 
 ### PROVIDER-001-AC-10

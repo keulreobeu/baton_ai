@@ -19,8 +19,9 @@ from typing import Callable
 MAX_OUTPUT = 128 * 1024
 MAX_TIMEOUT = 3600
 StopCheck = Callable[[], str | None]
-# "You've hit your session limit", "... weekly limit", "... Opus limit": a used-up subscription window.
-_PLAN_LIMIT = re.compile(r"\bhit your (?!rate\b)(?:[a-z0-9.-]+ ){1,3}limit\b")
+# A used-up subscription window only; request-rate, token and spend limits are not one.
+_PLAN_LIMIT = re.compile(r"\bhit your (?:(?:session|weekly|5-hour|opus|sonnet|haiku|fable) )?(?:usage )?limit\b")
+_AUTH_FAILURE = re.compile(r"\b401\b|(?<!proxy )authentication(?:[ _](?:required|error|failed|expired))")
 
 
 def redact(value: str) -> str:
@@ -45,7 +46,7 @@ def classify_error(value: str) -> str:
             "usage_limit_reached", "credit balance is too low", "out of credits", "quota exceeded",
             "quota reached")) or _PLAN_LIMIT.search(text):
         return "quota"
-    if re.search(r"\b401\b", text) or any(marker in text for marker in ("unauthorized", "authentication", "not logged in",
+    if _AUTH_FAILURE.search(text) or any(marker in text for marker in ("unauthorized", "not logged in",
             "login required", "invalid_api_key", "please log in")):
         return "auth"
     if any(marker in text for marker in ("permission denied", "access is denied", "sandbox denied",
@@ -58,6 +59,22 @@ def classify_error(value: str) -> str:
             "timed out", "dns", "failed to connect", "connection error")):
         return "network"
     return "unknown"
+
+
+def classify_run(reported: str, stderr: str) -> str:
+    """Error kind of a provider-chain run (PROVIDER-001 AC-07).
+
+    `quota` and `auth` select another provider, so only the error the CLI itself reported may
+    produce them. stderr also carries warnings of hooks and MCP servers. A paid-credit or
+    spending limit is not a used-up subscription window and stops as unknown.
+    """
+    kind = classify_error(reported) if reported else "unknown"
+    if kind == "quota" and re.search(r"credit balance|out of credits|spend(?:ing)? limit", reported.lower()):
+        return "unknown"
+    if kind == "unknown":
+        kind = classify_error(stderr)
+        return "unknown" if kind in {"quota", "auth"} else kind
+    return kind
 
 
 class _WindowsJob:
@@ -341,7 +358,9 @@ class CodexCLIProvider:
         if stop:
             result.status, result.error, result.summary = "error", stop, "Codex execution stopped: " + redact(stop)
         elif rc != 0 or failed:
-            result.status, result.error = "error", classify_error("\n".join(error_parts))
+            result.status, result.error = "error", (
+                classify_run("\n".join(error_parts[1:]), stderr) if settings.get("providers") else
+                classify_error("\n".join(error_parts)))
             result.summary = "Codex execution failed: " + result.error
         elif not completed:
             result.status, result.error, result.summary = "error", "unknown", "Codex produced no completed turn."

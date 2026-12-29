@@ -38,6 +38,7 @@ if "status" in argv or "--status" in argv:
     elif name == "codex":
         print("Logged in using ChatGPT" if login else "Not logged in", file=sys.stderr)
     sys.exit(0 if login else 1)
+if plan.get("stderr"): print(plan["stderr"], file=sys.stderr)
 if plan.get("write"):
     Path(plan["write"]).write_text(name, encoding="utf-8")
 if "raw" in plan:
@@ -186,12 +187,15 @@ class CLIProviderTests(Base):
 
     def test_subscription_limit_messages_are_quota_not_unknown(self):
         for text in (CLAUDE_LIMIT, "You've hit your weekly limit", "You’ve hit your Opus limit", "hit your Sonnet limit",
-                     "You've hit your usage limit.", "Individual quota reached"):
+                     "You've hit your usage limit.", "You've hit your limit · resets 3pm", "Individual quota reached"):
             self.assertEqual(classify_error(text), "quota", text)
         for text in ("You've hit your rate limit", "Repeated 529 Overloaded errors", "Request rejected (429)",
                      "Server is temporarily limiting requests"):
             self.assertEqual(classify_error(text), "rate_limit", text)
-        self.assertEqual(classify_error("line 14012 failed"), "unknown")
+        for text in ("line 14012 failed", "hit your output token limit", "hit your context window limit",
+                     "You've hit your monthly spend limit", "I added the authentication module", "Proxy authentication required"):
+            self.assertEqual(classify_error(text), "unknown", text)
+        self.assertEqual(classify_error("You've hit your API rate limit"), "rate_limit")
 
     def test_npm_shims_start_their_own_target(self):
         shim = self.temp / "claude.cmd"; shim.write_text("", encoding="utf-8")
@@ -250,17 +254,32 @@ class SubscriptionTests(Base):
         (self.root / ".codex").mkdir()
         (self.root / ".codex/config.toml").write_text('model_provider = "other"', encoding="utf-8")
         self.assertEqual(self.kind("codex"), ("billing", "project.config.model_provider"))
+        self.settings("codex", '[profiles.x]\nmodel_provider = "oss"')
+        self.assertIsNone(preflight("codex", lambda: ["x"], lambda argv: (0, "Logged in using ChatGPT", "", None), user_home=self.home)[0])
+        (self.root / ".codex/config.toml").write_text('profile = "x"', encoding="utf-8")
+        self.assertEqual(self.kind("codex"), ("billing", "project.config.profiles.model_provider"))
 
     def test_settings_that_widen_permissions_or_models_block(self):
         for provider, value in (("claude", {"fallbackModel": ["haiku"]}), ("antigravity", {"toolPermission": "always-proceed"}),
                                 ("antigravity", {"permissions": {"allow": ["command(*)"]}}),
                                 ("antigravity", {"permissions": {"allow": ["unsandboxed(git)"]}}),
-                                ("antigravity", {"permissions": {"allow": "command(*)"}})):
+                                ("antigravity", {"permissions": {"allow": "command(*)"}}),
+                                ("antigravity", {"permissions": {"allow": ["command(regex:^.*$)"]}}),
+                                ("antigravity", {"permissions": {"allow": ["command(**)"]}}),
+                                ("antigravity", {"permissions": {"allow": ["write_file(//)"]}}),
+                                ("antigravity", {"allowNonWorkspaceAccess": True}),
+                                ("claude", {"permissions": {"allow": ["Edit"]}}),
+                                ("claude", {"permissions": {"allow": ["Write(~/**)"]}}),
+                                ("claude", {"permissions": {"additionalDirectories": ["/"]}})):
             with self.subTest(value=value):
                 self.settings(provider, value)
                 self.assertEqual(self.kind(provider)[0], "policy")
         self.settings("antigravity", {"permissions": {"allow": ["command(git status)"], "deny": ["command(*)"]}})
         self.assertIsNone(self.kind("antigravity")[0])
+        self.settings("claude", {"permissions": {"allow": ["Bash(git status)", "Read"], "defaultMode": "plan"}})
+        self.assertIsNone(self.kind("claude")[0])
+        (self.root / ".agents").mkdir(); (self.root / ".agents/hooks.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.kind("antigravity"), ("policy", "project.agents/hooks.json"))
 
     def test_only_a_definite_answer_means_signed_out(self):
         answer = lambda *values: (lambda argv: values)
@@ -351,6 +370,7 @@ class ProviderChainTests(Base):
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x"}):
             state, result, _ = self.run_chain()
         self.assertEqual((state, result["reason"], result["provider_check"]), ("BLOCKED", "billing_path_blocked", "ANTHROPIC_API_KEY"))
+        self.assertEqual((result["blocked_provider"], result.get("provider"), result["author_providers"] if "author_providers" in result else []), ("claude", None, []))
         self.settings("claude", {"fallbackModel": "haiku"})
         self.assertEqual(self.run_chain()[1]["reason"], "provider_policy_blocked")
         self.settings("claude", {})
@@ -362,6 +382,45 @@ class ProviderChainTests(Base):
             state, result, _ = self.run_chain()
             self.assertEqual((state, result["reason"]), ("BLOCKED", reason))
         self.assertEqual(set(self.names()), {"claude"})
+
+    def test_only_an_error_the_cli_reported_can_switch(self):
+        """Independent review P1-1: stderr noise and model text must never select another provider."""
+        result = lambda **fields: json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "x", **fields})
+        cases = [("antigravity", {"status": "WAITING", "stderr": "authentication required"}),
+                 ("antigravity", {"status": "CANCELED", "stderr": "docs server: 401 Unauthorized"}),
+                 ("antigravity", {"error": "internal failure", "stderr": "quota exceeded"}),
+                 ("claude", {"raw": "?", "rc": 1, "stderr": "hook: unauthorized"}),
+                 ("claude", {"raw": result(subtype="error_max_turns", result="Not logged in was fixed"), "rc": 1}),
+                 ("claude", {"error": "Credit balance is too low"}), ("claude", {"error": "You've hit your monthly spend limit"}),
+                 ("codex", {"error": "stream ended", "stderr": "docs server: 401 Unauthorized"})]
+        for name, plan in cases:
+            with self.subTest(name=name, plan=plan):
+                self.plan(**{name: plan})
+                other = "codex" if name != "codex" else "claude"
+                state, outcome, _ = self.run_chain(self.body((name, other)))
+                self.assertEqual((state, outcome["reason"], outcome["author_providers"]), ("BLOCKED", "unknown", [name]))
+        self.plan(codex={"error": "connection reset", "stderr": "docs server: 401 Unauthorized"})
+        self.assertEqual(self.run_chain(self.body(("codex", "claude"), max_attempts=1))[1]["reason"], "network")
+
+    def test_a_session_is_never_resumed_by_another_provider(self):
+        """Independent review P2-2: Claude's session, then a blocked Codex, then a Codex resume."""
+        self.plan(codex={"error": "usage limit reached"}, claude={"error": "internal failure"})
+        _, _, task = self.run_chain(self.body(("codex", "claude"), max_attempts=5))
+        self.store.ready(task)
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "x"}):
+            report = Orchestrator(self.store, self.providers).run(task)
+        self.assertEqual((report["result"]["provider"], report["result"]["blocked_provider"]), ("claude", "codex"))
+        self.plan(); self.store.ready(task)
+        report = Orchestrator(self.store, self.providers).run(task)
+        self.assertEqual((report["state"], report["result"]["provider"], report["result"]["blocked_provider"]), ("REVIEW_REQUIRED", "codex", None))
+        self.assertNotIn("claude-1", self.calls("codex")[-1]["argv"])
+
+    def test_the_handover_note_survives_an_automatic_retry(self):
+        self.plan(claude={"error": CLAUDE_LIMIT, "write": "tests/partial.txt"}, codex={"error": "connection reset"})
+        self.run_chain(self.body(continue_partial=True))
+        runs = self.calls("codex")
+        self.assertEqual(len(runs), 2)
+        for run in runs: self.assertIn("Another provider stopped", run["stdin"])
 
     def test_partial_changes_stop_by_default_and_continue_only_when_enabled(self):
         self.plan(claude={"error": CLAUDE_LIMIT, "write": "tests/partial.txt"})

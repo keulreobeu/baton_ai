@@ -12,7 +12,7 @@ import re
 import shutil
 import uuid
 
-from .execution import (ExecutionResult, StopCheck, _usage, classify_error, codex_prompt, redact, run_process)
+from .execution import (ExecutionResult, StopCheck, _usage, classify_run, codex_prompt, redact, run_process)
 from .subscription import ANTIGRAVITY_STRIP_ENV, AUTH_STATUS_TIMEOUT_SECONDS, STRIP_ENV, preflight
 
 FILE_ONLY = ("Edit files with your file tools only. Do not run shell commands, tests or git; "
@@ -65,7 +65,7 @@ class _CLIProvider:
         raise NotImplementedError
 
     def _outcome(self, payload) -> tuple[bool, str, str]:
-        """(succeeded, text, diagnostic) of the final payload."""
+        """(succeeded, text, the error the CLI itself reported) of the final payload."""
         raise NotImplementedError
 
     def execute(self, task: dict, context: str, cwd: Path, should_stop: StopCheck) -> ExecutionResult:
@@ -104,10 +104,8 @@ class _CLIProvider:
         elif succeeded and rc == 0 and len(finals) == 1 and not problems:
             result.summary = redact(text)
         else:
-            # The CLI's own error field decides; stderr may carry unrelated warnings.
-            kind = classify_error(diagnostic) if diagnostic else "unknown"
-            if kind == "unknown" and not succeeded:
-                kind = classify_error(stderr)
+            # A final result without an error of its own is uncertain, whatever stderr says.
+            kind = classify_run(diagnostic, stderr) if diagnostic or not payload else "unknown"
             result.status, result.error = "error", kind
             result.summary = f"{self.title} execution failed: " + kind
         observed = bool(result.usage)
@@ -149,7 +147,7 @@ class ClaudeCLIProvider(_CLIProvider):
         text = payload.get("result") if isinstance(payload.get("result"), str) else ""
         # subtype can say "success" on an API error, so is_error must be explicitly false.
         succeeded = payload.get("is_error") is False and payload.get("subtype") == "success"
-        return succeeded, text, "" if succeeded else text
+        return succeeded, text, text if payload.get("is_error") is True else ""
 
 
 class AntigravityCLIProvider(_CLIProvider):
@@ -179,4 +177,4 @@ class AntigravityCLIProvider(_CLIProvider):
         error = payload.get("error") if isinstance(payload.get("error"), str) else ""
         # Exit 0 also covers cancelled and waiting turns; only SUCCESS is a finished one.
         succeeded = payload.get("status") == "SUCCESS" and not error
-        return succeeded, text, error
+        return succeeded, text, error if payload.get("status") == "ERROR" else ""
