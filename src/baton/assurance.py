@@ -25,7 +25,8 @@ _SMALL_FILES = {"readme.md", "setup.md", *("src/baton/" + name + ".py" for name 
     "cli", "managed_cli", "input_check", "input_check_cli", "memory", "memory_cli", "memory_mcp", "metrics_cli", "notify", "observability", "planning", "wiki_cli"))}
 _SMALL_FOLDERS = ("docs/", "tests/test_")
 _CONTRACTS = ("docs/specs/", "docs/adr/", "docs/sdd", "docs/templates/",
-              *("tests/test_" + name for name in ("assurance", "auto_review", "ci_", "flow_evidence", "managed_harness", "sdd", "verif")))
+              *("tests/test_" + name for name in ("adapt_docs", "assurance", "auto_review", "ci_", "flow_evidence", "gms", "harness_operations", "managed_harness",
+                                                  "quota_wait", "run_tests_fast", "scope_path", "sdd", "verif")))
 
 
 def settle(execution):

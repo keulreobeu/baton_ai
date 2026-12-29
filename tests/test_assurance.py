@@ -184,7 +184,7 @@ class AssuranceTests(AutoReviewTests):
         for name in ("AGENTS.md", "docs/sdd.md", "docs/sdd/traceability.json", "docs/specs/X.md", "docs/adr/X.md", ".github/workflows/verify.yml", "scripts/ci_plan.py",
                      "pyproject.toml", "skills/baton-flow/SKILL.md", "src/baton/assurance.py", "src/baton/evidence.py", "src/baton/orchestrator.py", "src/baton/managed.py",
                      "src/baton/credential_vault.py", "src/baton/gms_budget.py", "src/baton/quota_window.py", "SRC/Baton/Evidence.py", "src/baton/managed/__init__.py", "src/baton/__init__.py",
-                     "src/baton/new.py", "src/baton/http_helpers.py", "src/baton/static/dashboard.js", "src/baton/wiki.py", "tests/test_assurance.py", "tests/test_sdd.py",
+                     "src/baton/new.py", "src/baton/http_helpers.py", "src/baton/static/dashboard.js", "src/baton/wiki.py", "tests/test_assurance.py", "tests/test_sdd.py", "tests/test_gms_budget.py",
                      "tests/__init__.py", ".claude/settings.json", "sitecustomize.py", "src/subprocess.py"):
             with self.subTest(name): self.assertFalse(small("README.md", name))
         self.assertFalse(small()); self.assertFalse(small("README.md", level="fast"))
