@@ -88,7 +88,9 @@
     "docs/specs/POLICY-001.md",
     "docs/plans/policy-dashboard.md",
     "docs/adr/ADR-POLICY-001.md",
-    "docs/tasks/TASK-POLICY-001.md"
+    "docs/tasks/TASK-POLICY-001.md",
+    "docs/specs/NOTIFY-001.md",
+    "docs/tasks/TASK-NOTIFY-001.md"
   ],
   "features": [
     {
@@ -3345,6 +3347,121 @@
             {
               "file": "tests/test_auto_review.py",
               "symbol": "AutoReviewTests.test_cancel_during_the_review_wins"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "NOTIFY-001",
+      "spec": "docs/specs/NOTIFY-001.md",
+      "requirements": [
+        {
+          "id": "NOTIFY-001-REQ-01",
+          "acs": [
+            "NOTIFY-001-AC-01",
+            "NOTIFY-001-AC-02"
+          ]
+        },
+        {
+          "id": "NOTIFY-001-REQ-02",
+          "acs": [
+            "NOTIFY-001-AC-03",
+            "NOTIFY-001-AC-04",
+            "NOTIFY-001-AC-05"
+          ]
+        },
+        {
+          "id": "NOTIFY-001-REQ-03",
+          "acs": [
+            "NOTIFY-001-AC-06",
+            "NOTIFY-001-AC-07",
+            "NOTIFY-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "NOTIFY-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_it_is_off_until_enabled_for_the_project"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_the_test_notification_reports_what_windows_said"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_the_commands_check_while_they_run_and_when_they_end"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_only_a_decision_seen_twice_is_told"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_one_decision_is_told_once_across_commands_and_restarts"
+            },
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_commands_that_check_together_tell_once"
+            },
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_an_experiment_is_told_until_it_runs_again"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_the_text_holds_names_and_fixed_reasons_only"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_the_text_reaches_powershell_as_data_only"
+            }
+          ]
+        },
+        {
+          "id": "NOTIFY-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_a_failure_is_retried_and_then_stops_quietly"
+            },
+            {
+              "file": "tests/test_notify.py",
+              "symbol": "NotifyTests.test_the_commands_check_while_they_run_and_when_they_end"
             }
           ]
         }

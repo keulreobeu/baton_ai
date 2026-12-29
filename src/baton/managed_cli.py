@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from . import notify
 from .cli import read_json
 from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
@@ -123,6 +124,10 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--answer", choices=("approve", "retry", "recover", "cancel", "continue", "discard", "promote", "stop"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
+    s = sub.add_parser("notify", help="Windows notifications for new inbox decisions (off by default); without an option, show the setting")
+    options = s.add_mutually_exclusive_group()
+    options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
+    options.add_argument("--test", action="store_true", help="Send one test notification now.")
     runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
     runtime.add_parser("doctor")
     for name in ("ingest", "review", "reconcile"):
@@ -250,7 +255,8 @@ def main(argv=None, *, workspace=None):
             experiments = rd.Experiments(store)
             if args.rd_command == "start": result = rd.describe(experiments.create(read_json(args.request)))
             elif args.rd_command == "list": result = [rd.describe(experiments.get(name)) for name in experiments.names()]
-            elif args.rd_command == "run": result = rd.describe(rd.run(experiments, providers, args.experiment))
+            elif args.rd_command == "run":
+                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment))
             elif args.rd_command == "resume": result = rd.describe(experiments.resume(args.experiment))
             elif args.rd_command == "show":
                 row = experiments.get(args.experiment)
@@ -266,8 +272,15 @@ def main(argv=None, *, workspace=None):
                 from .isolation import repository_lock
                 with repository_lock(store.root): result = auto_commit_task(store, args.task, force=True)
             else: result = store.auto_commit_setting(True if args.enable else False if args.disable else None)
-        elif args.command == "run": result = runner.run(args.task)
-        elif args.command == "worker": result = runner.worker(once=args.once)
+        elif args.command == "notify":
+            if args.test:
+                result = notify.test(); print(encode(result))
+                return 0 if result["sent"] else 3
+            result = notify.setting(store, True if args.enable else False if args.disable else None)
+        elif args.command == "run":
+            with notify.watching(store): result = runner.run(args.task)
+        elif args.command == "worker":
+            with notify.watching(store): result = runner.worker(once=args.once)
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":
@@ -286,7 +299,8 @@ def main(argv=None, *, workspace=None):
         elif args.command == "assurance": result = store.configure(args.task, assurance=args.value)
         elif args.command == "dashboard":
             from .dashboard import serve
-            serve(store, args.by, port=args.port, open_browser=not args.no_browser); return 0
+            with notify.watching(store): serve(store, args.by, port=args.port, open_browser=not args.no_browser)
+            return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
         print(encode(result))
