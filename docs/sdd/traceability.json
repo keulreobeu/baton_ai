@@ -4430,6 +4430,12 @@
           "acs": [
             "V3-SPLIT-001-AC-03"
           ]
+        },
+        {
+          "id": "V3-SPLIT-001-REQ-03",
+          "acs": [
+            "V3-SPLIT-001-AC-04"
+          ]
         }
       ],
       "acs": [
@@ -4447,6 +4453,10 @@
             {
               "file": "tests/test_verify_environment.py",
               "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_module_fixtures_hold_for_every_part_of_a_module"
             }
           ]
         },
@@ -4477,6 +4487,23 @@
             {
               "file": "tests/test_ci_workflow.py",
               "symbol": "PrMainWorkflowTests.test_fixed_matrix_timeout_and_verification_steps_unchanged"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_shadow_snapshot_carries_the_allowed_settings_exactly"
+            },
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_shadow_snapshot_uses_private_git_configuration_and_index"
+            },
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_snapshot_matches_private_original_index_for_real_changes"
             }
           ]
         }

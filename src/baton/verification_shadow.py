@@ -186,10 +186,17 @@ def shadow_snapshot(tree, base="HEAD"):
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
-    objects = git(tree, "rev-parse", "--path-format=absolute", "--git-path", "objects").strip()
-    index = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
-    head = evidence._sha(git(tree, "rev-parse", "HEAD").strip())
-    object_format = git(tree, "rev-parse", "--show-object-format").strip()
+    # One process answers all of these, and a snapshot is taken many times.
+    facts = git(tree, "rev-parse", "--path-format=absolute", "--git-path", "objects", "--git-path", "index",
+                "--git-path", "info/attributes", "--git-path", "info/exclude", "--show-object-format", "HEAD").rstrip("\n").split("\n")
+    require(len(facts) == 6, "UNKNOWN", "content_inspection_unavailable")
+    objects, index, attributes, exclude, object_format, head = facts
+    index, head = Path(index), evidence._sha(head)
+    names = {entry.split("\n", 1)[0].casefold() for entry in git(tree, "config", "--null", "--list").split("\0")}
+
+    def setting(default, *kind, key):
+        """What `git config --default` answers, without a process for a key that is set nowhere."""
+        return git(tree, "config", *kind, "--default=" + default, "--get", key).strip() if key.casefold() in names else default
     require(object_format in {"sha1", "sha256"}, "UNKNOWN", "content_inspection_unavailable")
 
     def private_git(root, *args):
@@ -209,32 +216,34 @@ def shadow_snapshot(tree, base="HEAD"):
         shutil.copy2(index, private / "index")
         env.update(GIT_DIR=scratch, GIT_WORK_TREE=str(tree), GIT_INDEX_FILE=str(private / "index"),
                    GIT_ALTERNATE_OBJECT_DIRECTORIES=json.dumps(objects, ensure_ascii=False))
-        private_git(scratch, "config", "--local", "core.bare", "false")
+        settings = {"bare": "false"}
         private_git(scratch, "update-ref", "--no-deref", "HEAD", head)
         # Carry metadata files and only explicitly allowed configuration;
         # attribute files can name a driver but cannot register a command.
         (private / "info").mkdir(exist_ok=True)
-        for name in ("attributes", "exclude"):
-            source = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-path", "info/" + name).strip())
+        for name, source in (("attributes", Path(attributes)), ("exclude", Path(exclude))):
             if source.is_file():
                 shutil.copyfile(source, private / "info" / name)
         for key in ("core.attributesFile", "core.excludesFile"):
-            source = git(tree, "config", "--path", "--default=", "--get", key).strip()
+            source = setting("", "--path", key=key)
             if source:
-                private_git(scratch, "config", "--local", key, str((tree / source).resolve()))
-        ignore_case = git(tree, "config", "--type=bool", "--default=false",
-                          "--get", "core.ignoreCase").strip()
+                settings[key.removeprefix("core.")] = str((tree / source).resolve())
+        ignore_case = setting("false", "--type=bool", key="core.ignoreCase")
         require(ignore_case in {"true", "false"}, "UNKNOWN", "content_inspection_unavailable")
-        private_git(scratch, "config", "--local", "core.ignoreCase", ignore_case)
+        settings["ignoreCase"] = ignore_case
         # Keep Git's built-in CRLF behavior without importing any drivers.
         for key, default, allowed in (
             ("core.autocrlf", "false", {"true", "false", "input", "yes", "no", "on", "off", "0", "1"}),
             ("core.eol", "native", {"native", "lf", "crlf"}),
             ("core.safecrlf", "false", {"true", "false", "warn", "yes", "no", "on", "off", "0", "1"}),
         ):
-            value = git(tree, "config", "--default=" + default, "--get", key).strip().lower()
+            value = setting(default, key=key).lower()
             require(value in allowed, "UNKNOWN", "content_inspection_unavailable")
-            private_git(scratch, "config", "--local", key, value)
+            settings[key.removeprefix("core.")] = value
+        # Later lines win, so this has the effect of one `git config --local` for each.
+        escape = str.maketrans({"\\": "\\\\", '"': '\\"', "\n": "\\n"})
+        with (private / "config").open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write("\n[core]\n" + "".join(f'\t{key} = "{value.translate(escape)}"\n' for key, value in settings.items()))
         return snapshot(tree, base=base, git_runner=private_git)
 
 
