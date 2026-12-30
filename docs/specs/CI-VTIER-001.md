@@ -47,10 +47,16 @@ V2는 위험 경로별 **필수 회귀 테스트 모듈**을 항상 포함한다
 | `src/baton/orchestrator.py` | `tests.test_managed_harness`, `tests.test_flow_runtime` |
 | `src/baton/runtime.py` (위험 경로 아님, 표에 있으면 항상 포함) | `tests.test_flow_runtime` |
 | `src/baton/evidence.py`, `execution.py`, `managed.py`, `managed_cli.py`, `contracts.py` | `tests.test_managed_harness` |
+| `src/baton/cli.py` | `tests.test_harness`, `tests.test_managed_harness` |
+| `src/baton/input_check.py`, `input_check_cli.py` | `tests.test_input_check` |
+| `src/baton/memory.py`, `memory_cli.py` / `memory_mcp.py` | `tests.test_memory` / `tests.test_memory_mcp` |
+| `src/baton/metrics_cli.py` / `notify.py` / `observability.py` / `planning.py` | `tests.test_lean_metrics` / `tests.test_notify` / `tests.test_observability` / `tests.test_managed_planning` |
+| `src/baton/wiki_cli.py` | `tests.test_knowledge`, `tests.test_wiki_lifecycle` |
 | `AGENTS.md`, `CLAUDE.md`, `docs/sdd.md`, `skills/**` | `tests.test_sdd`, `tests.test_ci_workflow` |
 | `README.md` | `tests.test_ci_workflow` (방법론 문장 검사) |
 | 그 밖의 `policy_reason` 경로 | 같은 이름 규칙 `tests/test_<stem>.py`가 있으면 그 모듈, 없으면 위 표 밖이라 V2는 V3 |
 
+`cli.py`부터 `wiki_cli.py`까지의 행은 2026-12-30에 더했다. V2로 승인할 수 있는 파일(POLICY-001 AC-11)은 모두 이 표에 있어야 한다.
 변경된 검증기가 자기 자신을 통과시킨 결과만으로 검증기 무결성을 인정하지 않는다: 이 결과는 피드백이며 최종 판정은 변경 전과 같은 공식 V3·독립 검토·원격 CI다.
 
 ## CI-VTIER-001-REQ-02 불완전한 그래프·인벤토리의 부분 검증

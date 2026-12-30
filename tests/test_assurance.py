@@ -158,14 +158,24 @@ class AssuranceTests(AutoReviewTests):
             with self.own(), patch("baton.orchestrator.validation_planner", return_value=None):
                 self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
             with self.own():
-                # A run ends with V1: only a complete, passing V3 of the same files can be approved.
-                for v3 in (None, {"effective_tier": "V1"}, {"effective_tier": "V3", "execution_complete": False}, {"effective_tier": "V3", "actual_status": "failed"}):
-                    if v3: self.planned(task, **v3)
-                    item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "official_v3_required"}, "validate"))
-                    with self.assertRaisesRegex(HarnessError, "official_v3_required"): self.store.approve(task, "operator")
-                self.planned(task)
+                # A run ends with V1: only a complete, passing V2 or V3 of the same files can be approved.
+                for plan in (None, {"effective_tier": "V1"}, {"effective_tier": "V2", "execution_complete": False}, {"effective_tier": "V2", "actual_status": "not_run"},
+                             {"effective_tier": "V3", "execution_complete": False}, {"effective_tier": "V3", "actual_status": "failed"}):
+                    if plan: self.planned(task, **plan)
+                    item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "related_tests_required"}, "checkpoint"))
+                    with self.assertRaisesRegex(HarnessError, "related_tests_required"): self.store.approve(task, "operator")
+                self.planned(task, effective_tier="V2" if level == "standard" else "V3")
                 self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
                 self.assertEqual(self.answered(task)["commit"]["status"], "committed")
+        # Repeating only the related tests keeps the review and the clean check, and asks no model.
+        for level in ("standard", "strict"):
+            reviewer = self.scripted("codex", PASS); _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=reviewer); asked = len(self.log)
+            Orchestrator(self.store, {}).verify(task, stage="checkpoint"); self.planned(task, effective_tier="V2")
+            self.assertEqual(len(self.log), asked)
+            with self.own(): self.assertEqual(self.answered(task)["commit"]["status"], "committed")
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        with patch.object(Orchestrator, "validate", lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "timeout"}]): self.again(task)
+        with self.own(): self.assertEqual(self.item(task)["next_step"], "checkpoint")
         # Open findings, or files changed after the review, need the evidence rules.
         _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
         with self.own(), self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")
@@ -189,6 +199,67 @@ class AssuranceTests(AutoReviewTests):
             with self.subTest(name): self.assertFalse(small("README.md", name))
         self.assertFalse(small()); self.assertFalse(small("README.md", level="fast"))
         for status in ("unresolved", "stopped", "changes_requested"): self.assertFalse(small("README.md", status=status))
+
+    def test_the_tests_of_every_file_of_a_small_change_are_part_of_its_v2(self):
+        from baton.orchestrator import validation_planner
+        planner = validation_planner(); inventory = planner.inventory(Path(__file__).resolve().parents[1])
+        listed = [name for name in assurance._SMALL_FILES if name.endswith(".py")]
+        for name in listed:
+            with self.subTest(name):  # beside another file, and without the impact graph
+                plan = planner.choose("checkpoint", ["README.md", name], inventory, {"complete": False, "selected": []})
+                named = planner.risk_regression(name, inventory["modules"], table_only=True)
+                self.assertTrue(named); self.assertEqual(plan["effective_tier"], "V2"); self.assertLessEqual(named, set(plan["required_modules"]))
+
+    def test_a_refused_or_lost_validation_never_runs_the_author(self):
+        import time
+        author = self.scripted("claude"); _, _, task = self.go(self.level("fast"), claude=author, codex=self.scripted("codex"))
+        def put(**values):
+            with self.store.tx() as c:
+                for name, value in values.items(): c.execute(f"UPDATE managed_tasks SET {name}=? WHERE id=?", (value, task))
+        spent = self.store.get(task)["elapsed"]; put(elapsed=99999)
+        with self.assertRaisesRegex(HarnessError, "execution_budget_exhausted"): self.again(task)
+        self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED"); put(elapsed=spent)
+        # The process of a validation is gone, for example after a restart of the PC.
+        self.store.claim(task, validation_only=True)
+        self.assertIsNone(self.item(task)["next_step"] if any(i["task"] == task for i in inbox.pending(self.store)) else None)
+        with self.assertRaisesRegex(HarnessError, "worker_busy"): self.again(task)  # still alive
+        put(pid=999999999, started=time.time() - 50)
+        self.assertEqual((self.item(task)["reason"], self.item(task)["next_step"]), ("worker_stopped", "validate"))
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertGreaterEqual(self.store.get(task)["elapsed"], 50)
+        self.store.claim(task, validation_only=True); put(pid=999999999); self.answered(task, "recover")  # no author has started since
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
+        with patch.object(Orchestrator, "validate", lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "pause"}]):
+            self.assertEqual(self.again(task)[0], "PAUSED")
+        self.assertEqual((self.again(task)[0], author.writes), ("REVIEW_REQUIRED", 1))
+        # The process of an author is gone: its files may be half written.
+        put(state="READY"); self.store.claim(task); put(pid=999999999)
+        self.assertIsNone(self.item(task)["next_step"])
+        with self.assertRaisesRegex(HarnessError, "worker_busy"): self.again(task)
+        # Queued again, the author still has to run: nothing may check the half-written files instead.
+        self.answered(task, "recover"); head = git(self.root, "rev-parse", "HEAD").strip()
+        for start in (lambda: self.again(task), lambda: Orchestrator(self.store, {}).verify(task, base_sha=head)):
+            with self.assertRaisesRegex(HarnessError, "validation_not_ready"): start()
+            self.assertEqual(self.store.get(task)["state"], "READY")
+
+    def test_an_interrupted_validation_is_repeated_without_the_author(self):
+        author = self.scripted("claude"); _, _, task = self.go(self.level("fast"), claude=author, codex=self.scripted("codex"))
+        stopped = lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "timeout"}]
+        with patch.object(Orchestrator, "validate", stopped): self.assertEqual(self.again(task)[0], "INTERRUPTED")
+        self.assertEqual((self.item(task)["reason"], self.item(task)["next_step"]), ("timeout", "validate"))
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertEqual(author.writes, 1)
+        with patch.object(Orchestrator, "validate", stopped): self.again(task)
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET elapsed=99999 WHERE id=?", (task,))
+        self.assertIsNone(self.item(task)["next_step"])
+        with self.assertRaisesRegex(HarnessError, "execution_budget_exhausted"): self.again(task)
+        self.assertEqual(self.store.get(task)["state"], "INTERRUPTED")
+        # A run that was stopped may have left half a change: only a new run may go on.
+        with patch.object(Orchestrator, "validate", stopped): state, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual((state, self.item(task)["next_step"]), ("INTERRUPTED", None))
+        with self.assertRaisesRegex(HarnessError, "validation_not_ready"): self.again(task)
+        with self.assertRaisesRegex(HarnessError, "validation_not_ready"): Orchestrator(self.store, {}).verify(task, base_sha=git(self.root, "rev-parse", "HEAD").strip())
+        self.answered(task, "retry")
+        with self.assertRaisesRegex(HarnessError, "validation_not_ready"): self.again(task)
+        self.assertEqual(self.store.get(task)["state"], "READY")
 
     def fast(self, name="tests/new.txt", data=b"x\n", **body):
         class Writes(Scripted):

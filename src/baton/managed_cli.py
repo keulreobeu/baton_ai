@@ -111,7 +111,8 @@ def main(argv=None, *, workspace=None):
             s.add_argument("--base", help="Adopt the exact current target SHA after the Git owner prepares this source; no Git mutation.")
             s.add_argument("--stage", choices=("in_progress", "checkpoint", "task_complete"), default="task_complete",
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
-                                "in_progress/checkpoint never complete the Task.")
+                                "in_progress/checkpoint never complete the Task. In BATON's own repository "
+                                "a passed checkpoint is enough to approve a small change.")
     sub.add_parser("providers")
     rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
     s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)

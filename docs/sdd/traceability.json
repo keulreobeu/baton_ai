@@ -111,6 +111,7 @@
     "docs/plans/vault-unify.md",
     "docs/adr/ADR-VAULT-001.md",
     "docs/tasks/TASK-VAULT-001.md",
+    "docs/tasks/TASK-REALWORK-001.md",
     "docs/tasks/TASK-SELECT-001.md",
     "docs/tasks/TASK-WIKIMEM-001.md"
   ],
@@ -2784,6 +2785,18 @@
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_contracts_and_the_approval_code_of_baton_are_never_a_small_change"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_an_interrupted_validation_is_repeated_without_the_author"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_refused_or_lost_validation_never_runs_the_author"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_tests_of_every_file_of_a_small_change_are_part_of_its_v2"
             }
           ]
         }
