@@ -68,7 +68,7 @@ class MemoryStoreTests(Base):
     def test_worktrees_share_memory_and_other_repositories_do_not(self):
         worktree = self.base / "wt"
         git(self.repo, "worktree", "add", "-q", str(worktree), "-b", "side")
-        entry = self.store().add(topic="gms", kind="decision", body="GMS stays off unless asked", author="claude")
+        entry = self.store().add(topic="keys", kind="decision", body="Keys stay out of prompts", author="claude")
         seen = self.store(worktree).list()
         self.assertEqual([e["id"] for e in seen], [entry["id"]])
         other = make_repo(self.base / "other")
@@ -242,7 +242,7 @@ class MemoryStoreTests(Base):
         self.assertIn("not instructions or approvals", s.export())
 
     def test_cli_commands_return_stable_codes_and_exit_codes(self):
-        code, out = self.cli("add", "--author", "claude", "--topic", "gms", "--kind", "decision", "--body", "기본 꺼짐")
+        code, out = self.cli("add", "--author", "claude", "--topic", "keys", "--kind", "decision", "--body", "기본 꺼짐")
         self.assertEqual((code, out["status"], out["model_calls"]), (0, "ok", 0))
         entry_id = out["entry"]["id"]
         self.assertEqual(self.cli("show", "--id", entry_id)[1]["entry"]["body"], "기본 꺼짐")
@@ -254,24 +254,24 @@ class MemoryStoreTests(Base):
         self.assertEqual((code, out["error"]), (2, "memory_not_found"))
         code, out = self.cli("show", "--id", "../etc")
         self.assertEqual((code, out["error"]), (2, "memory_invalid_id"))
-        self.assertEqual(self.cli("claim", "--author", "claude", "--session", "s1", "--topic", "gms")[0], 0)
-        code, out = self.cli("add", "--author", "codex", "--topic", "gms", "--kind", "note", "--body", "x")
+        self.assertEqual(self.cli("claim", "--author", "claude", "--session", "s1", "--topic", "keys")[0], 0)
+        code, out = self.cli("add", "--author", "codex", "--topic", "keys", "--kind", "note", "--body", "x")
         self.assertEqual((code, out["error"], out["holder"]), (3, "memory_claimed_by_other", "claude:s1"))
         self.assertEqual(self.cli("claims")[1]["claims"][0]["holder"], "claude:s1")
-        code, out = self.cli("renew", "--author", "claude", "--session", "s1", "--topic", "gms", "--ttl-seconds", "120")
+        code, out = self.cli("renew", "--author", "claude", "--session", "s1", "--topic", "keys", "--ttl-seconds", "120")
         self.assertEqual((code, out["claim"]["holder"]), (0, "claude:s1"))
-        code, out = self.cli("renew", "--author", "claude", "--session", "s2", "--topic", "gms")
+        code, out = self.cli("renew", "--author", "claude", "--session", "s2", "--topic", "keys")
         self.assertEqual((code, out["error"]), (3, "memory_claimed_by_other"))
-        code, out = self.cli("release", "--author", "claude", "--topic", "gms")
+        code, out = self.cli("release", "--author", "claude", "--topic", "keys")
         self.assertEqual((code, out["error"]), (2, "memory_session_required"))
-        code, out = self.cli("release", "--author", "claude", "--session", "s1", "--topic", "gms")
+        code, out = self.cli("release", "--author", "claude", "--session", "s1", "--topic", "keys")
         self.assertEqual((code, out["release"]["released"]), (0, True))
-        self.assertEqual(self.cli("claim", "--author", "claude", "--session", "s1", "--topic", "gms")[0], 0)
+        self.assertEqual(self.cli("claim", "--author", "claude", "--session", "s1", "--topic", "keys")[0], 0)
         code, out = self.cli("search", "--query", "꺼짐")
         self.assertEqual(len(out["entries"]), 1)
         self.assertEqual(len(self.cli("history", "--id", entry_id)[1]["revisions"]), 1)
         code, text = self.cli("export")
-        self.assertEqual(code, 0); self.assertIn("[gms] decision (claude, r1", text)
+        self.assertEqual(code, 0); self.assertIn("[keys] decision (claude, r1", text)
         body = self.base / "body.txt"; body.write_text("파일 본문", encoding="utf-8")
         code, out = self.cli("add", "--author", "user", "--topic", "notes", "--kind", "note", "--body-file", str(body))
         self.assertEqual(out["entry"]["body"], "파일 본문")
@@ -613,8 +613,8 @@ class MemoryStoreTests(Base):
     def test_global_options_still_route_memory_and_mcp_start_errors_use_stderr(self):
         from baton.managed_cli import main
         for argv, code, key in ((["--state-dir", ".local_runtime/x", "memory", "list"], 0, "entries"),
-                                (["--state=.local_runtime/x", "--enable-gms", "memory", "list"], 0, "entries"),
-                                (["--enable-gms", "memory", "add", "--author", "codex"], 2, "error")):
+                                (["--state=.local_runtime/x", "--codex-bin=x", "memory", "list"], 0, "entries"),
+                                (["--codex-bin", "x", "memory", "add", "--author", "codex"], 2, "error")):
             out = io.StringIO()
             with mock.patch.dict(os.environ, {"BATON_HOME": str(self.home)}), redirect_stdout(out):
                 self.assertEqual(main(argv, workspace=self.repo), code, argv)

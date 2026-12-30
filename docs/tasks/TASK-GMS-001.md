@@ -10,13 +10,13 @@ specs = ["docs/specs/GMS-001.md"]
 plan = "docs/plans/gms-credentials.md"
 adr = "docs/adr/ADR-GMS-001.md"
 scope = ["src/baton", "tests", "docs/specs/GMS-001.md", "docs/plans/gms-credentials.md", "docs/adr/ADR-GMS-001.md", "docs/tasks/TASK-GMS-001.md", "docs/tasks/current.md", "docs/HANDOFF.md", "docs/validation/gms-credentials.md", "docs/sdd/traceability.json", "docs/sdd.md", "AGENTS.md", "README.md", "pyproject.toml", ".github/workflows/verify.yml"]
-acs = ["GMS-001-AC-01", "GMS-001-AC-02", "GMS-001-AC-03", "GMS-001-AC-04", "GMS-001-AC-05", "GMS-001-AC-06", "GMS-001-AC-07"]
+acs = ["GMS-001-AC-01", "GMS-001-AC-02", "GMS-001-AC-06", "GMS-001-AC-07"]
 
 [[verification]]
 command = "python -X utf8 -m unittest discover -s tests -t ."
 result = "passed"
 evidence = "docs/validation/gms-credentials.md"
-acs = ["GMS-001-AC-01", "GMS-001-AC-02", "GMS-001-AC-03", "GMS-001-AC-04", "GMS-001-AC-05", "GMS-001-AC-06", "GMS-001-AC-07"]
+acs = ["GMS-001-AC-01", "GMS-001-AC-02", "GMS-001-AC-06", "GMS-001-AC-07"]
 tests_run = 418
 failures = 0
 errors = 0
@@ -42,3 +42,7 @@ Independent review identified two cases where authorization could change during 
 The release branch checkpoint covers GMS code, tests, user instructions and these decision records. Its parent is the published `3a7c58b`. Other local branches and the package version change are excluded. Full V3, CI and release publication are deferred.
 
 The coordinator checked the ten reviewed file hashes, the 13-path SDD scope, added lines for private data patterns and the diff. All 133 offline tests in the GMS, GMS budget, switch, optional dependency, credential server, credential regression and vault modules passed.
+
+## 2026-12-29 VAULT-001
+
+The user removed the paid GMS execution. AC-03 to AC-05 left this Task with revision 2 of the Spec; the records above describe the code before that. Work continues in [TASK-VAULT-001](TASK-VAULT-001.md).

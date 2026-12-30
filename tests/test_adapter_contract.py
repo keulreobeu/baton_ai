@@ -227,11 +227,6 @@ class Tasks(Base):
         self.assertIn("unsupported_provider", output.getvalue())  # a known name, only not one that runs without `providers`
         self.assertIn("fourth", authors())
         self.assertIn("FOURTH_API_KEY", strip_env()); self.assertIn("FOURTH_API_KEY", strip_env("claude"))
-        from baton.execution import GMSProvider, RunRequest
-        with patch.object(GMSProvider, "availability", return_value={"available": True}), patch("baton.execution._load_gms", return_value=(None, lambda *a, **k: {}, None)), \
-                patch("baton.execution.run_process", return_value=(1, "", "", None)) as child:
-            self.assertEqual(GMSProvider().execute(RunRequest("o", cwd=self.root, draft={"task_id": "T"}), lambda: None).error, "uncertain")
-        self.assertIn("FOURTH_API_KEY", child.call_args.kwargs["env_remove"])
         with patch.dict(PROVIDERS):
             del PROVIDERS["fourth"]
             with self.assertRaisesRegex(HarnessError, "unsupported_provider"): validate(self.body("fourth"), self.root)

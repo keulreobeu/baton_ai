@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import http.client
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import Callable
@@ -310,18 +308,14 @@ class RunRequest:
     listed: bool = False  # the run comes from `providers`: Codex errors then need the CLI's own message
     usage_sink: Callable[[dict], object] | None = None
     mock_outcomes: object = ("success",)
-    draft: dict = field(default_factory=dict)  # GMS only: what its bounded draft request may contain
 
     @classmethod
     def from_task(cls, task: dict, context: str, cwd: Path, **values) -> "RunRequest":
         """The Task's own settings; `values` are the decisions of this one run."""
         settings = task.get("execution", {})
-        draft = {"task_id": task.get("id", task.get("task_id")), "context_files": task.get("context_files", []),
-                 "acceptance_criteria": task.get("acceptance_criteria", task.get("acs", [])),
-                 **{key: settings[key] for key in ("difficulty", "model", "max_output_tokens") if key in settings}}
         taken = {key: settings[key] for key in ("sandbox", "timeout_seconds", "objective_mode", "mock_outcomes", "session_id") if key in settings}
         return cls(**{"objective": task.get("objective", ""), "context": context, "cwd": cwd, **taken,
-                      "listed": bool(settings.get("providers")), "draft": draft, **values})
+                      "listed": bool(settings.get("providers")), **values})
 
 
 def _usage(value) -> dict | None:
@@ -500,119 +494,3 @@ class MockProvider:
                                    events=[{"type": "mock.completed"}])
         error = outcome if outcome in {"quota", "rate_limit", "auth", "network", "permission"} else "unknown"
         return ExecutionResult("error", error, summary="Offline mock outcome: " + error)
-
-
-def _load_gms():
-    from .gms_work import LocalGMSWork, prepare_work
-    from .gms_budget import GMSBudgetError
-    return LocalGMSWork, prepare_work, GMSBudgetError
-
-
-class GMSProvider:
-    def __init__(self, port: int = 8786, scratch: Path | None = None):
-        self.port, self.scratch = port, scratch
-
-    def availability(self) -> dict:
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
-        try:
-            connection.request("GET", "/api/gms/state", headers={"Origin": f"http://127.0.0.1:{self.port}"})
-            response = connection.getresponse()
-            state = json.loads(response.read(MAX_OUTPUT))
-            policy = state.get("policy", {})
-            enabled = response.status == 200 and policy.get("enabled") is True
-            result = {"provider": "gms", "available": enabled, "budget_mode": policy.get("budget_mode"),
-                      "draft_only": True, "balance": "not_queried"}
-            return result if enabled else {**result, "reason": "gms_disabled"}
-        except (OSError, ValueError, AttributeError):
-            return {"provider": "gms", "available": False, "reason": "local_server_unavailable"}
-        finally:
-            connection.close()
-
-    def preflight(self, cwd: Path, should_stop: StopCheck):
-        """The switch, the local server and the extra only: counting tokens may already cost money."""
-        state = self.availability()
-        if not state.get("available"):
-            return "unavailable", str(state.get("reason", "gms_disabled"))
-        try:
-            _load_gms()
-        except ImportError:
-            return "unavailable", "gms_extra_required"
-        return None, "local_switch_on"
-
-    def execute(self, request: RunRequest, should_stop: StopCheck) -> ExecutionResult:
-        cwd, task = request.cwd, request.draft
-        if reason := should_stop():
-            return ExecutionResult("error", reason, summary="GMS did not start.")
-        # The switch applies to preferred and fallback use alike: nothing is sent while off.
-        state = self.availability()
-        if not state.get("available"):
-            return ExecutionResult("error", "unavailable", summary="GMS is off or its local server is not running; nothing was sent.")
-        # Worktrees retain the repository layout; standalone product roots are also supported.
-        root = cwd / "outputs/budongi_mvp_temp"
-        if not root.is_dir():
-            root = cwd
-        try:
-            _, prepare_work, _ = _load_gms()
-        except ImportError:
-            return ExecutionResult("error", "unavailable", summary="The gms extra is not installed; nothing was sent.")
-        try:
-            files = []
-            for name in task.get("context_files", []):
-                if not isinstance(name, str) or Path(name).is_absolute():
-                    raise ValueError("Invalid context path")
-                target = (cwd / name).resolve()
-                if not target.is_relative_to(root.resolve()):
-                    raise ValueError("Context outside product")
-                files.append(target.relative_to(root.resolve()).as_posix())
-            values = {"task_id": task.get("task_id"), "objective": request.objective,
-                      "acceptance_criteria": task.get("acceptance_criteria", []), "files": files}
-            for key in ("difficulty", "model", "max_output_tokens"):
-                if key in task:
-                    values[key] = task[key]
-            if self.scratch is not None:
-                self.scratch.mkdir(parents=True, exist_ok=True)
-            # Scratch belongs to the manager, never inside the execution worktree.
-            with tempfile.TemporaryDirectory(prefix="gms-request-", dir=self.scratch) as temp:
-                saved = Path(temp) / "request.json"
-                saved.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
-                prepared = prepare_work(saved, app_root=root)
-            if reason := should_stop():
-                return ExecutionResult("error", reason, summary="GMS did not start.")
-            # Exactly one delegation. LocalGMSWork owns selected credentials, counting,
-            # maximum reservation, the shared ledger, and the selected minimum-credit reserve.
-            # A separate process makes the existing synchronous HTTP runner stoppable.
-            # The server may still settle a request already accepted when this client
-            # exits: never convert a stopped dispatch into a safe retry.
-            from .subscription import strip_env
-            bootstrap = ("import sys;sys.path.insert(0," + repr(str(Path(__file__).resolve().parents[1])) +
-                         ");from baton.execution import _gms_delegate;"
-                         "import json;print(json.dumps(_gms_delegate(json.loads(sys.stdin.buffer.read().decode('utf-8')),int(sys.argv[1]))))")
-            rc, stdout, _, stop = run_process([sys.executable, "-c", bootstrap, str(self.port)], cwd,
-                json.dumps(prepared, ensure_ascii=False), request.timeout_seconds, should_stop, env_remove=strip_env())
-            if stop or rc != 0:
-                return ExecutionResult("error", "uncertain", summary="GMS dispatch stopped or failed; reconcile the shared ledger before retrying.")
-            result = json.loads(stdout)
-            if result.get("status") == "blocked":
-                return ExecutionResult("error", "budget", summary=redact(result.get("message", "GMS preflight blocked.")))
-            if result.get("status") != "available" or not isinstance(result.get("text"), str) or not result["text"].strip():
-                return ExecutionResult("error", "uncertain", usage=_usage(result.get("usage")),
-                                       summary="GMS output or settlement is incomplete. Automatic retry is prohibited.")
-            return ExecutionResult("draft", usage=_usage(result.get("usage")), summary=redact(result["text"]),
-                                   events=[{"type": "gms.draft_requires_review"}])
-        except Exception:
-            # Even a local HTTP failure can follow an accepted paid request.
-            return ExecutionResult("error", "uncertain", summary="GMS request could not be confirmed. Inspect the shared ledger; do not retry automatically.")
-
-
-def _gms_delegate(prepared: dict, port: int) -> dict:
-    """Child-process entry point: exactly one existing-budget-runner delegation."""
-    LocalGMSWork, _, GMSBudgetError = _load_gms()
-    try:
-        answer = LocalGMSWork(port).work(prepared, execute=True)
-        result = answer.get("result", {})
-        return {"status": result.get("status", "uncertain"), "text": redact(result.get("text", "")),
-                "usage": _usage(result.get("usage"))}
-    except GMSBudgetError as exc:
-        return {"status": "blocked", "message": redact(str(exc)), "text": "", "usage": None}
-    except Exception:
-        return {"status": "uncertain", "text": "", "usage": None}

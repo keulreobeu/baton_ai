@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
-from .providers import EFFORTS, PROVIDERS, listed, single
+from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
 PAYLOAD_LIMIT = 128_000  # contracts.safe's size limit
 
@@ -126,7 +126,7 @@ def _require_orca_model(execution):
         raise HarnessError("orca_effort_requires_model")
 
 
-def validate(body, root, *, for_registration=False):
+def validate(body, root, *, for_registration=False, saved=False):
     safe(body)
     if not isinstance(body, dict):
         raise HarnessError("invalid_task")
@@ -161,7 +161,8 @@ def validate(body, root, *, for_registration=False):
         if execution["runtime"] not in {"local", "orca"}:
             raise HarnessError("unsupported_runtime")
         providers = set(chain) if chain else set(single()) if execution["runtime"] == "local" else ORCA_PROVIDERS
-        if execution["preferred_provider"] not in providers:
+        removed = REMOVED_PROVIDERS if saved else set()
+        if execution["preferred_provider"] not in providers | removed:
             raise HarnessError("unsupported_provider")
         if execution["runtime"] == "orca":
             config = execution.get("orca", {})
@@ -179,8 +180,8 @@ def validate(body, root, *, for_registration=False):
             _validate_orca_settings(execution.get("model"), execution.get("effort"))
             _validate_orca_settings(config.get("review_model"), config.get("review_effort"))
             if execution["allow_fallback"]: raise HarnessError("orca_implicit_fallback_forbidden")
-        # "none" disables quota fallback; existing "gms" values are kept but GMS is opt-in at runtime.
-        if execution["fallback_provider"] not in {*single(), "none"}:
+        # "none" disables quota fallback.
+        if execution["fallback_provider"] not in {*single(), "none", *removed}:
             raise HarnessError("unsupported_provider")
         for key, cap in (("max_attempts", 5), ("timeout_seconds", 7200), ("total_timeout_seconds", 14400)):
             if type(execution[key]) is not int or not 1 <= execution[key] <= cap:
@@ -348,7 +349,7 @@ class ManagedStore:
         body = validate(body, self.root)
         with self.tx() as c:
             old = c.execute("SELECT hash,body FROM managed_tasks WHERE id=?", (body["task_id"],)).fetchone()
-            previous = validate(json.loads(old[1]), self.root) if old else None
+            previous = validate(json.loads(old[1]), self.root, saved=True) if old else None
             if not old or "routing" in body["execution"] or "routing_selection" in body["execution"]:
                 body = _registration(body, self.root, previous=previous["execution"] if previous else None)
             if old and old[0] != digest(body) and previous != body:
@@ -413,8 +414,10 @@ class ManagedStore:
                     raise HarnessError("dependency_not_completed")
             if (not validation_only and r["attempt"] >= body["execution"]["max_attempts"]) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
                 raise HarnessError("execution_budget_exhausted")
+            # A removed AI never starts, so finding that out must not use up a try.
+            counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
-            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), 0 if validation_only else 1, task))
+            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), int(counted), task))
             self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid()})
         return self.get(task)
 
@@ -578,7 +581,7 @@ class ManagedStore:
                     _require_orca_model(body["execution"])
             if assurance is not None:
                 from .assurance import raised
-                body = validate({**body, "execution": raised(body["execution"], assurance)}, self.root)
+                body = validate({**body, "execution": raised(body["execution"], assurance)}, self.root, saved=True)
                 route_change = {"assurance": assurance}
             safe(body)
             c.execute("UPDATE managed_tasks SET body=?,hash=?,priority=? WHERE id=?", (encode(body), digest(body), PRIORITIES[body["priority"]], task))

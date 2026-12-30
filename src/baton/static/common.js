@@ -1,6 +1,6 @@
 "use strict";
 
-// Shared by both management pages: CSRF-bound requests, status text and the storage badge.
+// Shared by the local pages: CSRF-bound requests, status text and the storage badge.
 window.baton = (() => {
   const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
   const message = document.getElementById("message");
