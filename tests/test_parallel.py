@@ -81,6 +81,7 @@ class ParallelFixture(unittest.TestCase):
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         start = patch.object(parallel, "_START", FAKE % {"log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
         self.started = []
+        (self.store.directory / "workers").mkdir()
         self.addCleanup(self.reap)
 
     def reap(self):
@@ -101,11 +102,19 @@ class ParallelFixture(unittest.TestCase):
                            "execution": {"preferred_provider": "mock", "max_attempts": 1, "timeout_seconds": 60, **execution}})
 
     def start(self, kind, name, stop_file=None):
-        process = parallel.launch(parallel.command([], kind, name, stop_file or self.home / "none.stop"), self.store.root)
+        process = parallel.launch(parallel.command([], kind, name, stop_file or self.store.directory / "workers/none.stop"), self.store.root)
         self.started.append(process); return process
 
     def work(self, limit, **options):
         return parallel.work(Orchestrator(self.store, {}), limit, once=True, poll_seconds=0.2, start=self.start, **options)
+
+    def together(self, limit):
+        """Work until `limit` authors are at work at once, see that no other process starts, then let all go on."""
+        self.hold(); done = threading.Thread(target=self.work, args=(limit,)); done.start()
+        try:
+            eventually(lambda: len(self.notes("author")) == limit); time.sleep(1)
+            self.assertEqual(len(self.notes("process")), limit)
+        finally: self.release(); done.join(120)
 
     def notes(self, kind):
         lines = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
@@ -127,7 +136,7 @@ class ParallelFixture(unittest.TestCase):
 class WorkerTests(ParallelFixture):
     def test_ready_tasks_overlap_up_to_the_limit(self):
         for name in "ABCD": self.task(name)
-        self.work(2)
+        self.together(2)
         self.assertEqual([self.state(name) for name in "ABCD"], ["REVIEW_REQUIRED"] * 4)
         self.assertEqual(self.most(self.spans("author")), 2)
         self.assertEqual(len(self.notes("process")), 4)
@@ -205,11 +214,34 @@ class WorkerProcessTests(ParallelFixture):
         self.hold(); first = self.worker()
         eventually(lambda: len(self.notes("author")) == 2)
         first.kill(); first.wait(30)
-        self.worker(); time.sleep(3)
+        self.worker(); eventually(self.working); time.sleep(2)
         self.assertEqual(len(self.notes("process")), 2)
         self.release()
         eventually(lambda: all(self.state(name) == "REVIEW_REQUIRED" for name in "ABC"))
         self.assertEqual(sorted(note[3] for note in self.notes("author") if note[4] == "start"), ["A", "B", "C"])
+
+    def working(self):
+        """Whether a worker holds this repository."""
+        try:
+            with execution_lock(self.root, "worker", "parallel"): return False
+        except HarnessError: return True
+
+    def test_ctrl_c_on_the_next_worker_ends_the_runs_of_a_killed_one(self):
+        for name in "AB": self.task(name)
+        self.hold(); first = self.worker()
+        eventually(lambda: len(self.notes("author")) == 2)
+        first.kill(); first.wait(30); eventually(lambda: not self.working())
+        with patch.object(parallel._Pool, "pause", side_effect=KeyboardInterrupt), redirect_stderr(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            parallel.work(Orchestrator(self.store, {}), 2, start=self.start)
+        self.assertEqual([self.state(name) for name in "AB"], ["INTERRUPTED"] * 2)
+        self.assertEqual(self.started, [])
+
+    def test_ctrl_c_while_a_run_is_being_started_ends_it_too(self):
+        self.task("A"); self.hold(); real = parallel.launch
+        def cut(argv, root): self.started.append(real(argv, root)); raise KeyboardInterrupt
+        with patch.object(parallel, "launch", cut), self.assertRaises(KeyboardInterrupt): parallel.work(Orchestrator(self.store, {}), 2)
+        self.started[0].wait(30)
+        self.assertIn(self.state("A"), {"READY", "INTERRUPTED"})  # it may see the file before or after it takes the Task
 
     @unittest.skipIf(os.name == "nt", "a console Ctrl+C cannot be sent to one process; the same path runs in the next test")
     def test_ctrl_c_ends_the_runs(self):
@@ -218,7 +250,6 @@ class WorkerProcessTests(ParallelFixture):
         eventually(lambda: len(self.notes("author")) == 2)
         worker.send_signal(signal.SIGINT); worker.wait(40)
         self.assertEqual(sorted(self.state(name) for name in "ABC"), ["INTERRUPTED", "INTERRUPTED", "READY"])
-        self.assertEqual(list((self.store.directory / "workers").glob("*.stop")), [])
 
     def test_the_stop_file_ends_a_run_and_ctrl_c_writes_it(self):
         for name in "AB": self.task(name)
@@ -237,38 +268,47 @@ class ChecksTurnTests(ParallelFixture):
 
     def test_tests_run_one_at_a_time_while_authors_overlap(self):
         for name in "ABC": self.task(name)
-        self.work(3)
+        self.together(3)
         self.assertEqual([self.state(name) for name in "ABC"], ["REVIEW_REQUIRED"] * 3)
         self.assertEqual((len(self.spans("check")), self.most(self.spans("check"))), (3, 1))
         self.assertGreater(self.most(self.spans("author")), 1)
 
-    def queued(self, **execution):
+    def queued(self, name="A", **execution):
         """A run whose author is done and whose tests wait for a turn: (thread, runner)."""
-        self.task("A", **execution)
+        self.task(name, **execution)
         class Author:
             external_calls = False
             def execute(_, request, stop):
                 (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8"); return ExecutionResult()
         runner = Orchestrator(self.store, {"mock": Author()}, queue_checks=True)
-        thread = threading.Thread(target=runner.run, args=("A",)); thread.start()
+        thread = threading.Thread(target=runner.run, args=(name,)); thread.start()
         eventually(lambda: runner.queued > 0)
         return thread, runner
 
     def test_the_wait_is_recorded_and_is_not_the_tasks_time(self):
         with execution_lock(self.root, "checks", "repository"):
-            thread, runner = self.queued(timeout_seconds=6, total_timeout_seconds=6); time.sleep(8)
+            thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20); time.sleep(22)
         thread.join(60); row = self.store.get("A")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
-        self.assertLess(row["elapsed"], 6)
+        self.assertLess(row["elapsed"], 20)
         waited = [event for event in self.store.events("A") if event["kind"] == "checks_waited"]
-        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 7)
+        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 20)
 
     def test_pause_and_cancel_count_while_waiting(self):
         with execution_lock(self.root, "checks", "repository"):
-            thread, _ = self.queued(); self.store.control("A", "pause"); thread.join(30)
-            self.assertFalse(thread.is_alive())
-        self.assertEqual(self.state("A"), "PAUSED"); self.assertEqual(self.notes("check"), [])
-        self.assertIsNot(self.store.get("A")["result"].get("validation_passed"), True)
+            for name, request, state in (("A", "pause", "PAUSED"), ("B", "cancel", "CANCELLED")):
+                thread, _ = self.queued(name); self.store.control(name, request); thread.join(30)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(self.state(name), state)
+                self.assertIsNot(self.store.get(name)["result"].get("validation_passed"), True)
+        self.assertEqual(self.notes("check"), [])
+
+    def test_the_stop_file_ends_a_run_that_waits(self):
+        self.task("A"); stop_file = self.store.directory / "workers/now.stop"
+        with execution_lock(self.root, "checks", "repository"):
+            run = self.start("task", "A", stop_file)
+            eventually(lambda: self.state("A") == "VALIDATING"); time.sleep(1); stop_file.touch(); run.wait(30)
+        self.assertEqual(self.state("A"), "INTERRUPTED"); self.assertEqual(self.notes("check"), [])
 
     def test_a_plain_run_does_not_wait(self):
         self.task("A")

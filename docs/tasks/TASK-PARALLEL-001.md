@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/PARALLEL-001.md"]
 plan = "docs/plans/parallel-group.md"
 adr = "docs/adr/ADR-PARALLEL-001.md"
-scope = ["README.md", "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/tasks/current.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/rd.py", "tests/test_parallel.py", "tests/test_rd.py"]
+scope = ["README.md", "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/tasks/current.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/rd.py", "src/baton/runtime.py", "tests/test_parallel.py", "tests/test_rd.py"]
 acs = ["SDD-001-AC-01"]
 ```
 
@@ -29,6 +29,7 @@ Route A. 승인된 계약, 계획, ADR이 설계를 덮는다. 설계 기준 `06
 
 - Task 하나가 `baton run` 프로세스 하나다. 기존 `run_process`는 부모가 죽으면 자식도 끝내므로 쓰지 않는다.
 - worker가 자식을 멈추는 통로는 파일이다. Windows에서는 다른 콘솔의 프로세스에 Ctrl+C를 보낼 수 없기 때문이다. 자식은 이 파일을 보면 Ctrl+C를 받은 것과 같은 길로 끝난다.
+- 실행마다 자기가 보는 멈춤 파일을 적어 둔다. 그래서 worker가 꺼진 뒤 다시 켠 worker의 Ctrl+C도 앞 worker가 띄운 실행을 멈춘다.
 - 의존 Task를 기다리는 것처럼 지금 시작할 수 없는 Task에는 프로세스를 띄우지 않는다. 시작하지 못하고 끝난 실행은 60초 뒤에 다시 시도한다.
 - Task와 실험이 함께 기다리면 번갈아 시작한다. 실험은 한 번에 한 단계만 한다.
 - 이 worker가 띄운 실험의 평가도 테스트와 같은 차례를 기다린다. 계약에는 Task의 테스트만 적혀 있지만 PC의 부하와 점수의 흔들림은 같은 이유로 생긴다.

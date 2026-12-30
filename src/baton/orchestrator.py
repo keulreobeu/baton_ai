@@ -644,10 +644,10 @@ class Orchestrator:
                             return self._run(task_id)
                     return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
-                validation_started = time.monotonic()
+                validation_started, queued = time.monotonic(), self.queued
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
                 if metrics:
-                    self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started)
+                    self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started - (self.queued - queued))
                 reason = stop() or validation_stop_reason(validation)
                 if reason:
                     # 3rd review R02/R03: a stopped validation is no result; stale status is cleared.
@@ -913,11 +913,13 @@ class Orchestrator:
         if not self.queue_checks: return self._validate(task, tree, stop, stage=stage, target_base=target_base)
         from .parallel import checks_turn
         recorded = self.queued
-        def waited(seconds): self.queued += seconds
         def record():
             nonlocal recorded
             seconds, recorded = self.queued - recorded, self.queued
             self.store.exclude_wait(task["task_id"], seconds)
+        def waited(seconds):
+            self.queued += seconds
+            if self.queued - recorded >= 30: record()  # a run that dies while waiting keeps what it recorded
         try:
             with checks_turn(self.store.root, stop, waited) as reason:
                 record()

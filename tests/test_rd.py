@@ -114,18 +114,22 @@ class RDTests(unittest.TestCase):
         self.assertEqual([(n["outcome"], n["score"]) for n in row["nodes"]], [("kept", 0.5), ("discarded", 0.45), ("discarded", 2.0)])
 
     def test_the_evaluation_waits_for_its_turn_and_the_wait_is_not_its_time(self):
+        from baton import parallel
         from baton.runtime import execution_lock
         row = self.x.create(self.body(limits={"experiments": 1, "total_timeout_seconds": 60}))
         providers = {"claude": Proposer(self.log, ["2.0"]), "codex": Critic(self.log)}
-        with execution_lock(self.root, "checks", "repository"):
+        began = time.monotonic()
+        with execution_lock(self.root, "checks", "repository"), patch.object(parallel, "checks_turn", wraps=parallel.checks_turn) as turn:
             thread = threading.Thread(target=rd.run, args=(self.x, providers, row["id"]), kwargs={"once": True, "queue_checks": True}); thread.start()
+            until = time.monotonic() + 60
+            while not turn.called and time.monotonic() < until: time.sleep(0.05)
             time.sleep(4)
             self.assertIsNone(self.x.get("EXP-1")["result"].get("baseline"))
-            self.x.control("EXP-1", "pause"); thread.join(30)
+            self.x.control("EXP-1", "pause"); thread.join(30); total = time.monotonic() - began
             self.assertFalse(thread.is_alive())
         paused = self.x.get("EXP-1")
         self.assertEqual((paused["status"], paused["result"]["reason"]), ("paused", "pause_requested"))
-        self.assertLess(paused["elapsed"], 3)
+        self.assertLess(paused["elapsed"], total - 3.5)
         self.x.resume("EXP-1")
         self.assertEqual(rd.run(self.x, providers, "EXP-1", once=True, queue_checks=True)["result"]["baseline"], 1.0)
 

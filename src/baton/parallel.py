@@ -6,6 +6,7 @@ This process only starts them. It holds no result, and may end at any time witho
 from __future__ import annotations
 
 import _thread
+import atexit
 from contextlib import ExitStack, contextmanager
 import json
 import os
@@ -26,6 +27,7 @@ RETRY_SECONDS = 60  # before a run that ended without starting its Task is tried
 STOP_SECONDS = 30  # how long Ctrl+C waits for the runs to record where they stopped
 STALE_SECONDS = 24 * 3600
 POLL_SECONDS = 0.1
+TURN_SECONDS = 0.5
 
 
 # -- one set of tests at a time ------------------------------------------------
@@ -37,24 +39,30 @@ def checks_turn(root, stop, waited):
     Yields None, or the reason of `stop` when it came first. `waited(seconds)` hears of the time
     that passes, before `stop` is asked, so that a time limit need not count it.
     """
+    reason, since = None, time.monotonic()
+    def again():
+        nonlocal reason, since
+        time.sleep(TURN_SECONDS)
+        now = time.monotonic(); waited(now - since); since = now
+        reason = stop()
+        return not reason
     with ExitStack() as stack:
-        reason, since = None, time.monotonic()
-        while True:
-            try:
-                stack.enter_context(execution_lock(root, "checks", "repository"))
-                break
-            except HarnessError as exc:
-                if str(exc) != "worker_busy": raise
-            time.sleep(POLL_SECONDS)
-            now = time.monotonic(); waited(now - since); since = now
-            if (reason := stop()): break
+        try: stack.enter_context(execution_lock(root, "checks", "repository", again=again))
+        except HarnessError:
+            if not reason: raise
         yield reason
 
 
 # -- a run started by a worker -------------------------------------------------
 
 def follow(path):
-    """End this run as Ctrl+C would once the worker writes `path`. A worker that is gone writes nothing."""
+    """End this run as Ctrl+C would once a worker writes `path`. A worker that is gone writes nothing.
+
+    The run says where it looks, so that a worker started after that one can stop it too.
+    """
+    sign = Path(path).parent / f"{os.getpid()}.run"
+    sign.write_text(str(path), encoding="utf-8")
+    atexit.register(sign.unlink, missing_ok=True)
     def watch():
         while not os.path.exists(path): time.sleep(0.5)
         _thread.interrupt_main()
@@ -82,6 +90,30 @@ def launch(argv, root):
 
 
 # -- the worker ----------------------------------------------------------------
+
+def _followers(folder):
+    """{pid: stop file} of the living runs that any worker of this state directory started."""
+    found = {}
+    for sign in folder.glob("*.run"):
+        try: path = sign.read_text(encoding="utf-8")
+        except OSError: continue  # it just ended
+        if path and process_alive(int(sign.stem)): found[int(sign.stem)] = Path(path)
+    return found
+
+
+def _stop_runs(pool, folder, stop_file):
+    """Ctrl+C: end the runs, also those of a worker that died, and wait until they stored where they stopped."""
+    stop_file.touch()  # always: the interrupt may have come while a run was being started
+    followers = _followers(folder)
+    for path in set(followers.values()): path.touch()
+    def left(): return [pid for pid in {*followers, *(process.pid for process, _ in pool.runs.values() if process.poll() is None)} if process_alive(pid)]
+    if not pool.runs and not followers: return
+    print(f"BATON: 실행 중인 {max(len(pool.runs), len(followers))}건을 멈춥니다.", file=sys.stderr, flush=True)
+    until = time.monotonic() + STOP_SECONDS
+    while time.monotonic() < until and left():
+        for process, _ in pool.runs.values(): process.poll()  # a finished child counts as alive until it is asked
+        time.sleep(POLL_SECONDS)
+
 
 def _leased(store):
     """The local Tasks and experiments that a living process holds, whoever started it."""
@@ -166,9 +198,10 @@ def work(runner, limit, *, once=False, poll_seconds=2, options=(), start=None):
     store = runner.store
     folder = store.directory / "workers"
     folder.mkdir(exist_ok=True)
-    for old in folder.glob("*.stop"):
+    living = _followers(folder)
+    for old in folder.iterdir():  # a stop file stays a while for a run that has yet to look for it
         try:
-            if time.time() - old.stat().st_mtime > STALE_SECONDS: old.unlink()
+            if (int(old.stem) not in living if old.suffix == ".run" else True) and time.time() - old.stat().st_mtime > STALE_SECONDS: old.unlink()
         except OSError: pass
     stop_file = folder / (uuid.uuid4().hex + ".stop")
     start = start or (lambda kind, name: launch(command(options, kind, name, stop_file), store.root))
@@ -186,10 +219,5 @@ def work(runner, limit, *, once=False, poll_seconds=2, options=(), start=None):
                 if once and not more and not pool.runs: return store.tasks()
                 pool.pause(poll_seconds)
         except KeyboardInterrupt:
-            if pool.runs:
-                stop_file.touch()
-                print(f"BATON: 실행 중인 {len(pool.runs)}건을 멈춥니다.", file=sys.stderr, flush=True)
-                until = time.monotonic() + STOP_SECONDS
-                while time.monotonic() < until and any(process.poll() is None for process, _ in pool.runs.values()): time.sleep(POLL_SECONDS)
-                if all(process.poll() is not None for process, _ in pool.runs.values()): stop_file.unlink(missing_ok=True)
+            _stop_runs(pool, folder, stop_file)
             raise
