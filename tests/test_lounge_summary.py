@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from baton.lounge_server import classify
 from baton.lounge_session import PRIVILEGED, WRITE
@@ -72,6 +73,14 @@ class SummaryTests(work_tests.WorkCase):
         self.assertEqual(self.issued, [])
         self.summary.setup.delivery = None
         self.refused("ai_delivery_not_configured", self.preview)
+
+    def test_an_ai_that_the_project_switched_off_is_not_asked(self):
+        self.task(self.root, "T1", "BLOCKED")
+        shown = self.preview()
+        with patch("baton.lounge_summary.disabled_ais", return_value={"claude"}):
+            self.refused("summary_ai_disabled", self.preview)
+            self.refused("summary_ai_disabled", self.summary.send, self.id, {"revision": shown["revision"]})
+        self.assertEqual(self.delivery.sent, [])
 
     def test_a_failure_ends_with_a_fixed_code(self):
         self.task(self.root, "T1", "BLOCKED")

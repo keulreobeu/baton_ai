@@ -11,12 +11,12 @@ import threading
 from pathlib import Path
 
 from .contracts import HarnessError, safe
-from .isolation import process_alive
 from .lounge_projects import is_link
 from .lounge_setup import SetupError, _canonical, _target
+from .lounge_work import is_running
 from .providers import PROVIDERS, REFUSED, check_provider
 from .routing import EFFORTS, MODEL, _floating_model, _support, show
-from .subscription import strip_env
+from .subscription import claude_project_findings, strip_env
 
 AIS = ("codex", "claude", "antigravity")
 PURPOSES = {"new": "새 대화", "continue": "이어서 작업", "investigate": "원인 조사", "decide": "내 결정 전달"}
@@ -121,7 +121,7 @@ class SessionOpener:
         cwd, row, item = root, None, None
         if task:
             row, item = self.work.task(root, task)
-            running = bool(row["lease"]) and process_alive(row["pid"])
+            running = is_running(row)
             tree = Path(row["worktree"]) if row["worktree"] else None
             if purpose == "continue":
                 if running:
@@ -180,10 +180,15 @@ class SessionOpener:
             if checked.refused:
                 names = checked.detail.split(",") if checked.refused in ("billing", "policy") else []
                 raise SetupError("session_" + REFUSED.get(checked.refused, "unavailable"), 409, ai=ai, settings=names)
+            settings = claude_project_findings(made["cwd"]) if ai == "claude" else []
+            if settings:
+                raise SetupError("session_billing_path_blocked", 409, ai=ai, settings=settings)
             try:
                 command = provider._command()
             except FileNotFoundError:
                 raise SetupError("session_provider_unavailable", 409, ai=ai, settings=[]) from None
+            if self._plan(project_id, body)["revision"] != made["revision"]:  # the login check took a while
+                raise SetupError("session_plan_changed", 409)
             if plan["handoff"] is not None:
                 self._write(made["root"], plan["handoff_file"], plan["handoff"])
             argv = session_argv(ai, command, plan["model"], plan["effort"], made["sentence"])

@@ -27,6 +27,7 @@ from .runtime import lock_held
 PROMPTS = ".baton/prompts"
 PROMPT_LIMIT, PROMPT_BYTES = 100, 32 * 1024
 FIELDS = {"prompt", "goal", "paths", "checks", "criterion", "ai", "reviewer", "role", "assurance", "task_id"}
+STARTING_SECONDS = 20  # until a window that was just opened takes the worker's lock
 CRITERION = "맡긴 목표를 이루고 적은 검사를 모두 통과한다"
 
 
@@ -60,6 +61,7 @@ class TaskDesk:
     def __init__(self, work, *, clock=time.time):
         self.work, self.clock = work, clock
         self._lock = threading.Lock()
+        self._opened: dict[str, float] = {}  # project -> when its worker window was opened
 
     def options(self, project_id) -> dict:
         project, root = self.work.project(project_id)
@@ -98,6 +100,10 @@ class TaskDesk:
             raise SetupError("task_paths_required", 400)
         if not _lines(given.get("checks", "")):
             raise SetupError("task_checks_required", 400)
+        for path in _lines(given["paths"]):
+            parts = Path(path.replace("\\", "/")).parts
+            if any(is_link(str(root.joinpath(*parts[:n]))) for n in range(1, len(parts) + 1)):
+                raise SetupError("task_path_is_link", 400)
         text, digest = read_prompt(root, given["prompt"]) if "prompt" in given else (given["goal"], None)
         if not text:
             raise SetupError("task_goal_required", 400)
@@ -169,6 +175,8 @@ class TaskDesk:
         count = self._count(body)
         if lock_held(root, "worker", "parallel"):
             raise SetupError("worker_already_running", 409)
+        if self.clock() - self._opened.get(project["project_id"], float("-inf")) < STARTING_SECONDS:
+            raise SetupError("worker_starting", 409)
         try:
             store, off = self.work.store(root), disabled_ais(root)
             queued = sum(item["state"] == "READY" for item in store.tasks()) if store else 0
@@ -193,4 +201,5 @@ class TaskDesk:
                 raise SetupError("worker_plan_changed", 409)
             # The environment stays as it is: the worker's own checks refuse an outside billing path.
             self.work.console(baton_command("worker", "--parallel", str(made["shown"]["parallel"])), str(made["root"]))
+            self._opened[made["project"]["project_id"]] = self.clock()
             return {"status": 200, "body": {"state": "opened", "parallel": made["shown"]["parallel"]}}

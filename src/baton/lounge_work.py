@@ -47,6 +47,12 @@ def refused(error: HarnessError) -> SetupError:
     return SetupError(_safe_code(str(error), "record_unavailable"), 409)
 
 
+def is_running(row) -> bool:
+    """As the dashboard says it: the lease of a delegated Orca Task has no local process."""
+    delegated = row.get("task", {}).get("execution", {}).get("runtime") == "orca"
+    return bool(row["lease"]) and (delegated or process_alive(row["pid"]))
+
+
 class LoungeWork:
     def __init__(self, registry, *, console=open_console):
         self.registry, self.console = registry, console
@@ -86,17 +92,12 @@ class LoungeWork:
             tasks = store.tasks()
             experiments = rd.Experiments(store)
             trials = [experiments.get(name) for name in experiments.names()]
-            running = [store.get(item["id"]) for item in tasks if item["pid"]]
             return {**row, "record": "ok", "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)),
-                    "running": sum(self._running(item) for item in running + trials),
+                    "running": sum(is_running(row) for row in [store.get(item["id"]) for item in tasks] + trials),
                     "queued": sum(item["state"] == "READY" for item in tasks),
                     "worker": lock_held(root, "worker", "parallel")}
         except Exception:  # one unreadable project must not hide the others
             return {**row, "record": "unreadable"}
-
-    @staticmethod
-    def _running(row) -> bool:
-        return bool(row["lease"]) and process_alive(row["pid"])
 
     def overview(self) -> dict:
         rows = [self._summary(project) for project in self.registry.list() if project["state"] != ARCHIVED]

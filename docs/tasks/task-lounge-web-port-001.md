@@ -11,7 +11,7 @@ plan = "docs/plans/lounge-web-mvp.md"
 adr = "docs/adr/adr-lounge-web-001.md"
 base = "e4c5059"
 source = "5fa818ee21f9f8d9057896f51bd617b6d77d7762"
-scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py", "src/baton/lounge_open.py", "src/baton/static/lounge-session.js", "tests/test_lounge_open.py", "src/baton/lounge_tasks.py", "src/baton/static/lounge-tasks.js", "tests/test_lounge_tasks.py", "src/baton/lounge_summary.py", "src/baton/static/lounge-summary.js", "tests/test_lounge_summary.py"]
+scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py", "src/baton/lounge_open.py", "src/baton/static/lounge-session.js", "tests/test_lounge_open.py", "src/baton/lounge_tasks.py", "src/baton/static/lounge-tasks.js", "tests/test_lounge_tasks.py", "src/baton/lounge_summary.py", "src/baton/static/lounge-summary.js", "tests/test_lounge_summary.py", "src/baton/subscription.py"]
 acs = ["SETUP-001-AC-01"]
 implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13"]
 ```
@@ -41,6 +41,25 @@ Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락
 - L4(AC-04, 05): 작업 맡기기와 작업 실행 켜기. 등록 내용은 기존 `managed.validate`로 검사하고, 미리보기는 아무 파일도 만들지 않는다. 배정표의 역할로 맡기면 지금 고르는 모델만 승인 목록에 적어 보인다. 라운지에서 켜는 worker는 잠금으로 확인할 수 있도록 2건 이상만 고를 수 있다.
 - L5(AC-08): 보고함의 `AI로 요약`. 화면에 보이는 값만 담은 글을 먼저 보이고, 누르면 설정 요청과 같은 길(빈 폴더, 도구 없음, Claude만)로 한 번 보낸다. 가짜 답으로만 시험했고 실제 AI는 부르지 않았다.
 
+### L2~L5의 독립 검토와 확인
+
+작성에 참여하지 않은 별도 Claude 에이전트가 읽기 전용으로 검토해 9건을 지적했다(높음 1, 중간 5, 낮음 3). 모두 고쳤고, 고친 내용을 다시 검토받지는 않았다.
+
+| 지적 | 고친 방법 |
+| --- | --- |
+| 프로젝트의 `.claude` 설정이 구독 밖 과금을 켜도 대화형 Claude가 열림 | 두 설정 파일을 열기 직전에 검사하고 과금 설정, 권한 확인을 끄는 설정, 읽을 수 없는 파일이면 열지 않음 |
+| 자동 새로 고침이 쓰던 답을 지움 | 답을 쓰는 동안 도착한 응답을 버림 |
+| `--parallel` 없이 켠 worker가 꺼짐으로 보임 | 화면과 Spec에 볼 수 있는 범위를 적음 |
+| Orca 작업이 실행 중으로 세어지지 않음 | 관제 화면과 같은 규칙을 씀 |
+| worker 창을 연달아 두 개 열 수 있음 | 연 뒤 20초 동안 다시 열지 않음 |
+| 프로젝트 선택에 실패하면 앞 프로젝트의 보고함이 열림 | 선택한 프로젝트와 같을 때만 엶 |
+| 꺼 둔 Claude로 요약을 보냄 | 설정을 확인해 거부함 |
+| 프로젝트 안의 링크를 허용 경로로 받음 | 거부함 |
+| 로그인 확인 중에 시작된 작업을 이어서 열 수 있음 | 열기 직전에 다시 비교함 |
+
+2026-12-31(KST) Linux, Python 3.11에서 라운지와 관련 시험 142건이 통과했고 1건은 Windows 전용이라 건너뛰었다. Chromium에서 가짜 프로젝트로 모든 메뉴를 열어 보았다. 모델 호출은 0이다.
+Windows에서 새 창이 실제로 열리는지는 시험(`test_a_window_outlives_the_process_that_opened_it`)이 CI에서 확인한다. 실제 세 CLI가 시작 문장을 받는지는 확인하지 않았다.
+
 ## 확인
 
 2026-12-31(KST) Linux, Python 3.11에서 실행했다. 모델 호출은 0이다.
@@ -63,5 +82,5 @@ Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락
 
 ## 원격에 올리기 전 점검
 
-- 올리는 커밋은 이 Task의 커밋 하나다. 비밀값, 이메일, 개인 폴더 경로가 없음을 확인했다. `sk-ant-synthetic` 문구는 시험용 가짜 값이다.
+- 첫 게시는 이 Task의 커밋 하나, 그다음 게시는 L2~L5와 검토 반영 커밋이다. 비밀값, 이메일, 개인 폴더 경로가 없음을 확인했다. `sk-ant-synthetic` 문구는 시험용 가짜 값이다.
 - PC에만 있는 다른 라운지 브랜치와 정산 설계 초안은 올리지 않는다.

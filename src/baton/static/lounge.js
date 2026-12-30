@@ -735,7 +735,12 @@
 
   async function select(projectId) {
     cancelReconnect();
-    if (await api("POST", "/api/select", { project_id: projectId })) { say(""); await refresh(); }
+    if (await api("POST", "/api/select", { project_id: projectId })) {
+      say("");
+      await refresh();
+      return true;
+    }
+    return false;
   }
 
   async function showDetail(projectId) {

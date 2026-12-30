@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -77,6 +78,15 @@ class TaskDeskTests(work_tests.WorkCase):
                 self.refused("prompt_not_found", lambda: self.preview(**{k: v for k, v in BODY.items() if k != "goal"}, prompt=name))
         self.prompt("big.md", "가" * 20000)
         self.refused("prompt_too_large", lambda: self.preview(**{k: v for k, v in BODY.items() if k != "goal"}, prompt="big.md"))
+
+    def test_a_link_is_not_an_allowed_path(self):
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(self.root / "src"), str(self.root / "lnk"))
+        else:
+            (self.root / "lnk").symlink_to(self.root / "src", target_is_directory=True)
+        for path in ("lnk", "lnk/a.py"):
+            self.refused("task_path_is_link", lambda: self.preview(**{**BODY, "paths": path}))
 
     def test_what_is_refused(self):
         for code, change in (("task_goal_required", {"goal": " "}), ("task_goal_required", {"prompt": "a.md"}), ("task_paths_required", {"paths": "\n"}),
@@ -158,6 +168,8 @@ status = "available"
         self.desk.start_worker(self.id, {"parallel": 3, "revision": shown["revision"]})
         (argv, cwd, removed), = self.opened
         self.assertEqual((argv[-3:], cwd, removed), (["worker", "--parallel", "3"], str(self.root), ()))
+        self.refused("worker_starting", lambda: self.worker(parallel=2))  # its window has not taken the lock yet
+        self.desk._opened.clear()
         for count in (1, 5, "2", True, None):
             self.refused("worker_count_invalid", lambda: self.worker(parallel=count))
 

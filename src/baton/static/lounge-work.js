@@ -65,12 +65,13 @@
     else if (row.record === "inactive") card.append(item("p", "readonly", (lounge.STATE_LABELS[row.state] || row.state) + ": 설정에서 다시 연결하세요."));
     else {
       card.append(counts([["결정할 일", count(row.decisions)], ["실행 중", count(row.running)], ["실행 대기", count(row.queued)],
-        ["작업 실행", row.worker ? "켜짐" : "꺼짐"]]));
+        ["동시 실행 창", row.worker ? "켜짐" : "꺼짐"]]));
     }
     if (row.record !== "inactive") {
       const go = button(row.decisions ? "보고 " + row.decisions + "건 보기" : "열기", async () => {
-        await lounge.select(row.project_id);
-        await show("report");
+        const picked = await lounge.select(row.project_id);
+        // Never the box of the project that was open before.
+        if (picked && current && current.project_id === row.project_id) await show("report");
       }, row.decisions ? "primary" : "");
       card.append(go);
     }
@@ -180,11 +181,11 @@
     $("name-form").hidden = true;
   }
 
-  async function loadReport() {
+  async function loadReport(timer) {
     const project = current;
     if (!project) { clearReport("먼저 홈에서 프로젝트를 고르세요"); return; }
     const result = await call("GET", base(project) + "/report");
-    if (lounge.stopped() || project !== current) return;
+    if (lounge.stopped() || project !== current || (timer === true && armed)) return;  // an answer is being given
     if (!result.ok) { clearReport("보고함을 읽지 못했습니다"); if (result.code !== "network") say(reason(result.code)); return; }
     const data = result.data;
     if (data.record === "none") { clearReport(project.name + ": 맡긴 작업이 아직 없습니다"); return; }
@@ -235,7 +236,7 @@
   for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, () => { touched = Date.now(); });
   setInterval(() => {
     if (lounge.stopped() || document.hidden || armed || Date.now() - touched > 10 * 60000) return;
-    if (shown === "home") loadHome(); else if (shown === "report") loadReport();
+    if (shown === "home") loadHome(); else if (shown === "report") loadReport(true);
   }, 15000);
 
   Object.assign(lounge, { VIEWS, opened, show, facts, reason, base, extras, current: () => current, reload: () => (shown ? opened[shown]?.() : null) });

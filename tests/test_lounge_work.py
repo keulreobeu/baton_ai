@@ -16,7 +16,7 @@ from baton.lounge_projects import ProjectError, Registry
 from baton.lounge_server import classify
 from baton.lounge_session import READ, WRITE
 from baton.lounge_setup import SetupError
-from baton.lounge_work import STATE_DIR, LoungeWork
+from baton.lounge_work import STATE_DIR, LoungeWork, is_running
 from baton.managed import ManagedStore
 from baton.runtime import execution_lock, lock_held
 
@@ -101,6 +101,76 @@ class OverviewTests(WorkCase):
         self.assertFalse(self.work.overview()["projects"][0]["worker"])
         with execution_lock(root, "worker", "parallel"):
             pass  # looking did not keep it
+
+
+    def test_a_delegated_task_counts_as_running_without_a_local_process(self):
+        local = {"lease": "x", "pid": None, "task": {"execution": {"runtime": "local"}}}
+        orca = {"lease": "x", "pid": None, "task": {"execution": {"runtime": "orca"}}}
+        self.assertEqual([is_running(local), is_running(orca), is_running({**orca, "lease": None})], [False, True, False])
+
+
+class PageTests(unittest.TestCase):
+    """The shipped page scripts on an offline DOM."""
+
+    HARNESS = r"""
+const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
+class Element {
+  children = []; events = {}; dataset = {}; value = ""; hidden = true; textContent = "";
+  append(...items) { this.children.push(...items); }
+  replaceChildren(...items) { this.children = items; }
+  addEventListener(name, fn) { this.events[name] = fn; }
+  fire(name) { return this.events[name]?.({preventDefault() {}}); }
+}
+const read = name => fs.readFileSync("src/baton/static/" + name, "utf8");
+const nodes = Object.fromEntries([...read("lounge.html").matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element()]));
+const rows = ["A", "B"].map(id => ({name: id, project_id: id, path: "/" + id, state: "active", record: "ok", decisions: 1, running: 0, queued: 0, worker: false}));
+const settings = {last_selected: "A"}, requests = [], timers = [];
+const reply = (status, data) => ({ok: status === 200, status, json: async () => data});
+const entry = {task: "T1", state: "BLOCKED", reason: "author_question", objective: "o", question: "q", attempt: 1, max_attempts: 2, changed_files: null,
+  answers: {answer: "글로 답"}, unavailable: {}, token: "t"};
+const report = {record: "ok", by: "me", pending: [entry], pending_experiments: [], tasks: [], tasks_hidden: 0};
+let respond = async (path, opts) => path === "/api/projects" ? reply(200, {projects: rows, settings}) : path === "/api/overview" ? reply(200, {projects: rows})
+  : path.endsWith("/report") ? reply(200, report) : reply(404, {error: "x"});
+const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
+const all = node => [node, ...(node.children || []).flatMap(all)];
+const find = (id, text) => all(nodes[id]).find(e => e.textContent === text);
+const context = vm.createContext({window: {location: {search: ""}}, URLSearchParams, setTimeout, setInterval: fn => timers.push(fn),
+  document: {getElementById: id => nodes[id], createElement: () => new Element(), addEventListener() {}},
+  sessionStorage: {getItem: () => "proof", removeItem() {}},
+  fetch: async (path, opts) => { requests.push(path); return respond(path, opts); }});
+for (const name of ["lounge.js", "words.js", "lounge-work.js"]) vm.runInContext(read(name), context);
+"""
+
+    def page(self, script):
+        done = subprocess.run(["node", "-"], input=self.HARNESS + "(async () => { await flush();" + script
+                              + "\nconsole.log('completed'); })().catch(e => { console.error(e); process.exitCode = 1; });",
+                              cwd=ROOT, capture_output=True, encoding="utf-8", timeout=30)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "completed"), done.stderr)
+
+    def test_a_refresh_that_was_on_its_way_does_not_erase_an_answer(self):
+        self.page(r"""
+await nodes["menu-report"].fire("click"); await flush();
+let release;
+const before = respond;
+respond = (path, opts) => path.endsWith("/report") ? new Promise(r => { release = () => r(reply(200, report)); }) : before(path, opts);
+timers[0]();
+find("report-items", "답하기").fire("click");
+const field = all(nodes["report-items"]).find(e => e.maxLength === 2000);
+field.value = "쓰던 답";
+release(); await flush();
+assert.ok(all(nodes["report-items"]).includes(field));
+""")
+
+    def test_a_project_that_cannot_be_selected_does_not_open_another_ones_report(self):
+        self.page(r"""
+await flush();
+const before = respond;
+respond = (path, opts) => path === "/api/select" ? reply(404, {error: "project_not_found"}) : before(path, opts);
+await all(nodes["home-projects"].children[1]).find(e => e.events.click).fire("click"); await flush();
+assert.equal(requests.filter(p => p.endsWith("/report")).length, 0);
+assert.equal(nodes["view-report"].hidden, true);
+assert.ok(nodes.message.textContent);
+""")
 
 
 class ReportTests(WorkCase):

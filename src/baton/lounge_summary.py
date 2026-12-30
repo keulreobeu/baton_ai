@@ -10,8 +10,12 @@ import json
 import secrets
 import threading
 from collections import OrderedDict
+from pathlib import Path
 
+from .adapter_settings import disabled_ais
+from .contracts import HarnessError
 from .lounge_setup import AI_BLOCKED_HOSTS, AiDelivery, SetupError, _canonical, _target
+from .lounge_work import refused
 from .managed import TERMINAL
 
 HOST = "claude"  # the only one whose file access can be switched off (see AI_ARGS)
@@ -44,6 +48,12 @@ class Summary:
 
     def _request(self, project_id) -> tuple[dict, str]:
         report = self.work.report(project_id)
+        try:
+            off = HOST in disabled_ais(Path(report["project"]["path"]))
+        except HarnessError as error:
+            raise refused(error) from None
+        if off:
+            raise SetupError("summary_ai_disabled", 409)
         if report["record"] == "none" or not report["pending"] + report["pending_experiments"] + [
                 task for task in report["tasks"] if task["state"] not in TERMINAL]:
             raise SetupError("summary_nothing", 409)

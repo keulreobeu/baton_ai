@@ -28,6 +28,8 @@
     review_requires_another_provider: "검토는 작성한 AI와 다른 AI가 해야 합니다.",
     fast_excludes_review_providers: "빠름 강도에서는 검토할 AI를 고르지 않습니다.",
     worker_already_running: "이미 켜져 있습니다. 그 창에서 계속 실행합니다.",
+    worker_starting: "방금 새 창을 열었습니다. 켜질 때까지 잠시 기다려 주세요.",
+    task_path_is_link: "링크는 바꿔도 되는 경로로 쓸 수 없습니다. 실제 경로를 적어 주세요.",
     worker_count_invalid: "동시에 돌릴 수를 다시 골라 주세요.",
     worker_plan_changed: "확인한 뒤 설정이 바뀌어 켜지 않았습니다. 다시 확인하세요.",
     routing_support_missing: "배정표의 지원 목록이 없어 역할로 맡길 수 없습니다. AI를 직접 고르세요.",
@@ -68,7 +70,7 @@
 
   function showWorker(on) {
     $("worker-state").textContent = on ? "켜져 있습니다. 대기열의 작업을 차례로 실행합니다. 끄려면 그 창에서 Ctrl+C를 누르세요."
-      : "꺼져 있습니다. 대기열에 올린 작업은 켤 때까지 기다립니다.";
+      : "동시 실행 창이 꺼져 있습니다. 대기열에 올린 작업은 켤 때까지 기다립니다. 직접 켠 'baton worker'(한 건씩)는 여기에 보이지 않습니다.";
     $("worker-start").hidden = on;
   }
 
@@ -175,8 +177,11 @@
     dropWorker();
     const result = await call("POST", base(target.project) + "/worker", target.body);
     if (lounge.stopped()) return;
-    if (result.ok) say("새 창에서 켰습니다. 잠시 뒤 홈에서 켜짐으로 보입니다.");
-    else if (result.code !== "network") say(reason(result.code));
+    if (result.ok) {
+      $("worker-start").hidden = true;
+      $("worker-state").textContent = "새 창에서 켜는 중입니다.";
+      say("새 창에서 켰습니다. 잠시 뒤 홈에서 켜짐으로 보입니다.");
+    } else if (result.code !== "network") say(reason(result.code));
   }
 
   lounge.opened.tasks = load;

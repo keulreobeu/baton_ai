@@ -10,6 +10,7 @@
   Object.assign(lounge.MESSAGES, {
     summary_nothing: "요약할 작업이 없습니다.",
     summary_changed: "확인한 뒤 작업 상태가 바뀌어 보내지 않았습니다. 다시 눌러 주세요.",
+    summary_ai_disabled: "이 프로젝트 설정에서 Claude를 꺼 두어 요약하지 않습니다.",
     summary_busy: "이 프로젝트의 요약을 이미 기다리고 있습니다.",
   });
 
