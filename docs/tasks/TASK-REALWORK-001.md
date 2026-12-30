@@ -41,3 +41,5 @@ Route C, L1. 기존 계약 안에서 고치는 작은 작업을 BATON 자신에�
 ## 기록
 
 작업을 맡은 AI가 한 줄씩 더한다. 시간과 불편한 점은 실행한 뒤 사람이나 관리하는 AI가 적는다.
+
+- 작업 1: 요청 파일이 없으면 `request_file_not_found`, 있어도 읽을 수 없으면 `request_file_unreadable`, 내용이 UTF-8이나 JSON이 아니면 `invalid_json_file`, 한도를 넘으면 `input_too_large`로 나누어 알리고 `tests/test_cli_errors.py`를 더했다.

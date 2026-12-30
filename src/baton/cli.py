@@ -14,10 +14,19 @@ from .state import Store
 def read_json(path):
     try:
         target = Path(path)
-        if target.stat().st_size > 128_000:
+        size = target.stat().st_size
+        if target.is_dir():
+            raise HarnessError("request_file_unreadable")
+        if size > 128_000:
             raise HarnessError("input_too_large")
         return json.loads(target.read_text(encoding="utf-8-sig"))
-    except (OSError, UnicodeError, ValueError):
+    except HarnessError:  # a ValueError too, so keep its code from the last clause
+        raise
+    except (FileNotFoundError, NotADirectoryError):
+        raise HarnessError("request_file_not_found") from None
+    except OSError:
+        raise HarnessError("request_file_unreadable") from None
+    except ValueError:  # includes UnicodeError and JSONDecodeError
         raise HarnessError("invalid_json_file") from None
 
 
