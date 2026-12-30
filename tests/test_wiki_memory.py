@@ -251,6 +251,12 @@ class Promotion(Shared):
         self.store.create(body); self.memory.archive(first["id"], expected_revision=1, reason="old", author="user")
         self.assertEqual(self.store.create(body)["id"], "HAND")  # the same registration again is no new one
 
+    def test_a_cleanup_whose_later_context_does_not_fit_stops(self):
+        self.note("첫 메모"); self.cleanup(); self.plan("claude"); real = knowledge_use.fits; calls = []
+        with patch.object(knowledge_use, "fits", side_effect=lambda text: calls.append(text) or len(calls) == 1 and real(text)):
+            report = fixture.Orchestrator(self.store, self.providers).run("CLEAN")
+        self.assertEqual((report["result"]["reason"], self.runs("claude"), len(calls)), ("context_too_large", [], 2))
+
     def test_too_many_notes_are_refused_and_never_cut(self):
         for n in range(6): self.note(f"{n}" + "가" * 1300)
         with self.assertRaisesRegex(HarnessError, "knowledge_topic_too_large"): self.cleanup()
@@ -336,6 +342,12 @@ class Promotion(Shared):
         note = self.note("첫 메모"); task = self.completed(); self.memory.claim("login", author="codex", session="s1"); page = self.promote(task)["document_id"]
         self.memory.release("login", author="codex", session="s1"); self.assertEqual(self.publish(purpose="메모를 뺀 설명"), page)
         self.assertEqual((wiki_promote.promote(self.store, task=task)["status"], self.memory.show(note["id"])["status"]), ("READY", "active"))
+
+    def test_a_conflict_added_after_publishing_keeps_the_notes(self):
+        note = self.note("첫 메모"); task = self.completed(); self.memory.claim("login", author="codex", session="s1"); self.promote(task)
+        self.memory.release("login", author="codex", session="s1"); self.write(draft(conflicts="하루와 이틀"), self.store.get(task)["task"]["scope"]["allowed_paths"][0])
+        shown = wiki_promote.promote(self.store, task=task)
+        self.assertEqual((shown["status"], shown["problems"], self.memory.show(note["id"])["status"]), ("BLOCKED", ["conflicts_unresolved"], "active"))
 
     def test_a_task_puts_away_notes_only_for_its_own_draft(self):
         note = self.note("첫 메모"); task = self.completed(); name = self.write(draft(key="OTHER"), "docs/other.md")

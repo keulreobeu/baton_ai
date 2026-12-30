@@ -558,14 +558,15 @@ class Orchestrator:
                 cause = row["result"].get("retry_cause")
                 purpose = ("fallback" if (switched if chain else fallback_run) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
+                extra = handover() + fix_note(review) + steps.answers_note(row["result"]) + (author_report.GUIDE if reports else "")
+                if used and used["items"] and not knowledge_use.fits(packed + extra):
+                    if used.get("topic"): raise HarnessError("context_too_large")  # a cleanup never goes on with part of its notes
+                    packed, used = plain, {**used, "items": used["items"] if given else [], "dropped": "no_room"}  # findings or a handover need the room; the notes are only reference
+                    self.store.update(task_id, lease, "RUNNING", result={"knowledge": used})
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
                     values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
-                extra = handover() + fix_note(review) + steps.answers_note(row["result"]) + (author_report.GUIDE if reports else "")
-                if used and used["items"] and not used.get("topic") and not knowledge_use.fits(packed + extra):
-                    packed, used = plain, {**used, "items": used["items"] if given else [], "dropped": "no_room"}  # findings or a handover need the room; the notes are only reference
-                    self.store.update(task_id, lease, "RUNNING", result={"knowledge": used})
                 invocation_started = time.monotonic()
                 outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values)); given = True
                 if invocation:

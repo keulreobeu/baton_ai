@@ -148,7 +148,7 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
     wiki = Wiki(root)  # refuses any folder but the original one
     name, path = _draft_file(root, row, draft)
     knowledge, sources, conflicts, questions = read_draft(path)
-    content = digest([knowledge, sources])
+    content = digest([knowledge, sources, conflicts])
     done = _published(store, task) if row else None
     usable = lambda page, revision=None: any(entry["id"] == page and revision in (None, entry["revision"]) for entry in wiki.search()["documents"])
     if done and done["content"] == content and (done["kept"] or token is None) and usable(done["document_id"], done["revision"]):
