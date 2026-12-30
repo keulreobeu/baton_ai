@@ -1,4 +1,5 @@
 """SCOPE-PATH-001: workflow paths in task scope and ignored interpreter caches in snapshots."""
+import ntpath
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +10,7 @@ from unittest.mock import patch
 from baton.contracts import HarnessError, canonical_path, file_hash, relative_path, validate_task
 from baton.git_lifecycle import _path
 from baton.isolation import check_scope, git, pack_context, snapshot
-from baton.managed import validate
+from baton.managed import ManagedStore, validate
 
 
 def body(**extra):
@@ -39,6 +40,25 @@ class WorkflowScopePathTests(unittest.TestCase):
         self.assertEqual(managed["scope"]["allowed_paths"], [".github/workflows/verify.yml"])
         # Git lifecycle already accepts it for a local-only candidate; it is not changed here.
         self.assertEqual(_path(".github/workflows/verify.yml"), ".github/workflows/verify.yml")
+
+    def test_the_ai_reads_new_file_names_as_they_were_written(self):
+        """On Windows paths are compared without case, but a new file must not be created in lower case."""
+        (self.root / "docs").mkdir(); (self.root / "docs/Guide.md").write_text("x", encoding="utf-8")
+        git(self.root, "init", "-q")
+        request = body(scope={"allowed_paths": ["docs/TASK-New.md", "README.md"], "forbidden_paths": ["docs/Guide.md"]})
+        with patch("os.path.normcase", ntpath.normcase):
+            task = validate(request, self.root)
+            self.assertEqual(task["scope"], {"allowed_paths": ["docs/TASK-New.md", "README.md"], "forbidden_paths": ["docs/Guide.md"]})
+            self.assertIn("docs/TASK-New.md", pack_context(task, self.root))
+            self.assertEqual(canonical_path(self.root, "docs/TASK-New.md"), "docs/task-new.md")
+            check_scope(task, {"docs/task-new.md": "0", "readme.md": "0"})
+            with self.assertRaisesRegex(HarnessError, "changed_files_outside_scope"): check_scope(task, {"docs/guide.md": "0"})
+            # A Task stored in lower case by an older version is still the same Task.
+            store = ManagedStore(self.root / ".local_runtime/tasks", self.root)
+            lower = body(scope={key: [name.lower() for name in names] for key, names in request["scope"].items()})
+            store.create(lower); self.assertEqual(store.create(request)["task"]["scope"]["allowed_paths"], ["docs/task-new.md", "readme.md"])
+            with self.assertRaisesRegex(HarnessError, "task_id_conflict"):
+                store.create(body(scope={"allowed_paths": ["docs/other.md"]}))
 
     def test_other_dot_paths_stay_rejected(self):
         for value in (".github", ".github/", ".github/workflows", ".github/other/x", ".github/workflows/../x",

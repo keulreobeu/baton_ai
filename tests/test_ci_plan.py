@@ -1015,6 +1015,10 @@ def readset(**overrides):
     return value
 
 
+# A read set holds absolute paths of the platform it was recorded on.
+DRIVE = "C:/" if cp.os.name == "nt" else "/"
+
+
 class SuiteReuseTests(unittest.TestCase):
     """CI-OPT-001-AC-12 revision 5: suite-fp/1 fingerprint and reuse decision (offline)."""
 
@@ -1064,7 +1068,7 @@ class SuiteReuseTests(unittest.TestCase):
                 with self.assertRaises(cp.PlanError) as caught:
                     fp(one)
                 self.assertEqual(str(caught.exception), "INPUT_CHANGED_DURING_RUN")
-        moved = readset(repo_reads=[], listings=listing, aliases=[{"path": str(outside), "target": "C:/elsewhere"}])
+        moved = readset(repo_reads=[], listings=listing, aliases=[{"path": str(outside), "target": DRIVE + "elsewhere"}])
         with self.assertRaises(cp.PlanError) as caught:
             fp(moved)
         self.assertEqual(str(caught.exception), "INPUT_CHANGED_DURING_RUN")
@@ -1343,12 +1347,12 @@ class SuiteReuseTests(unittest.TestCase):
     def test_alias_retarget_and_resolver_snapshot(self):
         """Review P1 (86e4bf8): a retargeted link/junction changes the fingerprint; the compared resolver snapshot is the one fingerprinted."""
         alias = str(Path(self.temp.name) / "alias-path")
-        rs = readset(aliases=[{"path": alias, "target": "C:/target-a"}])
+        rs = readset(aliases=[{"path": alias, "target": DRIVE + "target-a"}])
         real = cp.os.path.realpath
-        with patch.object(cp.os.path, "realpath", lambda p, **kw: "C:/target-a" if p == alias else real(p, **kw)):
+        with patch.object(cp.os.path, "realpath", lambda p, **kw: DRIVE + "target-a" if p == alias else real(p, **kw)):
             source = self.evidence(self.fp(rs))
             self.assertTrue(self.decide(self.fp(rs), source)["allowed"])
-        with patch.object(cp.os.path, "realpath", lambda p, **kw: "C:/target-b" if p == alias else real(p, **kw)):
+        with patch.object(cp.os.path, "realpath", lambda p, **kw: DRIVE + "target-b" if p == alias else real(p, **kw)):
             self.assertEqual(self.decide(self.fp(rs), source)["equality_checks"]["aliases"], "different")
             with self.assertRaises(cp.PlanError) as caught:  # review P1 (8d26947): retargeted during the source run
                 sr.suite_fingerprint(self.root, rs, environ=self.env, manifest=FIXED_MANIFEST, git=FIXED_GIT,

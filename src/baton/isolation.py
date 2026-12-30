@@ -11,6 +11,9 @@ from contextlib import contextmanager
 from .contracts import HarnessError, canonical_path, overlaps, safe
 
 
+WORKTREE_SECONDS = 60  # several runs may add or remove a worktree at once, each taking seconds on Windows
+
+
 @contextmanager
 def repository_lock(root, *, wait_seconds=0):
     """OS-owned repository mutex shared even by distinct state directory settings."""
@@ -102,7 +105,7 @@ def prepare_worktree(store, task):
     if target.exists():
         raise HarnessError("unclaimed_worktree_requires_review")
     # Detached HEAD avoids changing any user's branch; review then explicitly cherry-pick/merge later.
-    with repository_lock(store.root, wait_seconds=10):
+    with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
         git(store.root, "worktree", "add", "--detach", str(target), "HEAD")
     return target
 

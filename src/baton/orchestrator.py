@@ -370,8 +370,10 @@ def suite_observation(effective, status, suite):
 
 
 class Orchestrator:
-    def __init__(self, store: ManagedStore, providers=None, runtime_client=None):
+    def __init__(self, store: ManagedStore, providers=None, runtime_client=None, *, queue_checks=False):
         self.store = store
+        self.queue_checks, self.queued = queue_checks, 0.0  # PARALLEL-001: test in turn; the wait is not the Task's time
+        self._maintained = 0
         if providers is None:
             from .providers import create_providers
             providers = create_providers()
@@ -468,7 +470,10 @@ class Orchestrator:
         row = self.store.claim(task_id)
         lease, task = row["lease"], row["task"]
         limit = steps.attempt_limit(task["execution"], row["result"])
-        started = time.monotonic()
+        started, self.queued = time.monotonic(), 0.0
+        def spent():
+            """The seconds of this run that count against the Task's time limit."""
+            return time.monotonic() - started - self.queued
         metrics = None
         closed = False
         kept = {}  # SELECT-001: what this run already settled; a pause or an error on the way to storing it must not lose it
@@ -476,11 +481,11 @@ class Orchestrator:
             nonlocal closed
             if metrics and not closed:
                 closed = True
-                self.store.observe(task_id, "end_attempt", metrics, self.store.get(task_id), time.monotonic() - started)
+                self.store.observe(task_id, "end_attempt", metrics, self.store.get(task_id), spent())
         def stop():
             reason = self.control(task_id, lease)
             if reason: return reason
-            if time.monotonic() - started + row["elapsed"] >= task["execution"]["total_timeout_seconds"]:
+            if spent() + row["elapsed"] >= task["execution"]["total_timeout_seconds"]:
                 return "timeout"
             return None
         try:
@@ -544,7 +549,7 @@ class Orchestrator:
                     first = self.store.get(task_id)["result"].get("ladder_index", 0)
                     scope = {"names": list(dict.fromkeys(step["provider"] for step in ladder[first:])), "first": first}
                 record = quota_wait.plan(task, waited, history[searched if ladder else 0:], position, before, blocked, attempt=row["attempt"],
-                                         limit=steps.attempt_limit(task["execution"], row["result"]), **scope, elapsed=row["elapsed"] + time.monotonic() - started)
+                                         limit=steps.attempt_limit(task["execution"], row["result"]), **scope, elapsed=row["elapsed"] + spent())
                 return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", quota_wait=record,
                                    reason="quota_wait" if record["status"] == "waiting" else blocked)
 
@@ -611,7 +616,7 @@ class Orchestrator:
                 if (spec.resumes and not switched and row["result"].get("provider") == provider_name
                         and row["result"].get("session_id") and task["execution"].get("resume_session", True)):
                     values["session_id"] = row["result"]["session_id"]
-                remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
+                remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - spent())
                 values["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
                 purpose = ("fallback" if (switched if chain else fallback_run) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
@@ -697,10 +702,10 @@ class Orchestrator:
                             return self._run(task_id)
                     return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
-                validation_started = time.monotonic()
+                validation_started, queued = time.monotonic(), self.queued
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
                 if metrics:
-                    self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started)
+                    self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started - (self.queued - queued))
                 reason = stop() or validation_stop_reason(validation)
                 if reason:
                     # 3rd review R02/R03: a stopped validation is no result; stale status is cleared.
@@ -722,7 +727,7 @@ class Orchestrator:
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
                     if task["execution"].get("review_providers"):
                         review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
-                                                   review, stop, metrics, lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
+                                                   review, stop, metrics, lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - spent()))
                         reason = stop()
                         if reason in {"pause", "cancel"}:
                             return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION,
@@ -967,6 +972,24 @@ class Orchestrator:
         return None
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
+        """The checks of one Task. A run of a parallel worker waits for its turn; stopped while waiting, it has no result."""
+        if not self.queue_checks: return self._validate(task, tree, stop, stage=stage, target_base=target_base)
+        from .parallel import RECORD_SECONDS, checks_turn
+        recorded = self.queued
+        def record():
+            nonlocal recorded
+            seconds, recorded = self.queued - recorded, self.queued
+            self.store.exclude_wait(task["task_id"], seconds)
+        def waited(seconds):
+            self.queued += seconds
+            if self.queued - recorded >= RECORD_SECONDS: record()  # a run that dies while waiting keeps what it recorded
+        try:
+            with checks_turn(self.store.root, stop, waited) as reason:
+                record()
+                return [] if reason else self._validate(task, tree, stop, stage=stage, target_base=target_base)
+        finally: record()  # also when Ctrl+C ends the wait
+
+    def _validate(self, task, tree, stop, *, stage, target_base):
         from .execution import redact, run_process
         results = []
         # The optional API exposes fast/checkpoint validation; current completion
@@ -1464,30 +1487,37 @@ class Orchestrator:
             if isinstance(exc, (KeyboardInterrupt, SystemExit)): raise
             return self.store.export(task_id)
 
+    def maintain(self):
+        """The hourly upkeep of a worker."""
+        if time.monotonic() - self._maintained < 3600: return
+        self._maintained = time.monotonic()
+        from .wiki import Wiki
+        try:
+            Wiki(self.store.root).maintain()
+        except (HarnessError, OSError):
+            with self.store.tx() as c:
+                self.store.event(c, "MANAGEMENT", "wiki_maintenance_failed", {"reason": "wiki_storage_or_export_unavailable"})
+
+    def run_if_possible(self, task_id):
+        """A worker's try at a ready Task: one that has to wait for something else stays queued."""
+        try:
+            self.run(task_id)
+        except HarnessError as exc:
+            if str(exc) not in {"worker_busy", "dependency_not_completed", "dependency_not_merged", "unknown_task", "execution_budget_exhausted", "task_not_ready",
+                                "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+
     def worker(self, *, once=False, poll_seconds=2):
         from .quota_wait import resume_due, still_valid
-        from .wiki import Wiki
         from .rd import Experiments, run_ready
         experiments = Experiments(self.store)
-        last_maintenance = 0
         while True:
-            if time.monotonic() - last_maintenance >= 3600:
-                last_maintenance = time.monotonic()
-                try:
-                    Wiki(self.store.root).maintain()
-                except (HarnessError, OSError):
-                    with self.store.tx() as c:
-                        self.store.event(c, "MANAGEMENT", "wiki_maintenance_failed", {"reason": "wiki_storage_or_export_unavailable"})
+            self.maintain()
             resume_due(self.store)
             for task in self.store.tasks("READY"):
                 if not once and self.store.get(task["id"])["task"]["execution"].get("runtime") == "orca":
                     continue  # Delegated tasks are advanced by coordinator notifications, not this polling daemon.
                 if not still_valid(self.store, task["id"]): continue
-                try:
-                    self.run(task["id"])
-                except HarnessError as exc:
-                    if str(exc) not in {"worker_busy", "dependency_not_completed", "dependency_not_merged", "unknown_task", "execution_budget_exhausted", "task_not_ready",
-                                        "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+                self.run_if_possible(task["id"])
             run_ready(experiments, self.providers)
             if once: return self.store.tasks()
             time.sleep(poll_seconds)

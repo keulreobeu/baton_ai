@@ -2,6 +2,7 @@
 import argparse
 import json
 from contextlib import closing, contextmanager
+from functools import cache
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ from .runtime import workspace_path
 
 POLICY = "CI-VERIFY-SHADOW-001/1"
 PINNED_OBJECT_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch")
+PROMISOR_SETTINGS = r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"
 
 
 class Observation(Exception):
@@ -36,6 +38,30 @@ def require(condition, status, reason):
 
 def verdict(status, reason):
     return {"status": status, "reason": reason}
+
+
+@cache
+def lazy_fetch_option_supported():
+    """Older Git releases (such as 2.43.0) reject --no-lazy-fetch as an unknown option."""
+    return subprocess.run(["git", "--no-lazy-fetch", "version"], capture_output=True, timeout=60).returncode == 0
+
+
+def pinned_object_options(tree):
+    """Options that read only local, unreplaced objects.
+
+    Git fetches a missing object only from a promisor remote. A Git without
+    --no-lazy-fetch may therefore read a repository that has none configured;
+    a partial clone stays unconfirmed there.
+    """
+    try:
+        if lazy_fetch_option_supported():
+            return PINNED_OBJECT_OPTIONS
+        found = subprocess.run(["git", "-C", str(tree), "config", "--name-only", "--get-regexp", PROMISOR_SETTINGS],
+                               capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Observation("UNKNOWN", "lazy_fetch_unconfirmed") from None
+    require(found.returncode == 1 and not found.stdout, "UNKNOWN", "lazy_fetch_unconfirmed")
+    return ("--no-replace-objects",)
 
 
 class StoreView(ManagedStore):
@@ -125,7 +151,7 @@ def check_layout(tree, *, snapshot_base=None):
             paths.add(entry.split("\t", 1)[1])
     if snapshot_base is not None:
         for ref in {"HEAD", snapshot_base}:
-            entries = head if ref == "HEAD" else git(tree, *PINNED_OBJECT_OPTIONS, "ls-tree", "-r", "-z", ref)
+            entries = head if ref == "HEAD" else git(tree, *pinned_object_options(tree), "ls-tree", "-r", "-z", ref)
             paths.update(entry.split("\t", 1)[1] for entry in entries.split("\0") if entry)
         check_content_filters(tree, paths)
 
@@ -230,7 +256,7 @@ def windows_tree_name(name):
 def local_object_types_match(root, objects):
     """Check local object headers in order without fetching or reading file contents."""
     try:
-        result = subprocess.run(["git", "-C", str(root), *PINNED_OBJECT_OPTIONS, "cat-file",
+        result = subprocess.run(["git", "-C", str(root), *pinned_object_options(root), "cat-file",
                                  "--batch-check=%(objectname) %(objecttype)"],
                                 input="".join(oid + "\n" for oid in objects).encode("ascii"),
                                 capture_output=True, timeout=60)
@@ -242,6 +268,7 @@ def local_object_types_match(root, objects):
 
 def generic_base(root, base):
     """Classify pinned objects: True for generic, False for BATON, None if uncertain."""
+    pinned = pinned_object_options(root)
     paths = (*BATON_MARKERS, "pyproject.toml")
     relevant = {os.path.normcase(str(parent)) for name in paths for parent in Path(name).parents}
     files = {os.path.normcase(name) for name in paths}
@@ -260,7 +287,7 @@ def generic_base(root, base):
         # Read immediate names, without flattening, rewriting or checking out
         # the tree. Every sibling must be representable before Windows paths
         # may be compared as ASCII case-insensitive names.
-        for entry in git(root, *PINNED_OBJECT_OPTIONS, "ls-tree", "--full-tree", "-z", tree).split("\0"):
+        for entry in git(root, *pinned, "ls-tree", "--full-tree", "-z", tree).split("\0"):
             if not entry:
                 continue
             metadata, name = entry.split("\t", 1)
@@ -283,9 +310,9 @@ def generic_base(root, base):
     oid = entries.get(os.path.normcase("pyproject.toml"))
     if oid is None:
         return None if any(os.path.normcase(name) in entries for name in BATON_MARKERS) else True
-    if int(git(root, *PINNED_OBJECT_OPTIONS, "cat-file", "-s", oid)) > 256 * 1024:
+    if int(git(root, *pinned, "cat-file", "-s", oid)) > 256 * 1024:
         return None
-    data = git(root, *PINNED_OBJECT_OPTIONS, "cat-file", "blob", oid).removeprefix("\ufeff")
+    data = git(root, *pinned, "cat-file", "blob", oid).removeprefix("\ufeff")
     if "\ufffd" in data:
         return None
     name = tomllib.loads(data).get("project", {}).get("name")

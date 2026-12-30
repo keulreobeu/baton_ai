@@ -61,7 +61,8 @@ def repository_key(root):
 
 
 @contextmanager
-def execution_lock(root, kind, key):
+def execution_lock(root, kind, key, *, again=None):
+    """Hold one lock, or raise `worker_busy`. `again()` is asked while it is taken: true tries once more."""
     # All controllers, including those with another state directory, share this key.
     common = repository_key(root)
     directory = common.parent / ".local_runtime/baton-locks"
@@ -73,16 +74,18 @@ def execution_lock(root, kind, key):
         if path.stat().st_size == 0:
             stream.write(b"0"); stream.flush()
         stream.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            acquired = True
-        except OSError:
-            raise HarnessError("worker_busy") from None
+        while not acquired:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
+            except OSError:
+                if again is None or not again(): raise HarnessError("worker_busy") from None
         yield
     finally:
         if acquired:

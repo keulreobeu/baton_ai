@@ -75,6 +75,11 @@
     "docs/adr/ADR-SWAP-001.md",
     "docs/plans/swap-ports.md",
     "docs/tasks/TASK-SWAP-DESIGN-001.md",
+    "docs/specs/PARALLEL-001.md",
+    "docs/adr/ADR-PARALLEL-001.md",
+    "docs/plans/parallel-group.md",
+    "docs/tasks/TASK-PARALLEL-DESIGN-001.md",
+    "docs/tasks/TASK-PARALLEL-001.md",
     "docs/tasks/TASK-SWAP-001.md",
     "docs/specs/PROVIDER-001.md",
     "docs/plans/provider-chain.md",
@@ -108,7 +113,8 @@
     "docs/tasks/TASK-VAULT-001.md",
     "docs/tasks/TASK-REALWORK-001.md",
     "docs/tasks/TASK-SELECT-001.md",
-    "docs/tasks/TASK-WIKIMEM-001.md"
+    "docs/tasks/TASK-WIKIMEM-001.md",
+    "docs/tasks/TASK-REALWORK-002.md"
   ],
   "features": [
     {
