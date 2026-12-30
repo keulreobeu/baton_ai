@@ -14,7 +14,7 @@ acs = ["VERIFY-LITE-001-AC-07", "VERIFY-LITE-001-AC-08"]
 
 [[verification]]
 command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+result = "passed"
 evidence = "docs/tasks/TASK-V1-MINUTE-001.md"
 acs = ["VERIFY-LITE-001-AC-07", "VERIFY-LITE-001-AC-08"]
 ```
@@ -44,7 +44,8 @@ Route A. 검증 실행 경로와 `check_sdd.py`를 바꾸는 L3 작업이다. �
 
 ## 확인한 것
 
-- GitHub Windows에서 `0cc54b0`의 V1: 192.4초에서 39.3~39.9초(세 번).
+- GitHub Windows에서 `6281d1a`의 V1: 228.7초에서 37.9~39.0초(세 번). 진짜 git을 쓰면 66.9초.
+- GitHub Windows에서 `6281d1a`의 전체 테스트(`verify_environment.py --base e4c5059`): Python 3.11과 3.12에서 각각 1,230개 통과, 건너뜀 0개(실행 52830643909). 그 뒤의 커밋은 측정용 임시 파일을 지우고 문서만 고쳤다. 임시 워크플로로 돌린 것이라 병합하려면 PR의 CI를 다시 통과해야 한다.
 - 진짜 git과의 비교: 상태 약 50가지를 줄바꿈 변환을 켠 저장소와 끈 저장소에서 맞춰 본다(`tests/test_quick_git.py`). 사용자 PC의 git 2.56에서 `8b9108a`로 통과했다.
 - 비교 시험이 Windows에서만 나는 차이 두 가지(새 git이 만드는 `refs` 폴더, 파일 시각 비교)를 찾아 고쳤다.
 
