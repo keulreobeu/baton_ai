@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 동시 실행
+
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
+
 ## BATON으로 해 보는 작은 작업 10건
 
 [TASK-REALWORK-001](TASK-REALWORK-001.md) in_progress. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적는다.
@@ -24,7 +28,7 @@
 
 ## 승인함 알림
 
-[TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
+[TASK-NOTIFY-001](TASK-NOTIFY-001.md) verified. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. Windows CI와 사용자 PC 확인을 마쳤다.
 
 ## 세 공급자 직접 실행과 순차 전환
 

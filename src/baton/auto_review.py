@@ -18,7 +18,7 @@ import uuid
 
 from .contracts import HarnessError, digest
 from .execution import redact, run_prompt
-from .isolation import git, git_names, repository_lock, snapshot
+from .isolation import WORKTREE_SECONDS, git, git_names, repository_lock, snapshot
 
 MAX_FIX_ROUNDS = 2
 MAX_DIFF_BYTES = 80_000  # the whole prompt must fit execution.MAX_OUTPUT, or its end would be cut
@@ -108,7 +108,7 @@ def review_copy(store, task_id, source, base, manifest, against=None, *, patch=F
     target = store.directory / "reviews" / (prefix + uuid.uuid4().hex[:4])
     target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with repository_lock(store.root, wait_seconds=10):
+        with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
             for old in target.parent.glob(prefix + "*"):  # left by a killed run; the caller holds the Task lock
                 _remove(store, old)
             git(store.root, "worktree", "add", "--detach", str(target), base)
@@ -124,7 +124,7 @@ def review_copy(store, task_id, source, base, manifest, against=None, *, patch=F
         yield target, diff
     finally:
         try:
-            with repository_lock(store.root, wait_seconds=10):
+            with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
                 _remove(store, target)
         except HarnessError:
             pass  # removed at the start of the next review

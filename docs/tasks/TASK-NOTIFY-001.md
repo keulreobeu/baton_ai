@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-NOTIFY-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/NOTIFY-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/notify.py", "src/baton/inbox.py", "src/baton/managed_cli.py"
 acs = ["NOTIFY-001-AC-01", "NOTIFY-001-AC-02", "NOTIFY-001-AC-03", "NOTIFY-001-AC-04", "NOTIFY-001-AC-05", "NOTIFY-001-AC-06", "NOTIFY-001-AC-07", "NOTIFY-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions verify.yml (pull_request): offline windows-latest 3.11/3.12 official V3"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52534075985 (pull_request, headSha 88278cf): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
+tests_run = 1056
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/validation/inbox-notify.md"
 acs = ["NOTIFY-001-AC-01", "NOTIFY-001-AC-02", "NOTIFY-001-AC-03", "NOTIFY-001-AC-04", "NOTIFY-001-AC-05", "NOTIFY-001-AC-06", "NOTIFY-001-AC-07", "NOTIFY-001-AC-08"]
 ```
@@ -40,4 +45,4 @@ Route B. 기존 승인함을 읽어 알리는 L2 기능이다. 승인 조건, �
 
 ## 남은 일
 
-Windows CI, 그리고 사용자 PC에서 `baton notify --test`로 실제로 보이는지 확인하는 일이 남았다. 그전에는 verified로 올리지 않는다.
+없다. Windows CI를 통과했고, 2026-12-30에 사용자가 자기 PC에서 시험 알림이 정상으로 뜬다고 확인했다.

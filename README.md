@@ -50,6 +50,7 @@ baton routing show
 ```
 
 설치 없이 실행하려면 `$env:PYTHONPATH`에 BATON 저장소의 `src` 절대 경로를 지정한다.
+
 처음이라면 [첫 작업 따라 하기](docs/guides/first-task.md)를 보고 작은 Task 하나를 등록부터 승인까지 해 본다.
 
 ## 멀티에이전트 흐름 (FLOW-001)
@@ -164,6 +165,14 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 변경에 비밀값처럼 보이는 글자(타입만 적은 password 선언도 포함), 바이너리, LFS 파일이 있거나 80KB를 넘으면 검토하지 않고 사람에게 넘긴다.
 지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
 완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
+
+### 서로 상관없는 작업을 동시에 실행 (PARALLEL-001)
+
+`baton worker --parallel 3`은 준비된 Task를 최대 3건까지 함께 실행한다(1~4). 옵션이 없으면 지금처럼 한 건씩 실행한다.
+Task마다 별도 작업 폴더와 프로세스를 쓰고, AI는 동시에 일하지만 테스트는 한 번에 한 건씩 돌린다. 테스트 차례를 기다린 시간은
+기록하고 Task의 시간 제한에서 뺀다. 직접 실행한 `baton run`과 R&D 실험도 자리를 하나씩 차지한다. 저장소마다 이런 worker는 하나만 켤 수 있다.
+Ctrl+C를 누르면 실행 중인 Task도 멈춘다. worker가 갑자기 꺼지면 실행 중인 Task는 끝까지 마치고, 다시 켠 worker는 그것을 세어 자리를 맞춘다.
+한 Task의 결과가 필요한 Task는 `depends_on`에 적는다. [계약](docs/specs/PARALLEL-001.md), [검증](docs/validation/parallel-worker.md).
 
 ### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
 
