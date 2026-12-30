@@ -3,6 +3,8 @@ import sqlite3
 from pathlib import Path
 import tempfile
 
+from tests import quick_git
+
 # The tester's own BATON settings must not decide a test, for example an AI switched off there.
 os.environ["BATON_HOME"] = str(Path(tempfile.gettempdir()) / "baton-tests-without-personal-settings")
 
@@ -34,3 +36,6 @@ def connect_without_disk_wait(*args, **kwargs):
 
 
 sqlite3.connect = connect_without_disk_wait
+
+# Only a V1 sets the flag for this (VERIFY-LITE-001 AC-07).
+quick_git.install()

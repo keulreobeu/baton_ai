@@ -22,7 +22,17 @@ def what(a,k):
     y=x[1:]
     while y and y[0].startswith('-'): y=y[2:] if y[0] in('-C','-c') else y[1:]
     return 'git '+(y[0] if y else '?')
-subprocess.run=timed('p',subprocess.run,what)
+import tests
+if os.environ.get('BATON_V1_QUICK_GIT')=='1':
+    from tests import quick_git as q; q.real_run=timed('p',q.real_run,what); subprocess.run=timed('quick',q.run); 
+    def nest(f):
+        def w(*a,**k):
+            d=getattr(depth,'d',0); depth.d=0
+            try: return f(*a,**k)
+            finally: depth.d=d
+        return w
+    q.real_run=nest(q.real_run)
+else: subprocess.run=timed('p',subprocess.run,what)
 shutil.rmtree=timed('rmtree',shutil.rmtree); shutil.copytree=timed('copytree',shutil.copytree)
 real=sqlite3.connect
 class Cn(sqlite3.Connection): pass

@@ -24,6 +24,7 @@ if ids != "-":
         return {**found, "selected_ids": sorted(wanted & have), "required_ids": [], "required_modules": []}
     o.validation_planner = lambda *a, **k: SimpleNamespace(**{**vars(ci_plan), "plan": plan})
 orc = o.Orchestrator.__new__(o.Orchestrator)
+orc.queue_checks = False
 orc.store = SimpleNamespace(get=lambda t: {"result": {"validation": []}})
 task = {"task_id": "BENCH", "execution": {"total_timeout_seconds": 3000, "timeout_seconds": 300},
         "validation": [{"argv": ["python", "-c", "pass"], "acs": ["A"]}]}
