@@ -53,7 +53,7 @@
     logged_in: "구독 로그인됨", logged_out: "로그인 필요", not_installed: "설치 안 됨", unknown: "확인 불가",
   };
   const PROVIDER_REASONS = {
-    subscription: "공식 구독 로그인", not_logged_in: "로그인되어 있지 않음",
+    subscription: "공식 구독 로그인", cached_login: "저장된 로그인 있음(요금제는 CLI가 알려 주지 않음)", not_logged_in: "로그인되어 있지 않음",
     auth_not_confirmed: "구독 인증 방식을 확인하지 못함",
     non_subscription_auth: "구독이 아닌 인증(API 키 등)은 라운지가 쓰지 않음", unrecognized_output: "출력을 해석할 수 없음",
     timeout: "시간 초과", command_failed: "명령 실행 실패", executable_not_found: "CLI를 찾지 못함",
@@ -267,9 +267,9 @@
       item("div", "state " + (value.state || "unknown"), state),
       item("div", "muted", PROVIDER_REASONS[value.reason] || ""),
       item("div", "muted", "근거 명령: " + value.command + " · 마지막 확인: " + when(value.observed_at)),
-      item("div", "muted", "CLI 버전: " + (value.version || "알 수 없음") + " (검증 버전 " + value.verified_version + ")"
-        + (value.version && !value.version_matches ? " — 검증 버전과 다름" : "")),
-      item("div", "muted", "실행 파일: " + (value.executable || "알 수 없음") + " (AI 요청도 이 파일을 실행)"),
+      item("div", "muted", "CLI 버전: " + (value.version || "알 수 없음") + (value.verified_version ? " (검증 버전 " + value.verified_version + ")" : "")
+        + (value.version && value.verified_version && !value.version_matches ? " — 검증 버전과 다름" : "")),
+      item("div", "muted", "실행 파일: " + (value.executable || "알 수 없음") + (value.provider === "antigravity" ? "" : " (AI 요청도 이 파일을 실행)")),
       item("div", "muted", "모델: CLI 기본 설정. 프로젝트별 작성·검토 모델은 프로젝트 설정의 라우팅에서 정합니다."));
     card.append(button("다시 확인", () => refreshProvider(value.provider)));
     return card;

@@ -1,0 +1,197 @@
+"""LOUNGE-WORK-001 REQ-03: sessions in their own window. No model is called and no window is opened."""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from baton import inbox
+from baton.isolation import snapshot
+from baton.lounge_open import AIS, FOLDER, SessionOpener, session_argv
+from baton.lounge_server import classify
+from baton.lounge_session import PRIVILEGED, READ, WRITE
+from baton.lounge_setup import parse_antigravity_status
+from tests import test_lounge_work as work_tests
+
+MARK = "x" + "`&|\"%PATH%"
+
+
+class FakeCLI:
+    """A provider whose check answers what the test says; `execute` must never be reached."""
+
+    def __init__(self, name, answer=(None, "")):
+        self.name, self.answer, self.checked = name, answer, []
+
+    def preflight(self, cwd, should_stop):
+        self.checked.append(cwd)
+        return self.answer
+
+    def _command(self):
+        return ["/bin/" + self.name]
+
+    def execute(self, *_):
+        raise AssertionError("a session never runs a model from the lounge")
+
+
+class SessionTests(work_tests.WorkCase):
+    def setUp(self):
+        super().setUp()
+        self.providers = {name: FakeCLI(name) for name in AIS}
+        self.opener = SessionOpener(self.work, providers=self.providers)
+        self.issued = []
+
+    def preview(self, project, **body):
+        return self.opener.preview(project, body, lambda *bound: self.issued.append(bound) or "token")
+
+    def open(self, project, **body):
+        shown = self.preview(project, **body)
+        return self.opener.open(project, {**body, "revision": shown["revision"]}), shown
+
+    def stopped(self, root, tree=True, state="BLOCKED", **result):
+        store = self.task(root, "T1", state, reason="validation_failed", author_providers=["claude"], **result)
+        path = None
+        if tree:
+            path = self.tmp / "tree"
+            work_tests.git(root, "worktree", "add", "-q", "--detach", str(path))
+            with store.tx() as c:
+                c.execute("UPDATE managed_tasks SET worktree=? WHERE id='T1'", (str(path),))
+        return store, path
+
+    def test_a_new_session_opens_in_the_project_without_a_file(self):
+        root, project = self.project("한글 프로젝트")
+        result, shown = self.open(project, ai="codex", purpose="new", model="gpt-x", effort="high")
+        (argv, cwd, removed), = self.opened
+        self.assertEqual(argv, ["/bin/codex", "-c", 'model="gpt-x"', "-c", 'model_reasoning_effort="high"'])
+        self.assertEqual((Path(cwd), self.providers["codex"].checked), (root, [root]))
+        self.assertTrue({"OPENAI_API_KEY", "ANTHROPIC_API_KEY"} <= set(removed))
+        self.assertIsNone(shown["plan"]["handoff"])
+        self.assertFalse((root / ".local_runtime").exists())
+        self.assertEqual(result["body"]["state"], "opened")
+
+    def test_the_three_forms_never_skip_a_permission_question(self):
+        self.assertEqual(session_argv("claude", ["claude"], "m", "high", "s"), ["claude", "--model", "m", "--effort", "high", "s"])
+        self.assertEqual(session_argv("antigravity", ["agy"], None, None, "s"), ["agy", "-i", "s"])
+        self.assertEqual(session_argv("codex", ["codex"], None, None, "s"), ["codex", "s"])
+        for ai in AIS:
+            line = " ".join(session_argv(ai, [ai], "m", "high", "s"))
+            for word in ("dangerously", "bypass", "yolo", "full-auto", "never", "skip"):
+                self.assertNotIn(word, line)
+
+    def test_what_the_person_wrote_is_in_the_file_and_not_in_the_command(self):
+        root, project = self.project("p")
+        _, tree = self.stopped(root)
+        _, shown = self.open(project, ai="claude", purpose="decide", task="T1", memo="CSV를 먼저 한다 " + MARK)
+        (argv, cwd, _), = self.opened
+        self.assertEqual(Path(cwd), root)
+        self.assertNotIn(MARK, " ".join(argv))
+        self.assertNotIn("목표", " ".join(argv))
+        written = (root / shown["plan"]["handoff_file"]).read_text(encoding="utf-8")
+        self.assertEqual(written, shown["plan"]["handoff"])
+        for part in ("CSV를 먼저 한다 " + MARK, "목표 T1", "validation_failed", "claude", str(tree), "src/a.py"):
+            self.assertIn(part, written)
+
+    def test_continuing_opens_the_tasks_folder_and_leaves_its_evidence_alone(self):
+        root, project = self.project("p")
+        store, tree = self.stopped(root)
+        (tree / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+        before, files = inbox.pending(store), snapshot(tree)
+        self.open(project, ai="claude", purpose="continue", task="T1")
+        self.assertEqual(Path(self.opened[0][1]), tree)
+        written, = (root / FOLDER).glob("T1-*.md")  # not in the Task's folder, where it would count as a change
+        self.assertIn(str(written), self.opened[0][0][-1])
+        self.assertEqual((inbox.pending(store), snapshot(tree)), (before, files))  # the same token: nothing went stale
+
+    def test_the_handoff_stays_out_of_git_even_without_an_ignore_rule(self):
+        root, project = self.project("p")
+        (root / ".gitignore").unlink()
+        work_tests.git(root, "rm", "-q", "--cached", ".gitignore")
+        self.open(project, ai="claude", purpose="new", memo="메모")
+        listed = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout
+        self.assertNotIn(".local_runtime", listed)
+
+    def test_a_running_task_cannot_be_continued_but_can_be_looked_into(self):
+        import os
+        root, project = self.project("p")
+        store, _ = self.stopped(root, state="RUNNING")
+        with store.tx() as c:
+            c.execute("UPDATE managed_tasks SET lease='x',pid=? WHERE id='T1'", (os.getpid(),))
+        self.refused("session_task_running", lambda: self.preview(project, ai="claude", purpose="continue", task="T1"))
+        self.preview(project, ai="claude", purpose="investigate", task="T1")
+
+    def test_what_cannot_be_opened(self):
+        root, project = self.project("p")
+        self.stopped(root, tree=False)
+        for code, body in (("session_no_workspace", {"purpose": "continue", "task": "T1"}), ("session_memo_required", {"purpose": "decide", "task": "T1"}),
+                           ("unknown_task", {"purpose": "investigate", "task": "T9"}), ("session_invalid", {"purpose": "new", "task": "T1"}),
+                           ("session_invalid", {"purpose": "continue"}), ("session_invalid", {"ai": "mock"}),
+                           ("session_model_invalid", {"model": "--dangerously-skip"}), ("session_model_invalid", {"model": 'a" b'}),
+                           ("session_model_invalid", {"effort": "huge"}), ("session_memo_too_long", {"memo": "가" * 4001}),
+                           ("session_memo_sensitive", {"memo": "sk-" + "a1" * 30})):
+            with self.subTest(code=code, body=str(body)[:60]):
+                self.refused(code, lambda: self.preview(project, **{"ai": "claude", **body}))
+        self.assertEqual(self.issued, [])
+
+    def test_a_change_after_the_preview_opens_nothing(self):
+        root, project = self.project("p")
+        store, _ = self.stopped(root)
+        body = {"ai": "claude", "purpose": "investigate", "task": "T1"}
+        shown = self.preview(project, **body)
+        with store.tx() as c:
+            c.execute("UPDATE managed_tasks SET attempt=2 WHERE id='T1'")
+        self.refused("session_plan_changed", self.opener.open, project, {**body, "revision": shown["revision"]})
+        self.assertEqual((self.opened, self.providers["claude"].checked), ([], []))
+
+    def test_a_refused_login_or_billing_check_opens_nothing_and_names_only_settings(self):
+        root, project = self.project("p")
+        for answer, code, settings in ((("billing", "ANTHROPIC_API_KEY"), "session_billing_path_blocked", ["ANTHROPIC_API_KEY"]),
+                                       (("auth", "claude_not_logged_in"), "session_auth", []), (("strange", "x"), "session_login_status_unverified", [])):
+            with self.subTest(code=code):
+                self.providers["claude"].answer = answer
+                shown = self.preview(project, ai="claude", memo="메모")
+                error = self.refused(code, self.opener.open, project, {"ai": "claude", "memo": "메모", "revision": shown["revision"]})
+                self.assertEqual(error.extra["settings"], settings)
+        self.assertEqual(self.opened, [])
+        self.assertFalse((root / FOLDER).exists())
+
+    def test_a_link_in_the_way_is_not_followed(self):
+        root, project = self.project("p")
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        try:
+            (root / ".local_runtime").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("links need a privilege here")
+        shown = self.preview(project, ai="claude", memo="메모")
+        self.refused("session_folder_is_link", self.opener.open, project, {"ai": "claude", "memo": "메모", "revision": shown["revision"]})
+        self.assertEqual((list(outside.iterdir()), self.opened), ([], []))
+
+    def test_the_routing_choice_is_filled_in_and_the_default_stays_without_a_list(self):
+        root, project = self.project("p")
+        rows = {row["ai"]: row for row in self.opener.options(project)["ais"]}
+        self.assertEqual(set(rows), set(AIS))
+        self.assertEqual((rows["codex"]["models"], rows["codex"]["model"]), ([], None))
+        self.assertIn(rows["codex"]["effort"], rows["codex"]["efforts"])
+
+    def test_opening_needs_an_approval_bound_to_the_project_and_the_ai(self):
+        self.assertEqual(classify("POST", "/api/projects/x/session"), (PRIVILEGED, "open_session"))
+        self.assertEqual(classify("POST", "/api/projects/x/session-preview"), (WRITE, "session_preview"))
+        self.assertEqual(classify("GET", "/api/projects/x/session-options"), (READ, "session_options"))
+        _, project = self.project("p")
+        shown = self.preview(project, ai="claude")
+        action, target, revision = self.issued[0]
+        self.assertEqual((action, revision), ("open_session", shown["revision"]))
+        self.assertEqual(target, self.opener.target(self.registry.get(project), {"ai": "claude"}))
+        self.assertNotEqual(target, self.opener.target(self.registry.get(project), {"ai": "codex"}))
+        self.assertIsNone(self.opener.target(self.registry.get(project), {"ai": "mock"}))
+
+    def test_antigravity_status_counts_only_a_definite_answer(self):
+        self.assertEqual([parse_antigravity_status(code, b"", b"")[0] for code in (0, 1, 2)], ["logged_in", "logged_out", "unknown"])
+
+
+class ConsoleTests(work_tests.unittest.TestCase):
+    def test_the_window_stays_open_only_after_a_failure(self):
+        script = work_tests.ROOT / "src/baton/lounge_console.py"
+        for code, waits in ((0, False), (3, True)):
+            done = subprocess.run([sys.executable, "-X", "utf8", "-P", str(script), sys.executable, "-c", f"raise SystemExit({code})"],
+                                  input="\n", capture_output=True, encoding="utf-8", timeout=60)
+            self.assertEqual((done.returncode, "Enter" in done.stdout), (code, waits))

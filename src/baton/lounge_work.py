@@ -63,6 +63,16 @@ class LoungeWork:
         project = self.registry.ensure_active(project_id)
         return project, Path(project["path"]).resolve()
 
+    def task(self, root: Path, name: str) -> tuple[dict, dict | None]:
+        """One Task's record, and its inbox item while it waits for a person."""
+        try:
+            store = self.store(root)
+            if store is None:
+                raise HarnessError("unknown_task")
+            return store.get(name), next((item for item in inbox.pending(store) if item["task"] == name), None)
+        except HarnessError as error:
+            raise refused(error) from None
+
     # --- AC-02 --------------------------------------------------------------------------
     def _summary(self, project: dict) -> dict:
         row = {**project, "record": "inactive", "decisions": None, "running": None, "queued": None, "worker": None}

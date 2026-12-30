@@ -347,7 +347,7 @@ class SetupServerCase(ServerCase):
 class ProviderServerTests(SetupServerCase):
     def test_both_hosts_side_by_side_mixed_states_independent_refresh_and_reconnect(self):
         listed = self.ok("GET", "/api/providers")
-        self.assertEqual([p["provider"] for p in listed["providers"]], ["codex", "claude"])
+        self.assertEqual([p["provider"] for p in listed["providers"]], ["codex", "claude", "antigravity"])
         self.assertEqual({p["reason"] for p in listed["providers"]}, {"not_observed"})
         self.assertEqual(self.cli.calls, [], "listing never runs a CLI")
         self.cli.outputs["claude"] = (1, b'{"loggedIn": false}', b"")
@@ -370,7 +370,7 @@ class ProviderServerTests(SetupServerCase):
         states = [self.ok("POST", f"/api/providers/{p}/refresh", {}) for p in ("codex", "claude")]
         self.assertEqual([(s["state"], s["subscription"]) for s in states],
                          [("not_installed", False), ("logged_out", False)])
-        self.assertEqual(self.api("POST", "/api/providers/antigravity/refresh", {})[0], 404)
+        self.assertEqual(self.api("POST", "/api/providers/mock/refresh", {})[0], 404)
 
     def test_no_lounge_account_session_end_and_storage_keep_provider_login_separate(self):
         self.cli.outputs["codex"] = CODEX_KEY

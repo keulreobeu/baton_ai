@@ -22,6 +22,7 @@ from .lounge_launcher import (EXIT_CODE_UNAVAILABLE, ByteLock, LoungePaths, ensu
 from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
+from .lounge_open import SessionOpener
 from .lounge_work import LoungeWork
 from .lounge_session import EXCHANGE, LAUNCHER, PRIVILEGED, PUBLIC, READ, WRITE, SessionStore, cookie_header_value
 
@@ -43,6 +44,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge.js": ("lounge.js", "text/javascript; charset=utf-8"),
           "/static/words.js": ("words.js", "text/javascript; charset=utf-8"),
           "/static/lounge-work.js": ("lounge-work.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
 QUERY_PATHS = {"/", "/api/browse"}
 PROJECT_STATUS = {"project_not_found": 404, "path_in_use": 409, "project_not_active": 409,
@@ -79,6 +81,9 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
                   ("POST", "reconnect"): (WRITE, "reconnect"), ("POST", "archive"): (WRITE, "archive"),
                   ("POST", "settings"): (WRITE, "save_project_settings"),
                   ("GET", "report"): (READ, "report"), ("POST", "answer"): (WRITE, "answer"),
+                  ("GET", "session-options"): (READ, "session_options"),
+                  ("POST", "session-preview"): (WRITE, "session_preview"),
+                  ("POST", "session"): (PRIVILEGED, "open_session"),
                   # Unit 2 (AC-06/07): settings, previews and the two privileged operations.
                   ("GET", "setup"): (READ, "setup"), ("POST", "policy"): (WRITE, "save_policy"),
                   ("POST", "policy-source"): (WRITE, "designate_policy"),
@@ -106,6 +111,8 @@ class LoungeHTTPServer(ThreadingHTTPServer):
         self.registry = registry
         self.setup = setup if setup is not None else LoungeSetup(registry, clock=clock)
         self.work = work if work is not None else LoungeWork(registry)
+        self.opener = SessionOpener(self.work)
+        self.setup.targets["open_session"] = self.opener.target
         self.clock = clock
         self.on_stopping = on_stopping
         self.stopping = False
@@ -403,9 +410,13 @@ class LoungeHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _work(self, name: str, project_id: str | None, body: dict) -> bool:
+    def _work(self, name: str, project_id: str | None, body: dict, session_id: str, confirmation) -> bool:
         """LOUNGE-WORK-001: the overview, the report box and what is started from them."""
-        work = self.server.work
+        work, opener = self.server.work, self.server.opener
+
+        def issue(action, target, revision):
+            return self.server.sessions.issue_confirmation(session_id, action, target, revision)
+
         if name == "overview":
             self._json(200, work.overview())
         elif name == "report":
@@ -416,6 +427,12 @@ class LoungeHandler(BaseHTTPRequestHandler):
             self._json(200, work.set_name(body))
         elif name == "open_keys":
             self._json(200, work.open_keys())
+        elif name == "session_options":
+            self._json(200, opener.options(project_id))
+        elif name == "session_preview":
+            self._json(200, opener.preview(project_id, body, issue))
+        elif name == "open_session":
+            self._privileged(opener.open, project_id, body, session_id, confirmation)
         else:
             return False
         return True
@@ -423,7 +440,8 @@ class LoungeHandler(BaseHTTPRequestHandler):
     def _protected(self, name: str, path: str, query: str, body: dict, session_id: str, confirmation=None) -> None:
         registry = self.server.registry
         project_id = path.split("/")[3] if path.startswith("/api/projects/") else None
-        if self._setup(name, project_id, body, session_id, confirmation) or self._work(name, project_id, body):
+        if self._setup(name, project_id, body, session_id, confirmation) or self._work(
+                name, project_id, body, session_id, confirmation):
             return
         if name == "projects":
             self._json(200, {"projects": registry.list(), "settings": registry.lounge_settings()})

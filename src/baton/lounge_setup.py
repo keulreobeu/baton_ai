@@ -52,10 +52,12 @@ from .contracts import HarnessError
 from .lounge_projects import is_link
 
 PROVIDERS = ("codex", "claude")
-PROVIDER_LABELS = {"codex": "Codex", "claude": "Claude Code"}
-VERIFIED_VERSIONS = {"codex": "0.174.0", "claude": "2.1.332"}
-STATUS_ARGS = {"codex": ("login", "status"), "claude": ("auth", "status", "--json")}
-STATUS_COMMANDS = {"codex": "codex login status", "claude": "claude auth status --json"}
+# LOUNGE-WORK-001: Antigravity's login is shown and it can hold a session; it gets no skill install or setup request.
+CONNECTIONS = (*PROVIDERS, "antigravity")
+PROVIDER_LABELS = {"codex": "Codex", "claude": "Claude Code", "antigravity": "Antigravity"}
+VERIFIED_VERSIONS = {"codex": "0.174.0", "claude": "2.1.332", "antigravity": None}
+STATUS_ARGS = {"codex": ("login", "status"), "claude": ("auth", "status", "--json"), "antigravity": ("login", "--status")}
+STATUS_COMMANDS = {"codex": "codex login status", "claude": "claude auth status --json", "antigravity": "agy login --status"}
 STATES = ("not_installed", "logged_in", "logged_out", "unknown")
 STATUS_TIMEOUT = 10.0
 INSTALL_TIMEOUT = 120.0
@@ -169,7 +171,12 @@ def parse_claude_status(returncode: int, stdout: bytes, stderr: bytes) -> tuple[
     return "unknown", "unrecognized_output"
 
 
-PARSERS = {"codex": parse_codex_status, "claude": parse_claude_status}
+def parse_antigravity_status(returncode: int, stdout: bytes, stderr: bytes) -> tuple[str, str]:
+    """``agy login --status`` answers with its exit code only and does not name the plan."""
+    return {0: ("logged_in", "cached_login"), 1: ("logged_out", "not_logged_in")}.get(returncode, ("unknown", "command_failed"))
+
+
+PARSERS = {"codex": parse_codex_status, "claude": parse_claude_status, "antigravity": parse_antigravity_status}
 
 
 def observe_provider(provider: str, *, locate=shutil.which, run=run_command, clock=time.time, resolve=None) -> dict:
@@ -178,7 +185,7 @@ def observe_provider(provider: str, *, locate=shutil.which, run=run_command, clo
 
     ``resolve`` (the AI delivery's own resolution, e.g. Codex as node + ``codex.js``) makes the
     shown executable and version those of the program an AI request actually launches."""
-    if provider not in PROVIDERS:
+    if provider not in CONNECTIONS:
         raise SetupError("provider_unknown", 404)
     record = {"provider": provider, "label": PROVIDER_LABELS[provider], "command": STATUS_COMMANDS[provider],
               "verified_version": VERIFIED_VERSIONS[provider], "version": None, "version_matches": False,
@@ -187,7 +194,7 @@ def observe_provider(provider: str, *, locate=shutil.which, run=run_command, clo
         if resolve is not None:
             command = [str(part) for part in (resolve(provider) or [])]
         else:
-            found = locate(provider)
+            found = locate("agy" if provider == "antigravity" else provider)
             command = [found] if found else []
     except (OSError, ValueError):
         command = []
@@ -213,7 +220,7 @@ def observe_provider(provider: str, *, locate=shutil.which, run=run_command, clo
     except (OSError, subprocess.SubprocessError, ValueError):
         return {**record, "state": "unknown", "reason": "command_failed"}
     state, reason = PARSERS[provider](code, out, err)
-    return {**record, "state": state, "reason": reason, "subscription": state == "logged_in"}
+    return {**record, "state": state, "reason": reason, "subscription": reason == "subscription"}
 
 
 # --- AC-06 policy source (SETUP section 5) ------------------------------------------------
@@ -998,6 +1005,12 @@ def _default_ai_run(argv, cwd, input_text, timeout, env_remove):
 
 def _default_ai_resolve(host):
     """The existing quota-window resolution of each subscription CLI (Codex via node + codex.js)."""
+    if host == "antigravity":
+        from .cli_providers import AntigravityCLIProvider
+        try:
+            return AntigravityCLIProvider()._command()
+        except FileNotFoundError:
+            return None
     from .quota_window import _resolve
     return _resolve(host, shutil.which)
 
@@ -1232,6 +1245,8 @@ class LoungeSetup:
         self._ai_running: set[tuple] = set()
         self._previews: OrderedDict[str, str] = OrderedDict()
         self._threads: list[threading.Thread] = []
+        # action -> (project, body) -> target, or None when the body names nothing that can be approved
+        self.targets: dict[str, object] = {}
 
     def _lock(self, *key) -> threading.Lock:
         with self._locks_guard:
@@ -1241,7 +1256,7 @@ class LoungeSetup:
     def providers(self) -> dict:
         stored = self.registry.provider_status()
         items = []
-        for provider in PROVIDERS:
+        for provider in CONNECTIONS:
             value = stored.get(provider)
             if not isinstance(value, dict):
                 value = {"provider": provider, "label": PROVIDER_LABELS[provider], "state": None,
@@ -1253,7 +1268,7 @@ class LoungeSetup:
         return {"providers": items, "login_scope": "provider_cli"}
 
     def refresh_provider(self, provider: object) -> dict:
-        if provider not in PROVIDERS:
+        if provider not in CONNECTIONS:
             raise SetupError("provider_unknown", 404)
         lock = self._lock("provider", provider)
         if not lock.acquire(blocking=False):
@@ -1627,6 +1642,10 @@ class LoungeSetup:
             if body.get("host") not in PROVIDERS or body.get("purpose") not in AI_PURPOSES:
                 return None
             target = _target(project["project_id"], body["host"], project["path"], body["purpose"])
+        elif action in self.targets:
+            target = self.targets[action](project, body)
+            if target is None:
+                return None
         else:
             return None
         return token, action, target, revision
