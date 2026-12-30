@@ -192,7 +192,7 @@ def shadow_snapshot(tree, base="HEAD"):
     require(len(facts) == 6, "UNKNOWN", "content_inspection_unavailable")
     objects, index, attributes, exclude, object_format, head = facts
     index, head = Path(index), evidence._sha(head)
-    names = {entry.split("\n", 1)[0].casefold() for entry in git(tree, "config", "--null", "--list").split("\0")}
+    names = {name.casefold() for name in git(tree, "config", "--null", "--name-only", "--list").split("\0")}
 
     def setting(default, *kind, key):
         """What `git config --default` answers, without a process for a key that is set nowhere."""
