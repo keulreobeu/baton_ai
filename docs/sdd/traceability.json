@@ -3755,7 +3755,7 @@
             },
             {
               "file": "tests/test_ladder.py",
-              "symbol": "LadderTests.test_a_quick_pass_does_not_settle_a_failure_it_did_not_test"
+              "symbol": "LadderTests.test_validate_says_how_many_tests_it_left_out"
             }
           ]
         }

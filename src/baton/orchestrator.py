@@ -78,11 +78,22 @@ SAMPLE_TESTS = (
     *("tests.test_rd.RDTests.test_" + name for name in ("only_recorded_files_reach_the_evaluation", "the_critic_is_blind_first_and_reads_only")))
 
 
-def split_slow(ids, failed=()):
+def split_slow(ids, failures=()):
     """(the selected tests a V1 runs, those left for the V2 or V3).
 
-    A test that failed last time is never left, and nothing is when no other test would run."""
-    left = [i for i in ids if i.rsplit(".", 2)[0] in SLOW_TESTS and i not in SAMPLE_TESTS and i not in failed]
+    What failed last time is never left: the test, or its module when a fixture failed. Nothing is left when a failure
+    does not say which test it was, or when no other test would run."""
+    names, modules = set(), set()
+    for failure in failures:
+        if not failure or failure.get("kind") != "tests": continue
+        if not failure["names"] or not all(name.startswith("tests.") for name in failure["names"]): return sorted(ids), []
+        for name in failure["names"]:
+            if name.rsplit(".", 1)[1].startswith("test"): names.add(name)
+            else: modules.add(".".join(name.split(".")[:2]))  # setUpClass and the like
+    def leave(i):
+        module = i.rsplit(".", 2)[0]
+        return module in SLOW_TESTS and module not in modules and i not in SAMPLE_TESTS and i not in names
+    left = [i for i in ids if leave(i)]
     kept = sorted(set(ids) - set(left))
     return (kept, left) if kept else (left, [])
 
@@ -90,6 +101,12 @@ def split_slow(ids, failed=()):
 def deferred_tests(checks):
     """How many selected V1 tests this validation did not run."""
     return sum(check["planner"].get("deferred", {}).get("tests", 0) for check in checks or [] if isinstance(check.get("planner"), dict))
+
+
+def owed_modules(checks):
+    """{"deferred_modules": the slow test modules still to run before an approval}, or {} when these checks say nothing new."""
+    left = [check["planner"]["deferred_modules"] for check in checks or [] if isinstance(check.get("planner"), dict) and "deferred_modules" in check["planner"]]
+    return {"deferred_modules": left[0]} if left else {}
 
 
 def direct_git_path(path, selected):
@@ -235,8 +252,7 @@ def settled_validation(checks, *, stopped=False):
         # Callers route a stopped validation to their stop branch first (5th review R502);
         # this keeps the status empty and the V3 flag unchanged if one reaches here.
         return {"validation_status": None}
-    left = [check["planner"]["deferred_modules"] for check in checks if isinstance(check.get("planner"), dict) and "deferred_modules" in check["planner"]]
-    return {"validation_status": validation_status(checks), **official_v3_fields(checks), **({"deferred_modules": left[0]} if left else {})}
+    return {"validation_status": validation_status(checks), **official_v3_fields(checks), **owed_modules(checks)}
 
 
 CLEARED_VALIDATION = {"validation_passed": False, "validation_status": None}
@@ -682,6 +698,9 @@ class Orchestrator:
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
+                # Kept now: a review that asks for changes, a pause or a cancel ends this pass without storing its result.
+                if owed_modules(validation).get("deferred_modules"):
+                    self.store.update(task_id, lease, "VALIDATING", result=owed_modules(validation))
                 if metrics:
                     self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started)
                 reason = stop() or validation_stop_reason(validation)
@@ -999,8 +1018,8 @@ class Orchestrator:
                                  "acs": [], "official": True})
             else:
                 if local_plan["selected_ids"] and tier == "V1":
-                    failures = [known.get(name) or {} for name in ("ladder_due", "last_failure")]
-                    kept, deferred = split_slow(local_plan["selected_ids"], {name for item in failures for name in item.get("names") or []})
+                    failures = known.get("ladder_due"), known.get("last_failure"), steps.verdict(known.get("validation"))[0]
+                    kept, deferred = split_slow(local_plan["selected_ids"], failures)
                     internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
                                      "parallel": True} for batch in fast_batches(kept))
                 elif local_plan["selected_ids"]:
@@ -1408,6 +1427,8 @@ class Orchestrator:
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
             checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"))
+            if owed_modules(checks).get("deferred_modules"):
+                self.store.update(task_id, lease, "VALIDATING", result=owed_modules(checks))
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
@@ -1427,7 +1448,6 @@ class Orchestrator:
                 failure = None if passed else steps.verdict(checks)[0]
                 opened = row["result"].get("ladder_due")
                 due = {"ladder_due": failure, **({"last_failure": opened} if passed and opened else {})}
-                if passed and opened and not opened["names"] and deferred_tests(checks): due = {}  # it may be in a test that was left out
                 if passed: self.store.update(task_id, lease, "VALIDATING", result=due); due = {}
             if passed and stage == "task_complete":
                 done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,

@@ -284,21 +284,14 @@ class LadderTests(chain_tests.ProviderChainTests):
 
     # -- AC-06: questions
 
-    def test_a_quick_pass_does_not_settle_a_failure_it_did_not_test(self):
-        """VERIFY-LITE-001 AC-06: the failure may be in one of the slow tests that were left out, and its name could not be read."""
-        _, _, task = self.go(self.routed(), codex=[GOOD]); runner = Orchestrator(self.store, self.ais)
-        due = {"kind": "tests", "names": []}
-        with self.store.tx() as c:
-            stored = json.loads(self.store.row(c, task)["result"]); stored["ladder_due"] = due
-            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(stored), task))
-        passed = lambda plan: [{"argv": ["python"], "acs": ["AC1"], "exit_code": 0, "planner": {"actual_status": "passed", "effective_tier": "V1", **plan}}]
-        with patch.object(Orchestrator, "validate", return_value=passed({"deferred": {"tests": 2, "modules": ["tests.test_rd"]}})):
-            self.assertEqual(runner.verify(task, stage="in_progress")["result"]["ladder_due"], due)
-            with redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(main(["--state-dir", ".local_runtime/harness-managed", "validate", "--task", task, "--stage", "in_progress"], workspace=self.root), 0)
-            self.assertEqual(json.loads(out.getvalue())["not_run"], {"tests": 2, "next": "validate --stage checkpoint"})
-        with patch.object(Orchestrator, "validate", return_value=passed({})):
-            self.assertIsNone(runner.verify(task, stage="checkpoint")["result"]["ladder_due"])
+    def test_validate_says_how_many_tests_it_left_out(self):
+        """VERIFY-LITE-001 AC-06."""
+        _, _, task = self.go(self.routed(), codex=[GOOD])
+        checks = [{"argv": ["python"], "acs": ["AC1"], "exit_code": 0, "planner": {
+            "actual_status": "passed", "effective_tier": "V1", "deferred": {"tests": 2, "modules": ["tests.test_rd"]}, "deferred_modules": ["tests.test_rd"]}}]
+        with patch.object(Orchestrator, "validate", return_value=checks), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--state-dir", ".local_runtime/harness-managed", "validate", "--task", task, "--stage", "in_progress"], workspace=self.root), 0)
+        self.assertEqual(json.loads(out.getvalue())["not_run"], {"tests": 2, "next": "validate --stage checkpoint"})
 
     def ask(self, *more, chain=None, **execution):
         body = self.body(chain, author_report=True, **execution) if chain else self.routed(author_report=True, **execution)

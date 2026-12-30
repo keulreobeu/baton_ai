@@ -312,7 +312,7 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         """VERIFY-LITE-001 AC-06: the samples run, the rest is owed until a V2 or V3 that holds it passes."""
         from baton.orchestrator import SAMPLE_TESTS, settled_validation
         sample = next(i for i in SAMPLE_TESTS if i.startswith("tests.test_rd."))
-        quick, slow = ["tests.test_value.T.t%d" % i for i in range(3)], ["tests.test_rd.RDTests.t%d" % i for i in range(3)]
+        quick, slow = ["tests.test_value.T.t%d" % i for i in range(3)], ["tests.test_rd.RDTests.test_%d" % i for i in range(3)]
         stored = {"base_commit": "a" * 40, "metrics_run_id": "RUN-OFFLINE"}
         self.orchestrator.store.get = lambda task: {"result": stored}
         self.planner.inventory = lambda tree: {"modules": {"tests.test_rd": [sample, *slow], "tests.test_value": quick}}
@@ -341,9 +341,18 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         self.assertNotIn("required", self.calls[-1][1])
         # A test that failed last time runs, and nothing is left when nothing else would run.
         self.plan.update(effective_tier="V1", selected_ids=[*quick, *slow])
-        stored["last_failure"] = {"kind": "tests", "names": [slow[1]]}
-        self.assertEqual(validate()[1], sorted([*quick, slow[1]]))
-        stored["last_failure"] = None; self.plan.update(selected_ids=slow)
+        failed = lambda *names, kind="tests": {"kind": kind, "names": list(names)}
+        for failure, kept in ((failed(slow[1]), slow[1:2]), (failed("tests.test_rd.RDTests.setUpClass"), slow), (failed("tests.test_rd.setUpModule"), slow),
+                              (failed("400 tests ef548e350f8acd90"), slow), (failed("unittest.loader._FailedTest.tests.test_x"), slow), (failed(), slow),
+                              (failed("tests/test_rd.py", kind="review"), [])):
+            for name in ("ladder_due", "last_failure"):
+                with self.subTest(failure=failure, name=name):
+                    stored.update({"ladder_due": None, "last_failure": None, name: failure})
+                    self.assertEqual(validate()[1], sorted([*quick, *kept]))
+        # A Task without steps has only the checks themselves.
+        stored.update(last_failure=None, validation=[{"argv": ["python"], "exit_code": 1, "planner": {"executed_checks": [{"failures": 1, "failed_tests": [slow[2]]}]}}])
+        self.assertEqual(validate()[1], sorted([*quick, slow[2]])); del stored["validation"]
+        self.plan.update(selected_ids=slow)
         plan, tests = validate()
         self.assertEqual(("deferred" in plan, tests), (False, slow))
 

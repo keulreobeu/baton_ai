@@ -192,6 +192,18 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         self.assertEqual((result["auto_review"]["status"], result["auto_review"]["fixes"]), ("unresolved", 2))
         self.assertEqual(sum(role == "review" for _, role in self.roles()), 3)
 
+    def test_tests_left_out_before_a_fix_or_a_stop_are_still_owed(self):
+        """VERIFY-LITE-001 AC-06: the pass that left them out stores no result when its review asks for changes or it is stopped."""
+        def planned(**plan):
+            return [{"argv": ["python"], "acs": ["AC1"], "exit_code": 0, "planner": {"actual_status": "passed", "effective_tier": "V1", **plan}}]
+        left = planned(deferred_modules=["tests.test_rd"])
+        with patch.object(Orchestrator, "validate", side_effect=[left, planned()]):
+            state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["deferred_modules"]), ("REVIEW_REQUIRED", "passed", ["tests.test_rd"]))
+        with patch.object(Orchestrator, "validate", return_value=[{**left[0], "stop_reason": "timeout"}]):
+            state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["deferred_modules"]), ("INTERRUPTED", ["tests.test_rd"]))
+
     def test_an_author_that_changes_nothing_ends_the_loop(self):
         class Once(Scripted):
             def execute(self, request, stop):
