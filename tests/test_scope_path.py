@@ -1,7 +1,10 @@
 """SCOPE-PATH-001: workflow paths in task scope and ignored interpreter caches in snapshots."""
+import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from baton.contracts import HarnessError, canonical_path, file_hash, relative_path, validate_task
 from baton.git_lifecycle import _path
@@ -109,6 +112,35 @@ class InterpreterCacheSnapshotTests(unittest.TestCase):
         self.assertIn("src/__pycache__/tracked.cpython-311.pyc", changes)
         with self.assertRaisesRegex(HarnessError, "changed_files_outside_scope"):
             check_scope(self.task, changes)
+
+    def test_ignored_files_are_listed_only_when_a_cache_is_there(self):
+        asked = []
+        def runner(root, *args):
+            asked.append("--ignored" in args); return git(root, *args)
+        self.write("data/raw.bin"); self.write("lib/new.py")
+        self.assertEqual(set(snapshot(self.root, git_runner=runner)), {"data/raw.bin", "lib/new.py"})
+        self.assertEqual(asked, [False, False])
+        self.write("lib/__pycache__/new.cpython-311.pyc")
+        self.assertEqual(set(snapshot(self.root, git_runner=runner)), {"data/raw.bin", "lib/new.py"})
+        self.assertEqual(asked.count(True), 1)
+
+    def test_a_known_repository_is_not_asked_again_until_it_changes(self):
+        from baton import runtime
+        key = lambda root: runtime.repository_key(root)
+        common = (self.root / ".git").resolve()
+        tree = self.root.parent / (self.root.name + "-tree"); self.addCleanup(shutil.rmtree, tree, True)
+        git(self.root, "worktree", "add", "--detach", str(tree), "HEAD")
+        self.assertEqual((key(self.root), key(tree)), (common, common))
+        git(self.root, "commit", "--allow-empty", "-m", "later")
+        with patch.object(runtime, "git", side_effect=AssertionError("asked again")):
+            self.assertEqual((key(self.root), key(tree)), (common, common))
+            with patch.dict(os.environ, {"GIT_DIR": str(common)}), self.assertRaises(AssertionError): key(self.root)
+            with self.assertRaises(AssertionError): key(self.root / "src")  # no `.git` of its own
+        # The same path as another repository, then as none.
+        git(self.root, "worktree", "remove", "--force", str(tree)); tree.mkdir(); git(tree, "init")
+        self.assertEqual(key(tree), (tree / ".git").resolve())
+        shutil.rmtree(tree / ".git", onerror=lambda f, p, _: (os.chmod(p, 0o700), f(p)))
+        with self.assertRaises(HarnessError): key(tree)
 
     def commit_tracked_cache(self, name="tests/__pycache__/tracked.pyc"):
         self.write(name, "one")

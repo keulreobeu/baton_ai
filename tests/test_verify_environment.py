@@ -119,12 +119,12 @@ def case(module, behavior, events=None):
 class GitPathTests(unittest.TestCase):
     def test_windows_bin_and_cmd_use_same_install_case_insensitively(self):
         with tempfile.TemporaryDirectory() as folder:
-            install = Path(folder) / "Selected Git"
-            direct = install / "mingw64" / "bin"
-            direct.mkdir(parents=True)
-            (direct / "git.exe").touch()
-            for directory in ("bin", "cmd", "BiN", "CMD"):
-                with self.subTest(directory=directory), patch.object(sys, "platform", "win32"), \
+            for directory, system in ((d, s) for d in ("bin", "cmd", "BiN", "CMD") for s in ("mingw64", "ucrt64", "clangarm64")):
+                install = Path(folder) / system / "Selected Git"
+                direct = install / system / "bin"
+                direct.mkdir(parents=True, exist_ok=True)
+                (direct / "git.exe").touch()
+                with self.subTest(directory=directory, system=system), patch.object(sys, "platform", "win32"), \
                         patch.object(verify.shutil, "which", return_value=str(install / directory / "GiT.ExE")) as which, \
                         patch.dict(os.environ, {"PATH": "original;other-install"}):
                     verify.prepare_git_path()

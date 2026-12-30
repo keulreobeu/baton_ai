@@ -9,14 +9,14 @@ level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
 plan = "docs/plans/verify-lite.md"
 adr = "docs/adr/ADR-VERIFY-LITE-001.md"
-scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
-acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04"]
+scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05"]
 
 [[verification]]
 command = "GitHub Actions windows-latest Python 3.11/3.12"
 result = "not_run"
 evidence = "docs/tasks/TASK-VERIFY-LITE-001.md"
-acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04"]
+acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05"]
 
 [independent_review]
 result = "passed"
@@ -65,6 +65,28 @@ PR 34의 Codex 자동 검토(P2 1건)도 반영했다. 한 묶음이 자체 시�
 PR 34의 `1cd1e07`은 Windows CI(run 52528690702)에서 Python 3.11과 3.12 각 1,054개를 실패와 건너뜀 없이 통과했다.
 그 뒤 main의 PR 36(`86a5b03`)을 병합했다. 충돌은 `traceability.json` 하나였고 양쪽 항목을 모두 남겼다. 병합한 코드의 Windows CI는 다시 확인한다.
 
+## 사용자 PC 측정 — 2026-12-30, Windows 11, 논리 CPU 12개, Python 3.12.16
+
+`fdb427e`에서 base `e1ebfcf`로 고른 같은 테스트 276개이고 매번 모두 통과했다. PC는 다른 프로그램도 쓰는 중이었다.
+
+| 방식 | 시간 |
+|---|---|
+| 한 줄 | 1163.2초 |
+| 4개 묶음 | 444.3초, 507.0초, 463.6초, 454.9초 |
+| 6개 묶음 | 457.9초 |
+| 8개 묶음 | 422.5초(게임 실행 중), 387.1초, 364.6초 |
+| 4개 묶음, 실행기를 건너뛴 git | 407.2초, 404.8초 |
+
+2026-11-18의 378초는 다른 테스트 262개라 직접 비교할 수 없다. 5분 목표는 이때까지 달성하지 못했다.
+시간의 75%는 `test_assurance`, `test_rd`, `test_auto_review`에서 나왔다. 이 PC의 Git에는 `mingw64`가 없고 `ucrt64`가 있어
+V3에 이미 있던 실행기 건너뛰기도 동작하지 않았다.
+
+## 반복되는 git 호출 없애기 (AC-05) — 2026-12-30, base `e602a74`
+
+Linux에서 `test_rd`의 프로세스 실행은 5,428번에서 3,828번으로 줄었다. 전체 1,128개는 26건이 실패했고, 실패가 있는 네 모듈을
+고치기 전 코드로 다시 돌린 목록과 같다. 모두 `test_verification_shadow`, `test_readset`, `test_ci_plan`, `test_handoff_flow_cli`에 있다.
+고친 뒤의 PC 시간과 Windows CI는 아직 없다.
+
 ## 남은 일
 
-PR 33 병합 뒤 Windows CI와 사용자 PC의 V1 재측정. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+rev 2를 넣은 뒤의 Windows CI와 사용자 PC의 V1 재측정. 둘 다 끝나기 전에는 verified로 올리지 않는다.

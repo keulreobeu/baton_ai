@@ -3618,6 +3618,12 @@
             "VERIFY-LITE-001-AC-03",
             "VERIFY-LITE-001-AC-04"
           ]
+        },
+        {
+          "id": "VERIFY-LITE-001-REQ-03",
+          "acs": [
+            "VERIFY-LITE-001-AC-05"
+          ]
         }
       ],
       "acs": [
@@ -3678,6 +3684,31 @@
             {
               "file": "tests/test_managed_harness.py",
               "symbol": "ValidationPlannerIntegrationTests.test_record_must_agree_with_itself_and_ids_run_once"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_scope_path.py",
+              "symbol": "InterpreterCacheSnapshotTests.test_ignored_files_are_listed_only_when_a_cache_is_there"
+            },
+            {
+              "file": "tests/test_scope_path.py",
+              "symbol": "InterpreterCacheSnapshotTests.test_a_known_repository_is_not_asked_again_until_it_changes"
+            },
+            {
+              "file": "tests/test_run_tests_fast.py",
+              "symbol": "FastRunnerTests.test_git_launcher_is_bypassed_only_when_direct_git_exists"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "GitPathTests.test_windows_bin_and_cmd_use_same_install_case_insensitively"
+            },
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_every_worktree_reads_the_wiki_of_the_original_folder"
             }
           ]
         }

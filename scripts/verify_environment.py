@@ -24,9 +24,11 @@ def prepare_git_path():
     launcher = Path(selected)
     if launcher.name.casefold() != "git.exe" or launcher.parent.name.casefold() not in {"bin", "cmd"}:
         return
-    direct = launcher.parent.parent / "mingw64" / "bin"
-    if (direct / "git.exe").is_file():
-        os.environ["PATH"] = os.pathsep.join([str(direct), os.environ.get("PATH", "")])
+    for system in ("mingw64", "ucrt64", "clangarm64"):
+        direct = launcher.parent.parent / system / "bin"
+        if (direct / "git.exe").is_file():
+            os.environ["PATH"] = os.pathsep.join([str(direct), os.environ.get("PATH", "")])
+            return
 
 
 class ModuleProgressResult(unittest.TextTestResult):

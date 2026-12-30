@@ -42,7 +42,7 @@
 
 ## 구현 전 문서 검토 상한과 V1 나눠 돌리기
 
-[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. Windows CI와 사용자 PC의 V1 재측정이 남았다.
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고, 그 뒤의 Windows CI와 PC 재측정이 남았다.
 
 ## 다음 Task 모델 라우팅
 

@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -18,9 +19,33 @@ from .contracts import HarnessError, canonical_path, digest, encode, identifier,
 from .isolation import check_scope, git, snapshot
 
 
+_REPOSITORY_KEYS = {}
+
+
+def _repository_mark(root):
+    """What Git's answer depends on: this very `.git` and Git's own variables. None: ask Git every time."""
+    try:
+        folder = Path(root).absolute()
+        info = os.stat(folder / ".git")
+    except OSError:
+        return None
+    if not info.st_ino: return None
+    # A linked worktree's `.git` is a file that names its repository; a folder's times change with every commit.
+    written = None if stat.S_ISDIR(info.st_mode) else (info.st_mtime_ns, info.st_size)
+    return (str(folder), info.st_dev, info.st_ino, written,
+            tuple(sorted(item for item in os.environ.items() if item[0].upper().startswith("GIT_"))))
+
+
 def repository_key(root):
+    mark = _repository_mark(root)
+    known = _REPOSITORY_KEYS.get(mark) if mark else None
+    if known: return known
     common = Path(git(root, "rev-parse", "--git-common-dir").strip())
-    return (Path(root) / common).resolve() if not common.is_absolute() else common.resolve()
+    key = (Path(root) / common).resolve() if not common.is_absolute() else common.resolve()
+    if mark and mark == _repository_mark(root):  # unchanged while Git answered
+        if len(_REPOSITORY_KEYS) >= 256: _REPOSITORY_KEYS.clear()
+        _REPOSITORY_KEYS[mark] = key
+    return key
 
 
 @contextmanager

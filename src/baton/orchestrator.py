@@ -62,6 +62,16 @@ sys.exit(0 if result.wasSuccessful() else 1)
 FAST_WORKERS = min(4, os.cpu_count() or 1)
 
 
+def direct_git_path(path, selected):
+    """PATH that skips the launcher of Git for Windows: it adds a process to every git call of a test."""
+    launcher = Path(selected) if selected else None
+    if launcher and launcher.name.casefold() == "git.exe" and launcher.parent.name.casefold() in {"bin", "cmd"}:
+        for system in ("mingw64", "ucrt64", "clangarm64"):
+            direct = launcher.parent.parent / system / "bin"
+            if (direct / "git.exe").is_file(): return os.pathsep.join([str(direct), path])
+    return path
+
+
 def fast_batches(ids, workers=None, limit=24000):
     """Deal the selected V1 test IDs out in turn, so slow neighbours in one module spread.
 
@@ -1012,6 +1022,7 @@ class Orchestrator:
             if not check.get("recorded"):
                 return *run_process(argv, tree, "", timeout, stop_now,
                                     env_overrides=overrides), None
+            if os.name == "nt": overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
             record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
             try:
                 record_path = os.path.join(record_dir, "record.json")
