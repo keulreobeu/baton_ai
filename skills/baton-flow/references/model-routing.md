@@ -37,6 +37,9 @@ schema = 1
 # [roles]
 # integrate = "claude sonnet high normal"
 # review-final = "codex astra high normal exact-model-id"
+#
+# [ladders]
+# implement-local = ["codex sol medium normal", "codex sol high normal", "claude opus high normal"]
 ```
 
 <!-- routing-table:start -->
@@ -80,6 +83,29 @@ schema = 1
 | review | review-criteria | 수락 기준과 테스트 증거 대조 | sol high | sol high | normal | sonnet high | opus high | opus high | neon high | neon high |
 | review | review-final | 고정 후보 최종 독립 검토 | sol xhigh | astra high | normal | opus medium | opus high | fable high | neon xhigh | carbon high |
 <!-- routing-table:end -->
+
+## 직접 실행 Task에 적용하고 막히면 단계 올리기
+
+`runtime`이 `local`인 Task(기본값)도 `execution.routing`에 `author`와 `approved`를 적으면 이 표에서 AI, 모델, 사고 수준을 고른다. `direct_response`는 쓰지 않는다. 지원 목록과 정확한 모델 승인 규칙은 위와 같다.
+
+- 위 `[ladders]`에 역할별로 올라갈 단계를 순서대로 적으면 확인된 테스트 실패나 검토 지적 때 다음 단계로 올라간다. 같은 실패가 되풀이되면 같은 모델의 남은 단계를 건너뛴다. 올리기는 Task마다 최대 2회다.
+- 단계 형식은 고정 선택과 같고 속도는 `normal`만 쓴다. 한 역할에 최대 8단계이며 같은 AI의 단계는 이어서 적는다. 어떤 모델이 더 강한지는 BATON이 판단하지 않는다.
+- 단계 목록이 없는 역할은 표에서 고른 한 단계만 쓴다. 목록이 있는 역할에는 요청의 `preset`이나 다른 `provider`를 함께 쓸 수 없다.
+- 모든 단계의 조합을 `approved`에 적어야 등록된다. AI가 둘 이상이면 `continue_partial: true`도 필요하다.
+- `assurance`가 `standard`나 `strict`이거나 `reviewer`를 적으면, 어느 단계에도 없는 AI 가운데 승인되고 지원되는 검토자를 등록할 때 고정한다.
+- `baton routing preview`가 모든 단계와 검토자를 보여 준다. `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 주며 이 표를 고치지 않는다.
+
+```json
+"execution": {
+  "assurance": "standard",
+  "continue_partial": true,
+  "author_report": true,
+  "routing": {
+    "author": "implement-local",
+    "approved": ["codex <exact-id> medium normal", "codex <exact-id> high normal", "claude <exact-id> high normal", "antigravity <exact-id> high normal"]
+  }
+}
+```
 
 ## 이전에 등록한 작성 전용 Task의 검토 복구
 

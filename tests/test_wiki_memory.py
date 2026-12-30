@@ -185,6 +185,12 @@ class InTasks(Shared):
         self.assertEqual(len(again["saved"]), 3)  # a differing fact stands beside the first one, a repeated one is not stored twice
         self.assertEqual(self.memory.show(notes["로그인은 하루"]["id"])["revision"], 1)
 
+    def test_notes_are_kept_when_the_author_also_asks(self):
+        self.plan("claude", text='```baton-report\n{"question": "하루인가 이틀인가?", "notes": ["로그인은 하루"]}\n```', write="tests/new.txt")
+        state, result = self.go("claude", author_report=True)
+        self.assertEqual((state, result["reason"], len(result["memory_notes"]["saved"])), ("BLOCKED", "author_question", 1))
+        self.assertEqual([note["body"] for note in self.memory.active()], ["로그인은 하루"])
+
     def test_a_failed_save_leaves_the_result_as_it_is(self):
         self.plan("claude", text='```baton-report\n{"notes": ["one"]}\n```', write="tests/new.txt")
         original = ManagedStore.update

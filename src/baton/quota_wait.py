@@ -14,6 +14,7 @@ import time
 
 from .contracts import HarnessError, digest, encode
 from .isolation import git, snapshot
+from .ladder import attempt_limit
 
 MAX_WAITS = 3
 MAX_SPAN_SECONDS = 24 * 3600  # from the first stop of the Task
@@ -72,10 +73,11 @@ def parse_reset(text, current=None):
     return max(found) if found else None
 
 
-def plan(task, previous, history, position, files, blocked, *, attempt, elapsed):
+def plan(task, previous, history, position, files, blocked, *, attempt, elapsed, limit=None, names=None, first=None):
     """The `quota_wait` record of a stopped provider chain: `waiting`, or `ended` with its reason.
 
-    `history` holds one entry per provider that was left, with the time of its stop.
+    `history` holds one entry per provider that was left, with the time of its stop. For a step list
+    (SELECT-001) `names` are the AIs from the confirmed step on and `first` is that step.
     """
     current = now()
     previous = previous if isinstance(previous, dict) else {}
@@ -86,17 +88,19 @@ def plan(task, previous, history, position, files, blocked, *, attempt, elapsed)
     if blocked != "provider_chain_exhausted":
         return ended(blocked)
     latest = {entry["provider"]: entry for entry in history}
-    names = [entry["provider"] for entry in execution["providers"]]
-    if any(latest.get(name, {}).get("outcome") not in _QUOTA for name in names):
+    listed = names if names is not None else [entry["provider"] for entry in execution["providers"]]
+    if any(latest.get(name, {}).get("outcome") not in _QUOTA for name in listed):
         return ended("not_only_quota")
-    if attempt >= execution["max_attempts"] or elapsed >= execution["total_timeout_seconds"]:
+    if attempt >= (limit or execution["max_attempts"]) or elapsed >= execution["total_timeout_seconds"]:
         return ended("execution_budget_exhausted")
     if record["count"] >= MAX_WAITS:
         return ended("quota_wait_limit")
     # Unfinished files may continue with another provider only when the Task allows it.
-    first = position if files and not execution["continue_partial"] else 0
+    if names is None:
+        first = position if files and not execution["continue_partial"] else 0
+        listed = listed[first:]
     times = []
-    for name in names[first:]:
+    for name in listed:
         entry = latest[name]
         reported, at = entry.get("reset_at"), entry.get("at", current)
         if reported and reported > at:
@@ -127,7 +131,7 @@ def _broken(store, row, record):
     execution = row["task"]["execution"]
     if expired(record):
         return "quota_wait_expired"
-    if row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]:
+    if row["attempt"] >= attempt_limit(execution, row["result"]) or row["elapsed"] >= execution["total_timeout_seconds"]:
         return "execution_budget_exhausted"
     try:
         tree = Path(row["worktree"])

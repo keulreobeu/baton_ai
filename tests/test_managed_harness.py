@@ -503,6 +503,27 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         # CI-OPT-001 2026-11-19: no reuse/observation options (the separated feature is off).
         return [sys.executable, "-X", "utf8", str(self.root / "scripts/verify_environment.py"), "--base", "a" * 40]
 
+    def test_an_official_run_shows_which_tests_failed_or_that_its_record_is_missing(self):
+        """SELECT-001: only for a Task with steps, and an unreadable record never counts against the model."""
+        from baton import ladder
+        self.plan.update(effective_tier="V3", direct_checks=[])
+        text = "FAIL: test_a (tests.test_x.X.test_a)\n\nRan 5 tests in 0.1s\n\nFAILED (failures=1)\n"
+        failed = self.official_output(status="FAIL", failures=1, verified_evidence_eligible=False)
+        def runner(official):
+            def run(argv, *args, **kw):
+                return (1, official, text, None) if "--base" in argv else (1, "", text, None)
+            return run
+        result, _ = self.run_validation(runner(failed)); self.assertFalse({"failures", "record_unreadable"} & set(result[0]["planner"]["executed_checks"][-1]))
+        self.task["execution"]["ladder"] = [{"provider": "codex", "model": "m"}]
+        result, _ = self.run_validation(runner(failed)); official = result[0]["planner"]["executed_checks"][-1]
+        self.assertEqual((official["failures"], official["failed_tests"]), (1, ["tests.test_x.X.test_a"]))
+        self.assertEqual(ladder.verdict(result), ({"kind": "tests", "names": ["tests.test_x.X.test_a"]}, None))
+        result, _ = self.run_validation(runner(self.official_output(status="FAIL", failures=2)))
+        self.assertEqual(result[0]["planner"]["executed_checks"][-1]["failed_tests"], [])
+        for broken in ("", "{", self.official_output(failures="1"), self.official_output(suite_execution="odd")):
+            with self.subTest(broken=broken[:20]):
+                result, _ = self.run_validation(runner(broken)); self.assertEqual(ladder.verdict(result), (None, "validation_record_unreadable"))
+
     def test_v3_reused_suite_is_recorded_without_counting_as_new_run(self):
         """CI-OPT-001-AC-12 rev5: a reused suite keeps evidence counts but executed_test_count is only what ran."""
         self.plan.update(effective_tier="V3", direct_checks=[])

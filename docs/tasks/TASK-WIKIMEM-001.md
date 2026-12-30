@@ -50,7 +50,7 @@ AI 자동 선택(SELECT-001)과 `orchestrator.py`, `managed.py`, `managed_cli.py
 ## 남은 일
 
 - 대화에서 정한 내용 가운데 저장소에 없는 것의 정리
-- Codex 지적을 반영한 코드의 Windows CI, PR 41이 병합된 main과 맞추기
+- Codex 지적을 반영한 코드의 Windows CI
 
 ## 검증
 
