@@ -204,6 +204,8 @@ class QuickGitTests(unittest.TestCase):
                 files, calls = [], []; quick_git._outside_values(root)
                 for place in (made, here):
                     with patch.object(quick_git, "real_run", side_effect=AssertionError) if place is here else patch.dict(quick_git._checkouts, clear=True): out = add(place).stdout
+                    index, _ = quick_git._index(common / "n")  # its own times, not those of the worktree that was copied
+                    for name, (_, _, seen) in index.items(): info = (place / name).stat(); self.assertEqual((seen[0], seen[1], seen[2]), (info.st_mtime_ns // 10**9, info.st_mtime_ns % 10**9, info.st_size), name)
                     self.assertEqual((git(place, "diff-files"), git(place, "status", "--porcelain")), (b"", b""))  # its record of the files is right as it is
                     listed = [git(root, "worktree", "list", "--porcelain").replace(os.fsencode(place.as_posix()), b""), git(place, "ls-files", "--stage"), git(place, "rev-parse", "HEAD", "--is-inside-work-tree")]
                     files.append({str(path.relative_to(place)): (path.read_bytes(), path.stat().st_mode) for path in place.rglob("*") if path.is_file() and path.name != ".git"})
@@ -221,6 +223,9 @@ class QuickGitTests(unittest.TestCase):
         refused(add, here); refused(add, made); refused(add, self.temp / "x", "0" * 40); refused(add, self.temp / "x", "main"); refused(add, Path("x")); refused(remove, root); refused(remove, self.temp / "none")
         refused(quick_git.write, here, ("worktree", "remove", "--force", "--force", str(here)))
         (here / "sub").mkdir(); git(here / "sub", "init", "-q"); refused(remove, here); self.assertTrue((here / "a.txt").is_file())
+        with self.subTest("hooks elsewhere"):
+            git(root, "config", "core.hooksPath", "hooks")
+            refused(add, self.temp / "x"); git(root, "config", "--unset", "core.hooksPath")
         (root / ".git/hooks").mkdir(exist_ok=True); write(".git/hooks/post-checkout", b"#!/bin/sh\n")(root); refused(add, self.temp / "x")
         other = self.repository("o", write("o.txt", b"")); theirs = self.temp / "theirs"; git(other, "worktree", "add", "--detach", str(theirs)); refused(remove, theirs)
         with patch.dict(os.environ, {"GIT_DIR": "x"}): refused(add, self.temp / "x")
@@ -246,6 +251,17 @@ class QuickGitTests(unittest.TestCase):
         os.link(outside, made / "linked"); words = ("worktree", "remove", "--force", "--force", str(made))
         with patch.object(Path, "rmdir", side_effect=PermissionError): self.assertEqual(quick_git.write(root, words).returncode, 255)
         self.assertEqual((outside.stat().st_mode, list(made.iterdir())), (mode, [])); self.assertEqual(git(root, "worktree", "list", "--porcelain").count(b"worktree "), 1)
+
+    def test_a_link_is_never_followed_out_of_a_worktree(self):
+        root, made, here, first = self.worktrees(); outside = self.temp / "outside"; outside.mkdir(); (outside / "kept.txt").write_bytes(b"1"); link = made / "link"
+        def point(at):
+            if os.name == "nt": quick_git.real_run(["cmd", "/c", "mklink", "/J", str(at), str(outside)], check=True, capture_output=True)
+            else: at.symlink_to(outside, target_is_directory=True)
+        remove = lambda place: quick_git.write(root, ("worktree", "remove", "--force", "--force", str(place)))
+        point(link); self.assertRaises(quick_git.AskGit, remove, made)
+        with patch.object(quick_git, "_disk"): self.assertRaises(quick_git.AskGit, remove, made)  # it came after the look at the files
+        self.assertTrue((outside / "kept.txt").is_file() and (made / ".git").is_file())
+        with patch.object(quick_git, "_places", side_effect=AssertionError): self.assertRaises(quick_git.AskGit, remove, link)
 
     def test_a_worktree_that_cannot_be_written_leaves_nothing(self):
         root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made)); words = ("worktree", "add", "--detach")
@@ -295,6 +311,7 @@ class PreparationTests(unittest.TestCase):
         made = []
         for name in ("first", "copy"):
             root = self.temp / name; (root / "sub").mkdir(parents=True); write("a.txt", b"one\n")(root); write("sub/b.txt", b"b\r\n")(root)
+            for file in ("a.txt", "sub/b.txt"): os.utime(root / file, (10**9 + len(made),) * 2)  # another second for each, or Git cannot tell the copies apart
             commit_fixture(root, ("user.name", "Offline"), ("user.email", "offline@example.invalid"), branch="main", message="made for this test")
             self.assertEqual((git(root, "diff-files"), git(root, "status", "--porcelain")), (b"", b"")); git(root, "fsck", "--strict")  # the times are right before `status` may correct them
             made.append((git(root, "rev-parse", "HEAD", "HEAD^{tree}"), git(root, "config", "--local", "--list"), git(root, "symbolic-ref", "HEAD")))

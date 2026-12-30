@@ -1,4 +1,4 @@
-"""VERIFY-LITE-001 AC-07: in a V1 only, answer some read-only Git questions from the files instead of starting Git.
+"""VERIFY-LITE-001 AC-07: in a V1 only, answer some read-only Git questions from the files instead of starting Git, and copy a worktree that Git made before.
 
 A process start is most of what these questions cost, and the fixtures ask them thousands of times. Whatever is not
 plain here (links, nested repositories, filters, staged conflicts, line endings that Git may convert, ...) goes to
@@ -210,14 +210,18 @@ def _changed(root, places, commit, *, status=False):
         if re.search(rb"text|eol|crlf|binary", rules): raise AskGit("line ending rules")
         if listed != blob: raise AskGit("line endings")
         if same or _converts(root, common): continue
-        if seen == now: raise AskGit("line endings")  # Git does not look into the file
+        if seen[:3] == now[:3]: raise AskGit("line endings")  # Git does not look into the file
         names.add(name)
     return names, index, disk, tree
+
+
+def _is_link(path): return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)  # a junction too
 
 
 def _empty(folder):
     """Remove what is in `folder`, its `.git` last: until then Git still knows it."""
     for item in sorted(folder.iterdir(), key=lambda item: item.name == ".git"):
+        if _is_link(item): raise AskGit("link")  # it came after the look at the files; never follow it
         if item.is_dir(): _empty(item); item.rmdir(); continue
         try: item.unlink()
         except PermissionError: item.chmod(0o600); item.unlink()  # read-only, on Windows
@@ -240,14 +244,15 @@ def _add_worktree(root, target, base):
             files = {name: (path.read_bytes(), path.stat().st_mode) for name, path in _disk(target).items()}
             kept = {name: path.read_bytes() for name, path in _disk(admin).items()}
             if kept.pop("gitdir", b"").decode() == lines()["gitdir"] and (target / ".git").read_text(encoding="utf-8") == lines()["pointer"] and kept.keys() == {"HEAD", "ORIG_HEAD", "commondir", "index", "logs/HEAD"}:
-                _index(admin); _checkouts[key] = files, kept, done.stdout
+                _index(admin); _checkouts[key] = files, kept, sorted(path.relative_to(admin) for path in admin.rglob("*") if path.is_dir()), done.stdout
         except (AskGit, OSError, ValueError, IndexError, struct.error): pass  # not one to copy; Git's answer stands
         return done
     if any(_read(one / "gitdir").decode("utf-8") == lines()["gitdir"] for one in (common / "worktrees").glob("*")): raise AskGit("registered")
-    _outside_values(root); files, kept, out = _checkouts[key]; mine = []
+    _outside_values(root); files, kept, folders, out = _checkouts[key]; mine = []
     try:
         for folder in (admin, target): folder.parent.mkdir(parents=True, exist_ok=True); folder.mkdir(); mine.append(folder)  # fails for the second of two callers
-        (admin / "logs").mkdir(); (admin / "locked").write_bytes(b"initializing")
+        for folder in folders: (admin / folder).mkdir()  # `logs`, and an empty `refs` from newer versions of Git
+        (admin / "locked").write_bytes(b"initializing")
         (admin / "gitdir").write_bytes(lines()["gitdir"].encode()); (target / ".git").write_bytes(lines()["pointer"].encode())
         for name, (data, mode) in files.items():
             (target / name).parent.mkdir(parents=True, exist_ok=True); (target / name).write_bytes(data)
@@ -261,7 +266,7 @@ def _add_worktree(root, target, base):
 
 
 def _remove_worktree(root, target):
-    if target.is_symlink() or getattr(target.lstat(), "st_file_attributes", 0) & 0x400: raise AskGit("link")
+    if _is_link(target): raise AskGit("link")
     own, common, _ = _places(root); there, shared, _ = _places(target)
     if own != common or shared.resolve() != common.resolve() or there.parent != common.resolve() / "worktrees": raise AskGit("worktree")
     if (there / "gitdir").read_text(encoding="utf-8").strip() != (target.resolve() / ".git").as_posix(): raise AskGit("moved")
