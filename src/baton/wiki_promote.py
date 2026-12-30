@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .contracts import HarnessError, canonical_path, digest, identifier, overlaps
+from .contracts import HarnessError, canonical_path, digest, identifier, overlaps, spelled_path
 from .isolation import git
 from .memory import MemoryStore
 from .wiki import Wiki
@@ -57,8 +57,8 @@ def cleanup_task(root, topic, task_id, providers, *, assurance=None, path=None, 
     from .knowledge_use import topic_notes
     identifier(task_id)
     folder = original_folder(root)[0]
-    path = canonical_path(Path(root), path or f"{DRAFTS}/{task_id}.md")
-    if not path.endswith(".md") or overlaps(path, wiki_folder(folder)[0]): raise HarnessError("wiki_draft_path_not_allowed")
+    path = spelled_path(Path(root), path or f"{DRAFTS}/{task_id}.md")
+    if not canonical_path(Path(root), path).endswith(".md") or overlaps(path, wiki_folder(folder)[0]): raise HarnessError("wiki_draft_path_not_allowed")
     # An older file there would later be shown in place of what this Task wrote.
     if (folder / path).exists(): raise HarnessError("wiki_draft_exists")
     pins, left = topic_notes(root, topic, home=home)
