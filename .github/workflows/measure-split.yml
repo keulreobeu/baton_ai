@@ -36,5 +36,5 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.temp }}" = d ]; then export TEMP='D:\t' TMP='D:\t'; mkdir -p /d/t; fi
-          s=$(date +%s); code=0; python -X utf8 scripts/verify_environment.py ${{ matrix.args }} > out.txt || code=$?
+          s=$(date +%s); code=0; python -X utf8 scripts/verify_environment.py --base HEAD ${{ matrix.args }} > out.txt || code=$?
           echo "RESULT ${{ matrix.args }} temp=${{ matrix.temp }} seconds=$(( $(date +%s) - s )) code=$code $(tail -n1 out.txt)"; exit $code
