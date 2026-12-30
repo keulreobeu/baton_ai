@@ -1,7 +1,7 @@
 """POLICY-001: the local page with progress, scores, token counts and the inbox.
 
-It listens on 127.0.0.1 under a random address and never registers a Task, starts a model,
-merges or pushes. An answer goes through the same function as `baton inbox`.
+It listens on 127.0.0.1 under a random address and never starts a model, merges or pushes. It registers
+Tasks only when a person approves the shown plan of a group. An answer goes through the same function as `baton inbox`.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import webbrowser
 
-from . import assurance, inbox, rd
+from . import assurance, group, inbox, rd
 from .contracts import HarnessError, identifier
 from .http_helpers import MAX_REQUEST_BYTES, STATIC_ROOT, LocalPageHandler, discard_rejected_body
 from .isolation import process_alive
@@ -89,7 +89,7 @@ def state(store, experiments, by):
     rows.sort(key=lambda row: row["state"] in TERMINAL)  # stable: the rest keeps its priority order
     trials = [experiments.get(name) for name in experiments.names()]
     usage, lost = token_counts(store.directory), unrecorded(store)
-    return {"by": by, "pending": inbox.pending(store), "pending_experiments": rd.pending(experiments),
+    return {"by": by, "pending": inbox.pending(store), "pending_experiments": rd.pending(experiments), "groups": [group.describe(store, name) for name in reversed(group.names(store))],
             "tasks": [_task(row, usage, lost) for row in rows[:SHOWN_TASKS]], "tasks_hidden": max(0, len(rows) - SHOWN_TASKS),
             "experiments": [_experiment(row) for row in trials]}
 
@@ -151,7 +151,7 @@ class _Handler(LocalPageHandler):
         if body is None:
             self._json(400, {"error": "요청 형식이 올바르지 않습니다."}); return
         self._reply(lambda: inbox.respond(self.server.store, self.server.experiments, by=self.server.by, task=body.get("task"),
-                                          experiment=body.get("experiment"), choice=body["answer"], token=body["token"], text=body.get("text")))
+                                          experiment=body.get("experiment"), group=body.get("group"), choice=body["answer"], token=body["token"], text=body.get("text")))
 
     def _body(self):
         try:
@@ -161,7 +161,7 @@ class _Handler(LocalPageHandler):
         except (ValueError, OSError, RecursionError):
             return None
         names = {"answer", "token"}
-        if not isinstance(value, dict) or set(value) not in (names | {"task"}, names | {"task", "text"}, names | {"experiment"}): return None
+        if not isinstance(value, dict) or set(value) not in (names | {"task"}, names | {"task", "text"}, names | {"experiment"}, names | {"group"}): return None
         return value if all(isinstance(item, str) and item for item in value.values()) else None
 
     def _reply(self, work):

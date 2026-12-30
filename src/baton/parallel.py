@@ -125,6 +125,37 @@ def _leased(store):
     return {("task", name) for name, pid in tasks if process_alive(pid)} | {("rd", row["id"]) for row in experiments if process_alive(row["pid"])}
 
 
+class _Together:
+    """Puts the Tasks of groups together beside the runs, one step at a time and without taking a place."""
+    def __init__(self, runner):
+        from .orchestrator import Orchestrator
+        self.runner = Orchestrator(runner.store, runner.providers, queue_checks=True)
+        self.runner.control = lambda task, lease: "worker_stopped" if self.halted.is_set() else Orchestrator.control(self.runner, task, lease)
+        self.thread, self.halted, self.fresh, self.error = None, threading.Event(), True, None
+
+    def _work(self):
+        from .group_run import advance
+        try:
+            if advance(self.runner, lambda: "cancel" if self.halted.is_set() else None): self.fresh = True
+        except BaseException as exc: self.error = exc
+
+    def busy(self): return self.thread is not None and self.thread.is_alive()
+
+    def go_on(self):
+        """Start the next step. True while one is at work."""
+        from .group_run import due
+        if self.error: raise self.error
+        if self.busy(): return True
+        if not self.fresh or not due(self.runner.store): return False
+        self.fresh = False
+        self.thread = threading.Thread(target=self._work, name="baton-groups", daemon=True); self.thread.start()
+        return True
+
+    def halt(self):
+        self.halted.set()
+        if self.thread: self.thread.join(STOP_SECONDS)
+
+
 class _Pool:
     def __init__(self, runner, limit, once, start):
         from .rd import Experiments
@@ -134,6 +165,8 @@ class _Pool:
         self.last = "rd"
 
     def reap(self):
+        """Note the runs that ended. True when there were any."""
+        before = len(self.runs)
         for key, (process, attempt) in list(self.runs.items()):
             code = process.poll()
             if code is None: continue
@@ -148,12 +181,13 @@ class _Pool:
                 self.held[key] = time.monotonic() + RETRY_SECONDS
                 print(f"BATON: {name} 실행을 시작하지 못했습니다(종료 코드 {code})." + ("" if self.once else f" {RETRY_SECONDS}초 뒤 다시 시도합니다."),
                       file=sys.stderr, flush=True)
+        return len(self.runs) < before
 
     def free(self, key, busy):
         return key not in busy and key not in self.tried and time.monotonic() >= self.held.get(key, 0)
 
     def next_task(self, busy):
-        from .quota_wait import still_valid
+        from .quota_wait import postponed, still_valid
         for item in self.store.tasks("READY"):
             name = item["id"]
             if not self.free(("task", name), busy): continue
@@ -162,7 +196,7 @@ class _Pool:
                     self.tried.add(("task", name))
                     self.runner.run_if_possible(name)
                 continue
-            if still_valid(self.store, name) and self.store.startable(name): return name
+            if still_valid(self.store, name) and self.store.startable(name) and not postponed(self.store, name): return name
         return None
 
     def next_experiment(self, busy):
@@ -210,15 +244,18 @@ def work(runner, limit, *, once=False, poll_seconds=2, options=(), start=None):
         try: stack.enter_context(execution_lock(store.root, "worker", "parallel"))
         except HarnessError as exc:
             raise HarnessError("parallel_worker_running" if str(exc) == "worker_busy" else str(exc)) from None
-        pool = _Pool(runner, limit, once, start)
+        pool, together = _Pool(runner, limit, once, start), _Together(runner)
         try:
             while True:
                 runner.maintain()
-                pool.reap()
+                if pool.reap() or not once: together.fresh = True
                 resume_due(store); pool.experiments.resume_due()
+                joining = together.go_on()
                 more = pool.fill()
-                if once and not more and not pool.runs: return store.tasks()
+                if once and not more and not pool.runs and not joining: return store.tasks()
                 pool.pause(poll_seconds)
         except KeyboardInterrupt:
+            together.halted.set()
             _stop_runs(pool, folder, stop_file)
+            together.halt()
             raise

@@ -175,6 +175,17 @@ class HandoffTests(unittest.TestCase):
                         self.assertNotIn(field, restored_task["task"]["execution"])
                 self.assertEqual((Path(restored["destination"]) / "src/a.py").read_bytes(), b"unfinished = (\r\n")
 
+    def test_a_restore_does_not_measure_the_files_of_the_receiving_checkout(self):
+        (self.root / "src/b.py").write_text("#" * 24_001, encoding="utf-8")
+        _git(self.root, "add", "."); _git(self.root, "commit", "-m", "large"); _git(self.root, "push", "origin", "main")
+        body = {**self.body, "task_id": "TASK-LARGE", "context_files": ["src/b.py"], "depends_on": ["TASK-WIP"]}
+        self.handoff.store.create(body); self.wip()
+        published = self.handoff.publish(self.handoff.backup("TASK-LARGE")["checkpoint"])
+        receiver = self.receiver()
+        result = receiver.restore(published["checkpoint"], expected_sha=published["commit_sha"])
+        self.assertEqual(result["status"], "restore_verified", result)
+        self.assertEqual(receiver.store.get(result["new_task_id"])["state"], "PAUSED")
+
     def test_remote_independent_restore_new_task_and_manual_edit_protection(self):
         self.wip()
         initial = _index_hash(self.root)

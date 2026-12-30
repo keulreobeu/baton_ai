@@ -179,6 +179,19 @@ class WorkerTests(ParallelFixture):
         with patch.object(rd, "ready_names", return_value=["EXP-1", "EXP-2"]): pool.fill()
         self.assertEqual(list(pool.runs), [("task", "A"), ("rd", "EXP-1")])
 
+    def test_the_exit_code_tells_of_tasks_that_did_not_get_through(self):
+        def row(name, state, attempt): return {"id": name, "state": state, "attempt": attempt}
+        old = [row("OLD", "BLOCKED", 1), row("NEW", "READY", 0)]
+        for options in ([], ["--parallel", "2"]):
+            for after, code in (([row("OLD", "BLOCKED", 1), row("NEW", "REVIEW_REQUIRED", 1)], 0), ([row("OLD", "BLOCKED", 1), row("NEW", "READY", 0)], 0),
+                                *(([row("OLD", "BLOCKED", 1), row("NEW", state, 1)], 3) for state in ("BLOCKED", "FAILED", "INTERRUPTED", "WAITING_FOR_PROVIDER")),
+                                ([row("OLD", "BLOCKED", 2), row("NEW", "REVIEW_REQUIRED", 1)], 3), ([*old[:1], row("ADDED", "FAILED", 1)], 3), ([*old[:1], row("NEW", "BLOCKED", 0)], 3)):
+                with self.subTest(options=options, after=after), patch.object(managed_cli, "Orchestrator") as runner, patch.object(managed_cli.ManagedStore, "tasks", return_value=old), \
+                        patch.object(parallel, "work", return_value=after), redirect_stdout(io.StringIO()) as out:
+                    runner.return_value.worker.return_value = after
+                    self.assertEqual(managed_cli.main(["worker", "--once", *options], workspace=self.root), code)
+                    self.assertEqual(json.loads(out.getvalue()), after)
+
     def test_the_limit_is_checked_and_one_is_the_plain_worker(self):
         for value in (0, 1, 5, True):
             with self.subTest(value=value), self.assertRaisesRegex(HarnessError, "invalid_parallel_limit"): self.work(value)

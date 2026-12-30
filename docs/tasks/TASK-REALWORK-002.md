@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-REALWORK-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 1
 specs = ["docs/specs/SDD-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/contracts.py", "src/baton/managed.py", "src/baton/rd.py", "s
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 
 [[verification]]
-command = "Windows CI와 독립 검토"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52733302760 (pull_request, headSha 25c2ae2): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
+tests_run = 1202
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-REALWORK-002.md"
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 ```
@@ -49,3 +54,4 @@ Windows에서 Task의 허용 경로를 소문자로 저장하고 그대로 작�
 - Linux 전체 테스트(e80d5a6): 1,132개 통과, 실패 0. 1개는 Windows 전용이라 건너뛰었다.
 
 - Linux에서 네 모듈(185개)과 `test_scope_path`, `test_managed_harness`, `test_rd`, `test_wiki_memory`, `test_handoff`, `test_harness`가 통과했다.
+- PR 44(`dc66793`)로 병합했고 Windows CI를 통과했다(`25c2ae2`, 3.11과 3.12 각 1,202개, 실패와 건너뜀 0).

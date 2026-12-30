@@ -336,6 +336,11 @@ def codex_usage(raw):
             "input_uncached": None if None in (total, cached) else total - cached - (written or 0)}
 
 
+# Codex may run commands, and a project's own rules (AGENTS.md) can tell it to commit finished work.
+NO_COMMIT = ("Leave every change uncommitted in this working folder. Do not commit, stash, reset, push or switch branches, "
+             "even if the rules of this project ask for it; the harness checks the files and commits them after a person approves.")
+
+
 class CodexCLIProvider:
     title = "Codex"
 
@@ -402,6 +407,7 @@ class CodexCLIProvider:
                     argv.extend(["--model", model])
                 argv.append("-")
             prompt = run_prompt(request.objective, request.context, request.objective_mode)
+            if sandbox == "workspace-write" and not request.review: prompt += "\n\n" + NO_COMMIT
             rc, stdout, stderr, stop = run_process(argv, cwd, prompt, request.timeout_seconds, should_stop,
                                                   env_remove=strip_env("codex"), on_stdout_line=collector.line, on_stream_error=collector.problem,
                                                   linger=LINGER_SECONDS)

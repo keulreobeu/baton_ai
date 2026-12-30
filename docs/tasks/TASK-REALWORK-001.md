@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-REALWORK-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 1
 specs = ["docs/specs/SDD-001.md"]
@@ -11,8 +11,13 @@ scope = ["README.md", "SETUP.md", "src/baton/cli.py", "src/baton/managed_cli.py"
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 
 [[verification]]
-command = "작업 1의 실제 실행"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52733302760 (pull_request, headSha 25c2ae2): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
+tests_run = 1202
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-REALWORK-001.md"
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 ```
@@ -58,6 +63,11 @@ Route C, L1. 기존 계약 안에서 고치는 작은 작업을 BATON 자신에�
 - 읽을 파일이 허용 경로 밖이거나 참고 파일이 한도를 넘는 요청은 실행할 때가 아니라 등록할 때 알린다.
 - 관련 테스트(`--stage checkpoint`)에서도 무효가 된 교차 검토를 다시 받을 수 있게 한다.
 - 비밀값 검사가 파일 전체가 아니라 새로 더한 줄을 보게 할지 검토한다. 보안 검사라 따로 다룬다.
+
+## 마무리
+
+10건을 모두 승인했고 PR 44(`dc66793`)로 병합했다. 병합 직전 커밋 `25c2ae2`가 Windows CI를 통과했다. 위의 세 가지 가운데 앞의 둘은
+[TASK-REALWORK-003](TASK-REALWORK-003.md)에서 고친다.
 
 ## 기록
 

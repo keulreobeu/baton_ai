@@ -21,6 +21,8 @@ GOOGLE_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIAL
               "GOOGLE_GEMINI_BASE_URL", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_VERTEX_BASE_URL")
 FILE_ONLY = ("\n\nEdit files with your file tools only. Do not run shell commands, tests or git; "
              "the harness runs the declared validation after you finish.")
+NO_COMMIT = ("\n\nLeave every change uncommitted in this working folder. Do not commit, stash, reset, push or switch branches, "
+             "even if the rules of this project ask for it; the harness checks the files and commits them after a person approves.")
 CLAUDE = ["-p", "--output-format", "json", "--tools", "{tools}", "--disallowedTools", "mcp__*", "--strict-mcp-config",
           "--setting-sources", "user", "--permission-mode", "{mode}", "--no-session-persistence"]
 AGY = ["--input-format", "stream-json", "--output-format", "stream-json", "--sandbox", "--mode", "{mode}"]
@@ -85,13 +87,15 @@ class Launches(unittest.TestCase):
         for name, review in ((n, r) for n in CLASSES for r in (False, True)):
             with self.subTest(name=name, review=review):
                 _, seen = self.run_one(name, {"_review": True} if review else {})
-                prompt = "Goal\n\nContext" + ("" if name == "codex" else "\n\n" + READ_ONLY if review else FILE_ONLY)
+                prompt = "Goal\n\nContext" + (("" if review else NO_COMMIT) if name == "codex" else "\n\n" + READ_ONLY if review else FILE_ONLY)
                 if name == "antigravity": prompt = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
                 self.assertEqual(seen["input"], prompt)
                 self.assertEqual(seen["removed"], tuple(sorted(BASE_ENV + (GOOGLE_ENV if name == "antigravity" else ()))))
                 self.assertEqual((seen["cwd"], seen["timeout"], seen["linger"]), (self.root, 600, 5))
                 self.assertEqual(seen["options"], ["env_remove", "linger", "on_stdout_line", "on_stream_error"])
         self.assertEqual(self.run_one("claude", {"execution": {"timeout_seconds": 7}})[1]["timeout"], 7)
+        for execution, note in (({"session_id": "s-1"}, NO_COMMIT), ({"sandbox": "read-only"}, "")):  # a resumed writer, and any reader
+            self.assertEqual(self.run_one("codex", {"execution": execution})[1]["input"], "Goal\n\nContext" + note)
 
     def test_objective_mode_removes_only_the_repeated_objective(self):
         packed = "Task specification (trusted local operator input):\n\nGoal\n\nAcceptance criteria: x"

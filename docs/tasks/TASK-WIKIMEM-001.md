@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/WIKIMEM-001.md"]
 plan = "docs/plans/swap-ports.md"
 adr = "docs/adr/ADR-SWAP-001.md"
-scope = ["README.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/specs/WIKIMEM-001.md", "docs/tasks/TASK-WIKIMEM-001.md", "docs/tasks/current.md", "docs/validation/wiki-memory.md", "docs/wiki-drafts/BATON-ARCHITECTURE.md", "docs/wiki-drafts/BATON-DECISIONS.md", "docs/wiki-drafts/BATON-GOAL.md", "docs/wiki-drafts/BATON-SDD.md", "docs/wiki/pages/.gitattributes", "docs/wiki/pages/WIKI-023BD50185C0688E.md", "docs/wiki/pages/WIKI-3FB53C0851E7BFA1.md", "docs/wiki/pages/WIKI-8E91442F159C0476.md", "docs/wiki/pages/WIKI-A6D8025A58AE5004.md", "src/baton/knowledge.py", "src/baton/knowledge_use.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/wiki.py", "src/baton/wiki_cli.py", "src/baton/wiki_contracts.py", "src/baton/wiki_home.py", "src/baton/wiki_promote.py", "tests/test_adapter_contract.py", "tests/test_wiki_memory.py"]
+scope = ["README.md", "docs/designs/user-decisions.md", "docs/plans/swap-ports.md", "docs/sdd/traceability.json", "docs/specs/WIKIMEM-001.md", "docs/tasks/TASK-WIKIMEM-001.md", "docs/tasks/current.md", "docs/validation/wiki-memory.md", "docs/wiki-drafts/BATON-ARCHITECTURE.md", "docs/wiki-drafts/BATON-DECISIONS.md", "docs/wiki-drafts/BATON-GOAL.md", "docs/wiki-drafts/BATON-SDD.md", "docs/wiki/pages/.gitattributes", "docs/wiki/pages/WIKI-023BD50185C0688E.md", "docs/wiki/pages/WIKI-3FB53C0851E7BFA1.md", "docs/wiki/pages/WIKI-8E91442F159C0476.md", "docs/wiki/pages/WIKI-A6D8025A58AE5004.md", "src/baton/knowledge.py", "src/baton/knowledge_use.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/wiki.py", "src/baton/wiki_cli.py", "src/baton/wiki_contracts.py", "src/baton/wiki_home.py", "src/baton/wiki_promote.py", "tests/test_adapter_contract.py", "tests/test_wiki_memory.py"]
 acs = ["WIKIMEM-001-AC-01", "WIKIMEM-001-AC-02", "WIKIMEM-001-AC-03", "WIKIMEM-001-AC-04", "WIKIMEM-001-AC-05", "WIKIMEM-001-AC-06", "WIKIMEM-001-AC-07", "WIKIMEM-001-AC-08", "WIKIMEM-001-AC-09", "WIKIMEM-001-AC-10", "WIKIMEM-001-AC-11", "WIKIMEM-001-AC-12"]
 ```
 
@@ -23,6 +23,7 @@ acs = ["WIKIMEM-001-AC-01", "WIKIMEM-001-AC-02", "WIKIMEM-001-AC-03", "WIKIMEM-0
 - 2026-12-30 (KST): 결정 카드 "위키 공유 메모리(PR 37)를 언제 main에 병합할까요?"에서 "Codex 검토 뒤 병합"을 골랐다. 지적이 있으면 고치고 Windows 테스트를 다시 통과한 뒤 병합한다.
 - 2026-12-30 (KST): 결정 카드 "Codex 지적대로 고친 목표 요약과 SDD 요약을 위키에 올릴까요?"에서 "둘 다 올리기"를 골라 게시했다.
 - 2026-12-30 (KST): PR 40 병합으로 `docs/specs/POLICY-001.md`가 바뀌어 목표와 주요 결정 요약이 빠졌다. 결정 카드에서 "둘 다 올리기"를 골라 고친 주요 결정과 같은 내용의 목표를 게시했다.
+- 2026-12-31 (KST): POLICY-001 개정 4와 `docs/sdd.md` 변경으로 요약 3개가 빠졌다. 결정 카드 "고친 위키 요약 3개(목표, 주요 결정, SDD 절차)를 올릴까요?"에서 "3개 모두 올리기"를 골라 게시했다. 채팅에서 정한 결정 2건도 주요 결정에 들어갔다.
 
 ## Route
 
@@ -49,8 +50,7 @@ AI 자동 선택(SELECT-001)과 `orchestrator.py`, `managed.py`, `managed_cli.py
 
 ## 남은 일
 
-- 대화에서 정한 내용 가운데 저장소에 없는 것의 정리
-- Codex 지적을 반영한 코드의 Windows CI
+- 사용자 PC에서 `baton wiki catalog` 실행. 실제 AI 작업에 지식을 넣어 보기
 
 ## 검증
 
