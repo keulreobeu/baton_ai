@@ -182,7 +182,7 @@ def _unchanged(c, name, member):
     """The group and the Task as they are now, or None when either was changed, paused or cancelled meanwhile."""
     row = groups._row(c, name); current = groups._member(c, member["id"])
     if (row["status"] != groups.RUNNING or row["control"] or current["lease"] or current["control"] or current["state"] != "REVIEW_REQUIRED"
-            or member["id"] in groups.collected(row) or digest(current["result"]) != digest(member["result"])): return None
+            or member["id"] in groups.collected(row) or current["hash"] != member["hash"] or digest(current["result"]) != digest(member["result"])): return None
     return row
 
 

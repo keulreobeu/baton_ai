@@ -260,6 +260,16 @@ class GroupTests(test_ladder.LadderTests):
         with patch.object(Orchestrator, "validate", edits): self.work()
         self.assertEqual(self.pending("G-a")["reason"], "changes_since_validation"); self.assertNotIn("src/a.py", self.files())
 
+    def test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence(self):
+        self.started(item("a"), item("b"), assurance="standard"); real = Orchestrator.validate
+        def raises(runner, task, tree, stop, **options):
+            done = real(runner, task, tree, stop, **options)
+            if task["task_id"] == "G-b" and "reviews" in str(tree): self.store.configure("G-b", assurance="strict")
+            return done
+        with patch.object(Orchestrator, "validate", raises): self.work()
+        self.assertEqual((self.states(), self.pending("G-b")["reason"]), ({"a": "COLLECTED", "b": "REVIEW_REQUIRED"}, "clean_check_not_passed"))
+        with self.assertRaisesRegex(HarnessError, "group_task_collected"): self.store.configure("G-a", assurance="strict")
+
     def test_a_pause_or_cancel_during_the_checks_moves_nothing(self):
         self.started(item("a"), item("b")); real = Orchestrator.validate
         for action, state in (("pause", "running"), ("cancel", "cancelled")):

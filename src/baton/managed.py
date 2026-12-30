@@ -691,6 +691,7 @@ class ManagedStore:
                     _require_orca_model(body["execution"])
             if assurance is not None:
                 from .assurance import raised
+                self._uncollected(c, r)  # it can no longer be checked again by itself
                 body = validate({**body, "execution": raised(body["execution"], assurance)}, self.root, saved=True)
                 route_change = {"assurance": assurance}
             safe(body)

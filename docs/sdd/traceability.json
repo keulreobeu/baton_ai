@@ -4470,7 +4470,8 @@
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_unclear_checks_changed_files_and_secrets_stop_one_task"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"}
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"}
         ]},
         {"id": "PARALLEL-001-AC-08", "tests": [
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_change_that_breaks_the_others_goes_back_once"},
