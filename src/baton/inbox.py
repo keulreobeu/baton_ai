@@ -32,7 +32,7 @@ def _exhausted(row):
     return row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]
 
 
-def _options(row, direct=False):
+def _options(row, direct=False, unverified=None):
     """(answers that can be given, {answer: why it cannot})"""
     state, result = row["state"], row["result"]
     if row["task"]["execution"].get("runtime") == "orca":
@@ -42,7 +42,7 @@ def _options(row, direct=False):
     if state == "REVIEW_REQUIRED":
         missing = ("validation_required" if result.get("validation_passed") is not True else
                    "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
-                   assurance.gap(row["task"], result) if direct or assurance.gap(row["task"], result) else
+                   assurance.gap(row["task"], result) or unverified if direct or assurance.gap(row["task"], result) else
                    "independent_review_required" if not result.get("review_evidence") else
                    "integration_evidence_required" if not result.get("integration_evidence") else None)
         return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
@@ -95,7 +95,8 @@ def _describe(store, row):
         files = None
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
     direct = assurance.direct(store.root, row)
-    answers, refused = _options(row, direct)
+    unverified = assurance.unverified(store.root, row) if direct else None
+    answers, refused = _options(row, direct, unverified)
     return {"task": row["id"], "state": row["state"], "reason": _reason(store, row),
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
@@ -113,7 +114,7 @@ def _describe(store, row):
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
-            "next_step": assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
+            "next_step": "validate" if unverified and refused.get("approve") == unverified else assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
             "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 
