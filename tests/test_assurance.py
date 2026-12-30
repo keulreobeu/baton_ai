@@ -1,11 +1,13 @@
 """POLICY-001: the level of a Task and the local page. Fake providers; no model is called."""
+import contextlib
 import http.client
+import io
 import json
 from pathlib import Path
 import threading
 from unittest.mock import patch
 
-from baton import assurance, dashboard, inbox, rd
+from baton import assurance, dashboard, inbox, managed_cli, rd
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
 from baton.isolation import git
@@ -454,6 +456,34 @@ class AssuranceTests(AutoReviewTests):
             row["auto_review"].update(status="passed", manifest_hash=assurance.manifest_hash(row["changed_files"], row["base_commit"]))
             c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
         with self.assertRaisesRegex(HarnessError, "clean_check_not_passed"): self.approve(task)
+
+    def test_a_checkpoint_asks_for_the_missing_review_only_when_told_to(self):
+        for level in ("standard", "strict"):
+            _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+            (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8"); self.log.clear()
+            with patch("baton.providers.create_providers", return_value={"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)}):
+                def call(*options):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out): code = managed_cli.main(["validate", task, "--stage", *options], workspace=self.root)
+                    return code, json.loads(out.getvalue())
+                code, shown = call("checkpoint")
+                self.assertEqual((code, self.log, shown["result"]["auto_review"]["status"], shown["review_missing"]), (0, [], "stale", {"next": "validate --stage checkpoint --review"}))
+                self.assertEqual(call("in_progress", "--review"), (2, {"status": "error", "error": "invalid_validation_stage"}))
+                code, shown = call("checkpoint", "--review")
+                self.assertEqual((code, self.roles(), shown["state"], shown["result"]["auto_review"]["status"]), (0, [("codex", "review")], "REVIEW_REQUIRED", "passed"))
+                self.assertNotIn("review_missing", shown)
+                call("checkpoint", "--review"); self.assertEqual(len(self.log), 1)  # the passed review still counts
+            if level == "strict": self.assertEqual(assurance.standing(shown["result"]["clean_check"], shown["result"]), "passed")
+            self.assertEqual(self.answered(task)["state"], "COMPLETED")
+        # Tests that fail ask no AI, and a Task without a review has none to repeat.
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS)); self.log.clear()
+        (Path(self.store.get(task)["worktree"]) / "tests/new.txt").write_text("by hand", encoding="utf-8")
+        with patch.object(Orchestrator, "validate", lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": 1}]):
+            Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}).verify(task, stage="checkpoint", review=True)
+        self.assertEqual((self.log, self.store.get(task)["state"]), ([], "FAILED"))
+        _, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        with self.assertRaisesRegex(HarnessError, "review_requires_assurance"): Orchestrator(self.store, {}).verify(task, stage="checkpoint", review=True)
+        self.assertEqual(self.store.get(task)["state"], "REVIEW_REQUIRED")
 
     def test_a_clean_check_proves_nothing_without_real_checks(self):
         run = Orchestrator.validate

@@ -52,6 +52,7 @@ class SetupDocsTests(unittest.TestCase):
 
     def test_first_install_can_end_before_project_policy_selection(self):
         setup = (ROOT / "SETUP.md").read_text(encoding="utf-8")
+        disk_anchor = "orca-작업-폴더의-디스크-선택"
         before_resume, resume = setup.split("\n## C. 기존 프로젝트 재개 및 PC 이동\n", 1)
         before_project, project = before_resume.split("\n## B. 프로젝트 시작 및 BATON 연결\n", 1)
         entry, install = before_project.split("\n## A. 최초 설치 및 환경 구성\n", 1)
@@ -82,6 +83,16 @@ class SetupDocsTests(unittest.TestCase):
         self.assertIn("`HANDOFF` 재개 요약, 관련 Task를 먼저 읽고", resume)
         self.assertIn("정책 변경 필요를 확인했거나 사용자가 재설정을 요청한 경우에만", resume)
         self.assertIn("Orca 작업 폴더의 디스크 선택", install)
+        self.assertIn("여러 프로젝트의 작업을 함께 모을 별도 폴더 한 곳으로 권장해 줘", prompt)
+        self.assertIn("경로가 길면 빌드나 테스트가 실패할 수 있으니 짧은 경로로 제안해 줘", prompt)
+        self.assertIn("**프로젝트 원본 폴더 밖의 한 곳**", install)
+        self.assertIn("프로젝트별로 정한 위치가 위의 전체 설정보다 우선한다", install)
+        self.assertIn("BATON이 Orca를 거치지 않고 만드는 격리 작업 폴더는 이 설정과 관계없이", install)
+        self.assertIn("`<저장소 폴더 이름>\\<작업 이름>`으로 나뉘어 생긴다", install)
+        self.assertIn("짧은 경로를 고른다", install)
+        self.assertIn(f"경로가 [A에서 고른 작업 폴더](#{disk_anchor}) 아래인지 확인한다", project)
+        self.assertIn(f"작업 폴더 위치도 새 PC의 드라이브에 맞춰 [다시 고른다](#{disk_anchor})", resume)
+        self.assertIn("프로젝트 폴더 밖의 한 곳에 모으고", (ROOT / "README.md").read_text(encoding="utf-8"))
 
     def test_preset_table_preserves_the_five_independent_choices(self):
         policies = (ROOT / "docs/setup-policies.md").read_text(encoding="utf-8")

@@ -667,7 +667,7 @@ class Handoff:
                 body["execution"] = {**{k: v for k, v in body["execution"].items() if k not in orca_fields}, "runtime": "local",
                                      "preferred_provider": "codex", "fallback_provider": "codex", "allow_fallback": False, "resume_session": False}
                 store = self.store
-                store.create(body)
+                store.create(body, restored=True)
                 # New managed attempt must use restored WIP, not prepare a clean base worktree.
                 with store.tx() as connection:
                     connection.execute("UPDATE managed_tasks SET worktree=? WHERE id=?", (str(destination), body["task_id"]))

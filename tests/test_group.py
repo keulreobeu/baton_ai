@@ -115,10 +115,12 @@ class GroupTests(test_ladder.LadderTests):
                  ("conflicting_scope", [a, {**b, "allowed_paths": ["docs/x.md"]}]), ("plan_paths_overlap", [a, {**b, "allowed_paths": ["src"]}]),
                  ("plan_test_required", [a, {**b, "validation": [{"argv": ["git", "diff", "--check"], "acs": ["AC1"]}]}]),
                  ("validation_command_not_allowed", [a, {**b, "validation": [{"argv": ["rm", "x"], "acs": ["AC1"]}]}]),
-                 ("changed_files_outside_scope", [a, {**b, "context_files": ["src/base.py"]}])]
+                 ("context_outside_scope", [a, {**b, "context_files": ["src/base.py"]}])]
         for code, tasks in cases:
             with self.subTest(code=code): self.refused(code, *tasks)
         self.assertEqual(self.refused("plan_field_not_allowed", a, {**b, "model": "x"}).where, "b: model")
+        (self.root / "src/base.py").write_text("x = 1\n" * 5000, encoding="utf-8"); git(self.root, "commit", "-am", "large")
+        self.refused("context_too_large", a, item("b", allowed_paths=["src/base.py", "tests/test_b.py"], context_files=["src/base.py"]))
         self.refused("plan_criterion_without_task", a, b, acceptance_criteria=["AC1", "AC2"], validation=[{"argv": CHECK, "acs": ["AC1", "AC2"]}])
         self.refused("group_test_required", a, b, validation=[{"argv": ["git", "diff", "--check"], "acs": ["AC1"]}])
         for changes in ({"limits": {"max_runs": 1}}, {"limits": {"runs": 9}}, {"assurance": "none"}, {"routing": {"author": "implement-local"}}, {"model": "x"}):

@@ -12,7 +12,7 @@ import time
 from .assurance import LEVELS, gap, standing, touched
 from .auto_review import manifest_hash
 from .contracts import HarnessError, digest, encode, identifier, overlaps, safe
-from .isolation import check_scope, git, process_alive
+from .isolation import check_context, git, process_alive
 from .ladder import attempt_limit, open_question
 
 MAX_TASKS, MIN_TASKS, MAX_REPLANS, RUNS_PER_TASK, MAX_RUNS = 8, 2, 2, 5, 400
@@ -153,7 +153,8 @@ def plan(body, items, root, kept=()):
                                            **{key: body["limits"][key] for key in LIMITS}}}, root)
             if not all(_inside(path, body["scope"]["allowed_paths"]) for path in task["scope"]["allowed_paths"]): raise PlanRefused("plan_path_outside_group")
             if not _tested(task["validation"]): raise PlanRefused("plan_test_required")
-            check_scope(task, task["context_files"])  # a run gets no other files
+            # A run gets no other files. Sizes count for the first plan only: a later one starts from the branch and not from this checkout.
+            check_context({**task, "depends_on": task["depends_on"] or [other["task_id"] for other in kept]}, root)
             task = _registration(task, root)
         except HarnessError as exc:
             exc.where = name; raise

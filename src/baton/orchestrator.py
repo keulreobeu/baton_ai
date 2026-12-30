@@ -1399,18 +1399,20 @@ class Orchestrator:
         }
         self.store.observe(task["task_id"], "record_ci_validation", observation)
 
-    def verify(self, task_id, *, base_sha=None, stage="task_complete"):
-        if stage not in {"in_progress", "checkpoint", "task_complete"}:  # CI-VTIER-001 AC-05
+    def verify(self, task_id, *, base_sha=None, stage="task_complete", review=False):
+        """`review` asks a checkpoint for the missing review and clean check too, as the full validation always does."""
+        if stage not in {"in_progress", "checkpoint", "task_complete"} or review and stage == "in_progress":  # CI-VTIER-001 AC-05
             raise HarnessError("invalid_validation_stage")
         from .runtime import execution_lock
         row = self.store.get(task_id)
+        if review and row["task"]["execution"].get("assurance") not in {"standard", "strict"}: raise HarnessError("review_requires_assurance")
         if row["lease"] and not self.store.validation_interrupted(row): raise HarnessError("worker_busy")
         with execution_lock(self.store.root, "task", task_id):
             target = Path(row["worktree"]) if row["worktree"] else self.store.directory / "worktrees" / task_id
             with execution_lock(self.store.root, "worktree", target.resolve()):
                 if base_sha is not None:
                     self._adopt_base(task_id, base_sha)
-                return self._verify(task_id, stage=stage)
+                return self._verify(task_id, stage=stage, review=review)
 
     def _adopt_base(self, task_id, base_sha):
         """Accept a Git-owner-prepared source; never checkout/rebase/reset here."""
@@ -1453,7 +1455,7 @@ class Orchestrator:
             c.execute("UPDATE managed_tasks SET state='FAILED',result=? WHERE id=?", (encode(result), task_id))
             self.store.event(c, task_id, "base_adopted", {"base_sha": base_sha, "previous_base": row["result"].get("base_commit")})
 
-    def _verify(self, task_id, *, stage="task_complete"):
+    def _verify(self, task_id, *, stage="task_complete", review=False):
         row = self.store.claim(task_id, validation_only=True)
         lease, task = row["lease"], row["task"]
         started = time.monotonic()
@@ -1493,7 +1495,7 @@ class Orchestrator:
                 opened = row["result"].get("ladder_due")
                 due = {"ladder_due": failure, **({"last_failure": opened} if passed and opened else {})}
                 if passed: self.store.update(task_id, lease, "VALIDATING", result=due); due = {}
-            if passed and stage == "task_complete":
+            if passed and (review or stage == "task_complete"):
                 done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
                                     lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
                 if done: return done

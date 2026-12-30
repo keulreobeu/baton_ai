@@ -100,7 +100,8 @@ _HELP = {
     "group resume": "Go on with a paused group; finished Tasks are not run again.",
     "group cancel": "Cancel every unfinished Task of a group for good; its branch stays.",
     "worker": "Keep starting the AI on ready Tasks outside Orca and on ready experiments; --once makes one pass "
-              "over all ready Tasks, Orca included, and at most one step of one experiment.",
+              "over all ready Tasks, Orca included, and at most one step of one experiment. "
+              "It then ends with 3 if a Task it started was blocked, failed or was stopped.",
 }
 
 
@@ -113,6 +114,18 @@ def _print_error(result):
     except UnicodeEncodeError:
         text = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     print(text)
+
+
+_STOPPED = {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}
+
+
+def _stopped(before, after):
+    """Whether a Task that was started between two lists of `store.tasks()` ended without a result, as `run` tells by its exit code."""
+    old = {row["id"]: (row["state"], row["attempt"]) for row in before}
+    def started(row):
+        state, attempt = old.get(row["id"], ("READY", 0))
+        return state == "READY" or row["attempt"] > attempt  # a Task of a removed AI is stopped without counting a try
+    return any(row["state"] in _STOPPED and started(row) for row in after)
 
 
 def main(argv=None, *, workspace=None):
@@ -179,6 +192,8 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress (it says how many slow tests it left out) or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task. In BATON's own repository "
                                 "a passed checkpoint is enough to approve a small change.")
+            s.add_argument("--review", action="store_true",
+                           help="With checkpoint, also ask for the cross review (and in strict the clean check) that these files lack. This may call the reviewing AI.")
     sub.add_parser("providers", help=_HELP["providers"])
     rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
     s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
@@ -341,10 +356,12 @@ def main(argv=None, *, workspace=None):
             result = store.create(submitted)
         elif args.command == "plan":
             from .managed import validate
+            from .isolation import check_context
             from .planning import build_plan
             values = read_json(args.request)
             safe(values)
             tasks = [validate(t, root, for_registration=True) for t in values["tasks"]]
+            for task in tasks: check_context(task, root)
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
         elif args.command == "routing":
             from .ladder import report
@@ -401,12 +418,15 @@ def main(argv=None, *, workspace=None):
         elif args.command == "run":
             with notify.watching(store): result = runner.run(args.task)
         elif args.command == "worker":
+            before = store.tasks()
             with notify.watching(store):
                 if args.parallel == 1: result = runner.worker(once=args.once)
                 else:
                     from .parallel import work
                     options = ["--state-dir", args.state_dir, *(["--codex-bin", args.codex_bin] if args.codex_bin else [])]
                     result = work(runner, args.parallel, once=args.once, options=options)
+            print(encode(result))
+            return 3 if _stopped(before, result) else 0
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":
@@ -430,14 +450,18 @@ def main(argv=None, *, workspace=None):
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate":
             from .orchestrator import deferred_tests
-            result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
+            result = runner.verify(args.task, base_sha=args.base, stage=args.stage, review=args.review)
             left = deferred_tests(result["result"].get("validation"))
             if left: result = {**result, "not_run": {"tests": left, "next": "validate --stage checkpoint"}}
+            elif args.stage == "checkpoint" and result["state"] == "REVIEW_REQUIRED":
+                from .assurance import next_step
+                if next_step(store.get(args.task)["task"], result["result"]) == "validate":
+                    result = {**result, "review_missing": {"next": "validate --stage checkpoint --review"}}
         if getattr(args, "table", False):
             from .observability import task_table
             print(task_table([result] if args.task else result))
         else: print(encode(result))
-        if isinstance(result, dict) and result.get("state") in {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}: return 3
+        if isinstance(result, dict) and result.get("state") in _STOPPED: return 3
         return 0
     except HarnessError as exc:
         from .routing import RouteBlocked
