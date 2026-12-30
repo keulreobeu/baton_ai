@@ -1296,8 +1296,7 @@ class Orchestrator:
         row = self.store.get(task_id)
         if row["lease"] or row["state"] in {"COMPLETED", "CANCELLED"} or row["control"] or not row["worktree"]:
             raise HarnessError("base_adoption_requires_idle_source")
-        if row["state"] == "INTERRUPTED" and not self.store.validation_interrupted(row):
-            raise HarnessError("validation_not_ready")  # the author was stopped halfway
+        if not self.store.author_finished(task_id): raise HarnessError("validation_not_ready")
         if steps.open_question(row["result"]): raise HarnessError("author_question")
         review = row["result"].get("review_runtime", {})
         external = row["result"].get("runtime", {})

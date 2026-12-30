@@ -233,6 +233,11 @@ class AssuranceTests(AutoReviewTests):
         put(state="READY"); self.store.claim(task); put(pid=999999999)
         self.assertIsNone(self.item(task)["next_step"])
         with self.assertRaisesRegex(HarnessError, "worker_busy"): self.again(task)
+        # Queued again, the author still has to run: nothing may check the half-written files instead.
+        self.answered(task, "recover"); head = git(self.root, "rev-parse", "HEAD").strip()
+        for start in (lambda: self.again(task), lambda: Orchestrator(self.store, {}).verify(task, base_sha=head)):
+            with self.assertRaisesRegex(HarnessError, "validation_not_ready"): start()
+            self.assertEqual(self.store.get(task)["state"], "READY")
 
     def test_an_interrupted_validation_is_repeated_without_the_author(self):
         author = self.scripted("claude"); _, _, task = self.go(self.level("fast"), claude=author, codex=self.scripted("codex"))
@@ -250,6 +255,9 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((state, self.item(task)["next_step"]), ("INTERRUPTED", None))
         with self.assertRaisesRegex(HarnessError, "validation_not_ready"): self.again(task)
         with self.assertRaisesRegex(HarnessError, "validation_not_ready"): Orchestrator(self.store, {}).verify(task, base_sha=git(self.root, "rev-parse", "HEAD").strip())
+        self.answered(task, "retry")
+        with self.assertRaisesRegex(HarnessError, "validation_not_ready"): self.again(task)
+        self.assertEqual(self.store.get(task)["state"], "READY")
 
     def fast(self, name="tests/new.txt", data=b"x\n", **body):
         class Writes(Scripted):

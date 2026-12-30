@@ -1219,7 +1219,6 @@ class ManagedHarnessTests(unittest.TestCase):
         runner = self.runner()
         self.assertEqual(runner.run("TASK-ONE")["state"], "REVIEW_REQUIRED")
         with patch("baton.wiki_cli.assess", side_effect=AssertionError("assess must not run")):
-            self.store.prepare_validation("TASK-ONE")
             lease = self.store.claim("TASK-ONE", validation_only=True)["lease"]
             runner.finish("TASK-ONE", lease, "REVIEW_REQUIRED", validation_passed=True, validation_status="not_run")
         self.assertEqual(self.store.get("TASK-ONE")["result"]["wiki"]["reason"], "validation_not_run")

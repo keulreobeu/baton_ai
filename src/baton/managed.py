@@ -420,7 +420,7 @@ class ManagedStore:
         if (row["state"] == "READY" or validation_only) and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
         with self.tx() as c:
             r = self.row(c, task)
-            if validation_only and r["state"] != "READY":  # one step: a refused start leaves the Task as it was
+            if validation_only:  # one step: a refused start leaves the Task as it was, and a queued author run stays one
                 self._prepare_validation(c, r); r = self.row(c, task)
             if r["state"] != "READY":
                 raise HarnessError("task_not_ready")
@@ -710,19 +710,21 @@ class ManagedStore:
         from .isolation import process_alive
         return not r["control"] and json.loads(r["body"])["execution"].get("runtime") != "orca" and not process_alive(r["pid"])
 
+    def _author_finished(self, c, r):
+        """Whether the files may be checked as they are: no author is at work, was stopped halfway or is still to run."""
+        if not r["worktree"]: return False
+        idle = not r["lease"] and not r["control"] and r["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}
+        return idle or self._repeatable(c, r)
+
+    def author_finished(self, task):
+        with self.tx() as c: return self._author_finished(c, self.row(c, task))
+
     def validation_interrupted(self, row):
         """An interrupted `validate` can be repeated without running the author again."""
         with self.tx() as c: return bool(row["worktree"]) and self._repeatable(c, self.row(c, row["id"]))
 
-    def prepare_validation(self, task):
-        with self.tx() as c: self._prepare_validation(c, self.row(c, task))
-        return self.get(task)
-
     def _prepare_validation(self, c, r):
-        again = self._repeatable(c, r)
-        if (not r["worktree"] or not again and (r["lease"] or r["control"]
-                or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"})):
-            raise HarnessError("worker_busy" if r["lease"] else "validation_not_ready")
+        if not self._author_finished(c, r): raise HarnessError("worker_busy" if r["lease"] else "validation_not_ready")
         elapsed = r["elapsed"] + (max(0, time.time() - r["started"]) if r["lease"] else 0)
         if elapsed >= json.loads(r["body"])["execution"]["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
         if open_question(json.loads(r["result"])): raise HarnessError("author_question")

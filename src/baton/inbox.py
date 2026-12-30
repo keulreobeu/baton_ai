@@ -105,6 +105,8 @@ def _describe(store, row):
     direct = assurance.direct(store.root, row)
     unverified = assurance.unverified(store.root, row) if direct else None
     answers, refused = _options(row, direct, unverified)
+    step = (assurance.repeat(store.root, row) if unverified and refused.get("approve") == unverified or store.validation_interrupted(row) else
+            assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None)
     return {"task": row["id"], "state": row["state"], "reason": _reason(store, row),
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
@@ -124,7 +126,7 @@ def _describe(store, row):
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
-            "next_step": None if row["elapsed"] >= row["task"]["execution"]["total_timeout_seconds"] else assurance.repeat(store.root, row) if unverified and refused.get("approve") == unverified or store.validation_interrupted(row) else assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
+            "next_step": None if step != "new_task" and row["elapsed"] >= row["task"]["execution"]["total_timeout_seconds"] else step,  # no time is left to check
             "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 
