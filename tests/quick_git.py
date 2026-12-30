@@ -46,6 +46,7 @@ def _places(root):
     settings = _read(common / "config").lower() + _read(own / "config.worktree").lower()
     if re.search(rb"include|extensions|attributesfile|fsmonitor|worktree\s*=", settings): raise AskGit("settings")
     said = {}
+    if not re.search(rb"(?m)^\s*repositoryformatversion = 0\r?$", settings): raise AskGit("settings")
     for name in (b"bare", b"filemode"):  # as `git init` writes them, once; anything else needs Git's own reading
         lines = re.findall(rb"(?m)^\s*" + name + rb" = (true|false)$", settings.replace(b"\r", b""))
         if len(lines) != 1 or settings.count(name) != 1: raise AskGit("settings")
