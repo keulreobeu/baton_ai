@@ -138,6 +138,19 @@ class ReadsetTests(unittest.TestCase):
                                  [readset._real(target)] if recorded else [])
                 self.assertEqual("OUTPUT_OWNERSHIP_UNCERTAIN" in rec.partial_reasons, recorded)
 
+    def test_absence_and_listing_before_the_directory_was_made_stay_inputs(self):
+        """The same order holds for a missing name and a listing: a directory made later by the run may reuse the number."""
+        folder = self.root / "reused"; folder.mkdir()
+        name, inside = readset._canonical(folder), readset._canonical(folder / "x.cfg")
+        for moment, recorded in ((99.0, 1), (101.0, 0)):
+            with self.subTest(moment=moment):
+                rec = self.recorder()
+                rec._apply({"type": "dir_made", "id": [7, 1], "t": 100.0})
+                rec._apply({"type": "read", "path": inside, "absent": True, "born": None, "id": [7, 1], "t": moment})
+                rec._apply({"type": "listing", "path": name, "ok": True, "error": None, "born": None, "id": [7, 1], "t": moment, "entries": []})
+                rec.stop(); data = rec.as_dict()
+                self.assertEqual((len(data["repo_reads"]), len(data["listings"])), (recorded, recorded))
+
     def test_listing_of_directory_created_during_run_is_not_an_input(self):
         rec = self.recorder()
         time.sleep(0.1)  # beyond CREATED_MARGIN_SECONDS: clearly an output of this run

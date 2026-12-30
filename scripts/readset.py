@@ -798,8 +798,9 @@ class Recorder:
         if ident is None:
             return
         if self._is_child:
-            self._emit({"type": "dir_made", "id": _id_list(ident)})
+            self._emit({"type": "dir_made", "id": _id_list(ident), "t": _now()})
         else:
+            self._note_made(_now(), ident)
             self._owned_ids.add(ident)
 
     def _linked(self, link):
@@ -856,7 +857,7 @@ class Recorder:
                 with self._quiet():
                     parent_born, parent_id = _ancestor_stat(canonical)
                 found = seen[1] if seen else self._alias_of(path, canonical)
-                event = {"type": "read", "path": canonical, "via": via, "absent": True, "born": parent_born,
+                event = {"type": "read", "path": canonical, "via": via, "absent": True, "born": parent_born, "t": _now(),
                          "id": _id_list(parent_id), **self._alias_event(found)}
                 if precreate:
                     event["precreate"] = True
@@ -912,7 +913,7 @@ class Recorder:
                 exempt = born >= self._started_epoch
                 if exempt and not absent:
                     self._presumed.setdefault((canonical, ident), path)  # verified at stop (R1001)
-            elif absent and ident is not None and ident in self._owned_ids:
+            elif absent and ident is not None and ident in self._owned_ids and not self._read_before_made(ident, moment):
                 exempt = True  # no birth times (Linux): the nearest ancestor is the run's own directory
             else:
                 exempt = canonical in self._created and not self._read_before_made(canonical, moment)
@@ -1425,7 +1426,7 @@ class Recorder:
         self._record_read(path, section_only=self._section_depth.get(canonical, 0) > 0)
 
     def _listing(self, path, ok, entries, error=None, born=None, relayed=False, alias=None, links=_UNSET,
-                 ident=None):
+                 ident=None, moment=None):
         canonical = _canonical(path)
         if canonical is None:
             self._partial("PATH_UNNORMALIZABLE", path)
@@ -1440,7 +1441,7 @@ class Recorder:
                 born, ident = _born(canonical), _file_id(canonical)
             found = self._alias_of(path, canonical)
             self._emit({"type": "listing", "path": canonical, "ok": bool(ok), "error": error, "born": born,
-                        "id": _id_list(ident),
+                        "id": _id_list(ident), "t": _now(),
                         **self._alias_event(found),
                         "entries": sorted([[str(n), str(k)] for n, k in entries]) if ok else []})
             return
@@ -1448,7 +1449,8 @@ class Recorder:
         # run's own directory.
         if relayed:
             exempt = canonical in self._created or (born is not None and born >= self._started_epoch) or (
-                born is None and ident is not None and ident in self._owned_ids)  # no birth times (Linux)
+                born is None and ident is not None and ident in self._owned_ids
+                and not self._read_before_made(ident, moment))  # no birth times (Linux)
             self._keep_alias(alias, path, exempt, links=links)
         else:
             exempt = self._is_created(canonical)
@@ -2115,6 +2117,7 @@ class Recorder:
         elif kind == "dir_made":
             if _id_tuple(event.get("id")) is None:
                 raise ValueError("dir_made event without id")
+            self._note_made(event.get("t"), _id_tuple(event["id"]))
             self._owned_ids.add(_id_tuple(event["id"]))  # 14th review
         elif kind == "linked":
             if _id_tuple(event.get("id")) is None:
@@ -2134,7 +2137,7 @@ class Recorder:
         elif kind == "listing":
             self._listing(event["path"], event["ok"], event.get("entries", []), event.get("error"),
                           born=event.get("born"), relayed=True, alias=event.get("alias"),
-                          links=event.get("links", _UNSET), ident=_id_tuple(event.get("id")))
+                          links=event.get("links", _UNSET), ident=_id_tuple(event.get("id")), moment=event.get("t"))
         elif kind == "trust_store":
             self._trust_store = True
         elif kind == "exit":
