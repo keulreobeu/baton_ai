@@ -236,16 +236,16 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         self.assertIn("duplicate:tests.test_value.T.shared", result[0]["planner"]["executed_checks"][-1]["output"])
 
     def test_fast_batches_cover_every_test_once(self):
-        """VERIFY-LITE-001: the batches are the selection, dealt out in turn."""
+        """VERIFY-LITE-001: the batches are the selection, dealt out in turn, three for each batch that may run at once."""
         from baton.orchestrator import fast_batches
         for count, size in ((1, 4), (3, 4), (4, 4), (10, 4), (10, 1)):
             ids = ["tests.test_value.T.t%02d" % i for i in range(count)]
             batches = fast_batches(ids, size)
             self.assertEqual(sorted(i for b in batches for i in b), ids)
-            self.assertEqual(len(batches), min(count, size))
+            self.assertEqual(len(batches), min(count, size * 3))
             self.assertLessEqual(max(map(len, batches)) - min(map(len, batches)), 1)
         self.assertEqual(fast_batches([], 4), [])
-        self.assertEqual(fast_batches(["a" * 9, "b" * 9, "c" * 9], 1, limit=20), [["a" * 9, "b" * 9], ["c" * 9]])
+        self.assertEqual(fast_batches([c * 9 for c in "abcdef"], 1, limit=10), [[c * 9] for c in "adbecf"])
 
     def batched_runner(self, broken=None, meet=None):
         """Fake batches: each proves its own IDs; `broken(ids, record)` may spoil one."""
@@ -276,7 +276,7 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
             self.assertTrue(result[0]["planner"]["execution_complete"])
             runs = [c.args[0] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
             self.assertEqual(sorted(i for argv in runs for i in argv[6:]), ids)
-            self.assertEqual(len({argv[5] for argv in runs}), 3)
+            self.assertEqual(len({argv[5] for argv in runs}), 9)
             # A V2 selection over the argv bound splits, but its batches never overlap.
             modules = ["tests.test_%03d_%s" % (i, "x" * 200) for i in range(130)]
             self.plan.update(effective_tier="V2", selected_modules=modules, selected_ids=modules)

@@ -26,4 +26,6 @@ def commit_fixture(root, *config, branch=None, message="fixture"):
             _made["folder"] = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); atexit.register(_made["folder"].cleanup)
         kept = Path(_made["folder"].name, key)
         shutil.copytree(root / ".git", kept, ignore=shutil.ignore_patterns("*.sample")); _made[key] = kept
-    else: shutil.copytree(_made[key], root / ".git")
+    else:
+        shutil.copytree(_made[key], root / ".git")
+        git(root, "update-index", "-q", "--refresh")  # Git's record of the files is about the first repository's

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ast
 from datetime import date
+from functools import lru_cache
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -197,18 +198,24 @@ def test_reference(root, reference):
     require(isinstance(name, str) and name.startswith("tests/") and name.endswith(".py"), "INVALID_TEST_REFERENCE")
     require(isinstance(symbol, str) and re.fullmatch(r"[A-Za-z_]\w*\.test_\w+", symbol), "INVALID_TEST_REFERENCE")
     try:
-        tree = ast.parse(read(root, name))
+        skipped = _test_symbols(read(root, name)).get(symbol)
     except (SyntaxError, RecursionError):
         raise SddError("INVALID_TEST_SOURCE") from None
-    cls, method = symbol.split(".")
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == cls:
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name == method:
-                    decorators = node.decorator_list + child.decorator_list
-                    names = [ast.unparse(d).lower() for d in decorators]
-                    return not any(re.search(r"(?:^|\.)(?:skip|skipif|skipunless|expectedfailure)(?:\(|$)", s) for s in names)
-    raise SddError("MISSING_TEST")
+    if skipped is None:
+        raise SddError("MISSING_TEST")
+    return not skipped
+
+
+@lru_cache(maxsize=256)
+def _test_symbols(source):
+    """{"Class.test_method": whether it may be skipped}. Hundreds of references name the same few files, so the same text is parsed once."""
+    found = {}
+    for node in ast.parse(source).body:
+        for child in node.body if isinstance(node, ast.ClassDef) else ():
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test_"):
+                names = [ast.unparse(d).lower() for d in node.decorator_list + child.decorator_list]
+                found.setdefault(node.name + "." + child.name, any(re.search(r"(?:^|\.)(?:skip|skipif|skipunless|expectedfailure)(?:\(|$)", s) for s in names))
+    return found
 
 
 def required_level(name):

@@ -1,6 +1,8 @@
 """VERIFY-LITE-001 AC-07: what a V1 answers without Git is what the real Git answers. Needs the real Git, so V2, V3 and the CI run it."""
+from contextlib import closing
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import quick_git
+from tests.repository import commit_fixture
 
 QUESTIONS = [(*quick_git.DIFF, "HEAD"), ("ls-files", "--others", "-z"), ("status", "--porcelain"), ("rev-parse", "HEAD"), ("rev-parse", "--git-common-dir"),
              ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"),
@@ -100,11 +103,14 @@ class QuickGitTests(unittest.TestCase):
             try: mine = quick_git.answer(root, words)
             except quick_git.AskGit: given[words] = False; continue
             given[words] = True
-            self.assertEqual(self.plain(words, mine), self.plain(words, git(root, *words)), words)
+            mine, real = self.plain(words, mine), self.plain(words, git(root, *words))
+            if self.unseen and "diff" in words and not real: self.assertIn(mine, ([], [b"b.txt"])); continue
+            self.assertEqual(mine, real, words)
         return given
 
     def check(self, converts):
         for number, (name, (before, after, expected)) in enumerate(CASES.items()):
+            self.unseen = name == "same size and times"  # Git may miss this edit, the files do not
             with self.subTest(case=name, autocrlf=converts):
                 main = self.repository(f"{converts}{number}", before, converts); tree = self.temp / f"{converts}{number}-tree"
                 git(main, "worktree", "add", "--detach", str(tree))
@@ -140,6 +146,36 @@ class QuickGitTests(unittest.TestCase):
             for value, used in (("1", True), ("0", False), ("", False)):
                 with patch.dict(os.environ, {quick_git.FLAG: value}): quick_git.install()
                 self.assertIs(subprocess.run is quick_git.run, used); subprocess.run = quick_git.real_run
+
+
+class PreparationTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); self.addCleanup(temp.cleanup); self.temp = Path(temp.name).resolve()
+
+    def test_test_databases_do_not_wait_for_the_disk(self):
+        one = lambda c, name: c.execute("PRAGMA " + name).fetchone()[0]
+        with closing(sqlite3.connect(self.temp / "a.db", timeout=7)) as c:
+            self.assertEqual((one(c, "synchronous"), one(c, "journal_mode"), one(c, "busy_timeout")), (0, "memory", 7000))
+            with self.assertRaises(ZeroDivisionError), c: c.execute("CREATE TABLE t(x)"); c.commit(); c.execute("INSERT INTO t VALUES(1)"); 1 / 0
+            self.assertEqual(one(c, "user_version"), 0); self.assertEqual(c.execute("SELECT count(*) FROM t").fetchone()[0], 0)  # rolled back as ever
+            c.execute("PRAGMA journal_mode=WAL")
+        with closing(sqlite3.connect(self.temp / "a.db")) as c: self.assertEqual(one(c, "journal_mode"), "wal")
+        (self.temp / "b.db").write_bytes(b"not a database" * 100)
+        with closing(sqlite3.connect(self.temp / "b.db")) as c, self.assertRaises(sqlite3.DatabaseError): c.execute("SELECT 1 FROM sqlite_master")
+
+    def test_a_copied_repository_is_the_one_git_would_make(self):
+        made = []
+        for name in ("first", "copy"):
+            root = self.temp / name; (root / "sub").mkdir(parents=True); write("a.txt", b"one\n")(root); write("sub/b.txt", b"b\r\n")(root)
+            commit_fixture(root, ("user.name", "Offline"), ("user.email", "offline@example.invalid"), branch="main", message="made for this test")
+            self.assertEqual(git(root, "status", "--porcelain"), b""); git(root, "fsck", "--strict")
+            made.append((git(root, "rev-parse", "HEAD", "HEAD^{tree}"), git(root, "config", "--local", "--list"), git(root, "symbolic-ref", "HEAD")))
+        self.assertEqual(*made)
+        write("a.txt", b"two\n")(self.temp / "copy"); git(self.temp / "copy", "commit", "-qam", "2")
+        self.assertEqual(git(self.temp / "first", "rev-parse", "HEAD", "HEAD^{tree}"), made[0][0])
+        other = self.temp / "other"; other.mkdir(); write("a.txt", b"other\n")(other)
+        commit_fixture(other, ("user.name", "Offline"), ("user.email", "offline@example.invalid"), branch="main", message="made for this test")
+        self.assertEqual(git(other, "show", "HEAD:a.txt"), b"other\n")
 
 
 if __name__ == "__main__": unittest.main()
