@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import sqlite3
 import sys
 
 from . import notify
-from .cli import read_json
+from .cli import error_help, read_json
 from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
 from .orchestrator import Orchestrator
@@ -53,6 +54,17 @@ def _memory_argv(raw):
             return None
         index += 1 if "=" in raw[index] else 2
     return raw[index + 1:] if index < len(raw) and raw[index] == "memory" else None
+
+
+def _print_error(result):
+    """Print an error with its explanation, if it has one; as \\u escapes where the output cannot show Korean."""
+    message = error_help(result["error"])
+    if message: result = {**result, "message": message}
+    text = encode(result)
+    try: text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    print(text)
 
 
 def main(argv=None, *, workspace=None):
@@ -352,9 +364,9 @@ def main(argv=None, *, workspace=None):
             from .planning import request_field
             field = request_field(str(exc), submitted)
             if field: result["field"] = field
-        print(encode(result)); return 2
+        _print_error(result); return 2
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-        print(encode({"status": "error", "error": "invalid_input_or_storage"})); return 2
+        _print_error({"status": "error", "error": "invalid_input_or_storage"}); return 2
 
 
 if __name__ == "__main__":
