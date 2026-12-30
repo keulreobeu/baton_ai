@@ -263,6 +263,12 @@ class Promotion(Shared):
         with self.assertRaisesRegex(HarnessError, "knowledge_topic_empty"): wiki_promote.cleanup_task(self.root, "nothing", "X", ["claude"])
         self.note("one", topic="small")
         with self.assertRaisesRegex(HarnessError, "wiki_draft_path_not_allowed"): wiki_promote.cleanup_task(self.root, "small", "X", ["claude"], path="docs/wiki/pages/x.md")
+        # The name is judged as in promotion, and the Task keeps it as written.
+        import ntpath
+        if os.name != "nt":
+            with self.assertRaisesRegex(HarnessError, "wiki_draft_path_not_allowed"): wiki_promote.cleanup_task(self.root, "small", "X", ["claude"], path="docs/X.MD")
+        with patch("os.path.normcase", ntpath.normcase):
+            self.assertEqual(wiki_promote.cleanup_task(self.root, "small", "X", ["claude"], path="docs/Mine.MD")[0]["scope"]["allowed_paths"], ["docs/Mine.MD"])
         self.assertEqual(self.store.tasks(), [])
 
     # -- AC-09
