@@ -3739,11 +3739,19 @@
           "tests": [
             {
               "file": "tests/test_managed_harness.py",
-              "symbol": "ValidationPlannerIntegrationTests.test_slow_v1_tests_follow_the_quick_ones"
+              "symbol": "ValidationPlannerIntegrationTests.test_a_v1_leaves_slow_tests_to_the_check_before_an_approval"
             },
             {
               "file": "tests/test_managed_harness.py",
-              "symbol": "ValidationPlannerIntegrationTests.test_slow_test_names_exist"
+              "symbol": "ValidationPlannerIntegrationTests.test_samples_are_checked_against_the_places_that_call_git"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_the_real_planner_adds_what_is_owed"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_small_change_to_baton_itself_is_completed_by_one_approval"
             },
             {
               "file": "tests/test_ladder.py",

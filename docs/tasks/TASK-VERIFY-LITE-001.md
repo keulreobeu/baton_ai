@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
 plan = "docs/plans/verify-lite.md"
 adr = "docs/adr/ADR-VERIFY-LITE-001.md"
-scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/managed_cli.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "tests/test_ladder.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/orchestrator.py", "src/baton/assurance.py", "tests/git_sites.py", "tests/test_assurance.py", "tests/test_auto_review.py", "tests/test_rd.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/managed_cli.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "tests/test_ladder.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
 [[verification]]
@@ -92,11 +92,14 @@ Linux에서 `test_rd`의 프로세스 실행은 5,428번에서 3,828번으로 �
 고치기 전 코드로 다시 돌린 목록과 같다. 모두 `test_verification_shadow`, `test_readset`, `test_ci_plan`, `test_handoff_flow_cli`에 있다.
 고친 뒤의 PC 시간과 Windows CI는 아직 없다.
 
-## 빠른 테스트 먼저 (AC-06) — 2026-12-30
+## 검토 전에는 대표 14개만 (AC-06) — 2026-12-30
 
-PC에서 잰 테스트별 시간(PR 45 전, 실행기를 건너뛴 git)으로 계산하면 276개 가운데 빠른 쪽 146개가 약 1분 30초, 느린 쪽 130개가 약 5분 30초다.
-나눈 상태의 실측은 아직 없다.
+느린 세 모듈의 테스트는 83개다. Linux에서 이 83개가 git을 부르는 위치를 모두 기록하고, 그 위치를 전부 지나면서 시간이 짧은 14개를 골랐다.
+14개는 43초, 83개는 278초였다. 83개를 한 프로세스에서 돌리면 대표가 빠뜨린 위치가 없는지 함께 확인하며, 통과했다.
+
+첫 구현은 느린 테스트를 작업 실행 안에서 이어 돌렸고, 사용자의 다음 결정에 따라 대표 방식으로 바꿨다. 첫 구현의 독립 검토에서 나온 지적(그래프가 실패한 V2가
+V1이 남긴 모듈을 놓칠 수 있음, 중간)은 남긴 모듈을 Task에 기록하고 승인을 막는 것으로 반영했다.
 
 ## 남은 일
 
-rev 2를 넣은 뒤의 Windows CI와 사용자 PC의 V1 재측정. 둘 다 끝나기 전에는 verified로 올리지 않는다.
+rev 3을 넣은 뒤의 Windows CI와 사용자 PC의 V1 재측정. 둘 다 끝나기 전에는 verified로 올리지 않는다.

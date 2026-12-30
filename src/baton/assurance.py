@@ -94,6 +94,7 @@ def unverified(root, row):
     """
     from .orchestrator import baton_development_root
     if baton_development_root(root) is False: return None
+    if row["result"].get("deferred_modules"): return "related_tests_required"  # slow tests a V1 left out (VERIFY-LITE-001 AC-06)
     checks = row["result"].get("validation") or []
     planned = [check["planner"] for check in checks if isinstance(check, dict) and isinstance(check.get("planner"), dict)]
     passed = (len(planned) == 1 and planned[0].get("effective_tier") in {"V2", "V3"} and planned[0].get("actual_status") == "passed"

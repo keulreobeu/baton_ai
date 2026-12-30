@@ -19,6 +19,7 @@ from baton.isolation import git
 from baton.managed import ManagedStore, validate as validate_task
 from baton.managed_cli import main
 from baton.orchestrator import Orchestrator
+from tests import git_sites
 
 EVALUATE = '''import json, os, sys, time
 from pathlib import Path
@@ -61,6 +62,9 @@ class Critic:
                          "value": (Path(request.cwd) / "model/value.txt").read_text(encoding="utf-8")})
         cause = self.causes.pop(0) if self.causes else ("none" if "The score improved." in request.context else "hypothesis")
         return cause if isinstance(cause, ExecutionResult) else ExecutionResult(summary=cause if cause.startswith("{") or " " in cause else said(cause))
+
+
+setUpModule, tearDownModule = git_sites.watch()
 
 
 class RDTests(unittest.TestCase):

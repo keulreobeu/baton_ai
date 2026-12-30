@@ -12,7 +12,7 @@ from baton.execution import ExecutionResult
 from baton.isolation import git
 from baton.managed import validate
 from baton.orchestrator import Orchestrator
-from tests import test_provider_chain as chain_tests
+from tests import git_sites, test_provider_chain as chain_tests
 
 PASS = json.dumps({"verdict": "PASS", "findings": []})
 FINDING = {"file": "tests/new.txt", "line": 1, "problem": "empty input is not handled"}
@@ -47,6 +47,9 @@ class Scripted:
             self.writes += 1
             (Path(request.cwd) / "tests/new.txt").write_text(f"{self.name} {self.writes}", encoding="utf-8")
         return ExecutionResult(summary="author secret conversation")
+
+
+setUpModule, tearDownModule = git_sites.watch()
 
 
 class AutoReviewTests(chain_tests.ProviderChainTests):

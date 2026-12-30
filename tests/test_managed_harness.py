@@ -1,5 +1,6 @@
 """Offline acceptance: real Git worktrees and validation processes, fake model engines."""
 from copy import deepcopy
+import importlib
 import io
 import json
 import os
@@ -307,49 +308,77 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 self.assertEqual([c["exit_code"] == 0 for c in checks].count(True), 2)
                 self.assertIn(ids[4], result[0]["planner"]["executed_checks"][-1]["output"])
 
-    def test_slow_v1_tests_follow_the_quick_ones(self):
-        """VERIFY-LITE-001 AC-06: later, not together, not after a failure, and left out only on request."""
+    def test_a_v1_leaves_slow_tests_to_the_check_before_an_approval(self):
+        """VERIFY-LITE-001 AC-06: the samples run, the rest is owed until a V2 or V3 that holds it passes."""
+        from baton.orchestrator import SAMPLE_TESTS, settled_validation
+        sample = next(i for i in SAMPLE_TESTS if i.startswith("tests.test_rd."))
         quick, slow = ["tests.test_value.T.t%d" % i for i in range(3)], ["tests.test_rd.RDTests.t%d" % i for i in range(3)]
-        self.plan.update(selected_ids=quick + slow)
-        started = lambda process: [c.args[0][6:] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
-        validate = lambda broken=None, **more: self.run_validation(self.batched_runner(broken), stage="in_progress", target_base="b" * 40, **more)
-        with patch("baton.orchestrator.FAST_WORKERS", 2):
-            result, process = validate()
-            plan = result[0]["planner"]
-            self.assertEqual((result[0]["exit_code"], plan["actual_status"], plan["execution_complete"]), (0, "passed", True))
-            self.assertNotIn("deferred", plan)
-            self.assertEqual([sorted(i for b in started(process)[a:a + 2] for i in b) for a in (0, 2)], [quick, slow])
-            left = {"tests": 3, "modules": ["tests.test_rd"]}
-            def broken(batch, record):
-                if quick[1] not in batch: return 0
-                record.update(passed=[i for i in batch if i != quick[1]], failed=[quick[1]], failures=1, successful=False)
-                return 1
-            result, process = validate(broken)
-            self.assertEqual((result[0]["planner"]["actual_status"], result[0]["planner"]["deferred"]), ("failed", left))
-            self.assertEqual(sorted(i for b in started(process) for i in b), quick)
-            self.assertNotIn("required_tests_not_executed: tests.test_rd", str(result))
-            result, process = validate(quick=True)
-            self.assertEqual((result[0]["exit_code"], result[0]["planner"]["deferred"]), (0, left))
-            self.assertEqual(sorted(i for b in started(process) for i in b), quick)
-            # A failure among the slow ones counts, and with only slow ones there is nothing to leave out.
-            result, _ = validate(lambda batch, record: None if slow[0] in batch else 0)
-            self.assertEqual(result[0]["planner"]["actual_status"], "failed")
-            self.plan.update(selected_ids=slow)
-            result, process = validate(quick=True)
-            self.assertEqual((sorted(i for b in started(process) for i in b), "deferred" in result[0]["planner"]), (slow, False))
-            # The related tests before an approval leave nothing out.
-            self.plan.update(effective_tier="V2", selected_ids=quick + slow, selected_modules=quick + slow)
-            _, process = self.run_validation(self.batched_runner(), stage="checkpoint", target_base="b" * 40, quick=True)
-            self.assertEqual(started(process), [quick + slow])
+        stored = {"base_commit": "a" * 40, "metrics_run_id": "RUN-OFFLINE"}
+        self.orchestrator.store.get = lambda task: {"result": stored}
+        self.planner.inventory = lambda tree: {"modules": {"tests.test_rd": [sample, *slow], "tests.test_value": quick}}
+        ran = lambda process: sorted(i for c in process.call_args_list if c.args[0][3:4] == ["-c"] for i in c.args[0][6:])
+        def validate(stage="in_progress", broken=None):
+            result, process = self.run_validation(self.batched_runner(broken), stage=stage, target_base="b" * 40)
+            stored.update(settled_validation(result))
+            return result[0]["planner"], ran(process)
+        self.plan.update(selected_ids=[*quick, sample, *slow])
+        plan, tests = validate()
+        self.assertEqual((plan["actual_status"], plan["execution_complete"], tests), ("passed", True, sorted([*quick, sample])))
+        self.assertEqual(plan["deferred"], {"tests": 3, "modules": ["tests.test_rd"]})
+        self.assertEqual(stored["deferred_modules"], ["tests.test_rd"])
+        # A later V1 that selects none of them still owes them, and so does a V2 that fails.
+        self.plan.update(selected_ids=quick)
+        plan, _ = validate()
+        self.assertEqual(("deferred" in plan, stored["deferred_modules"]), (False, ["tests.test_rd"]))
+        self.plan.update(effective_tier="V2", selected_modules=quick)
+        validate("checkpoint", lambda batch, record: None)
+        self.assertEqual(stored["deferred_modules"], ["tests.test_rd"])
+        # The planner is told to add them, whatever the graph selects this time.
+        validate("checkpoint")
+        self.assertEqual(self.calls[-1][1]["required"], sorted([sample, *slow]))
+        self.assertEqual(stored["deferred_modules"], [])
+        validate("checkpoint")
+        self.assertNotIn("required", self.calls[-1][1])
+        # A test that failed last time runs, and nothing is left when nothing else would run.
+        self.plan.update(effective_tier="V1", selected_ids=[*quick, *slow])
+        stored["last_failure"] = {"kind": "tests", "names": [slow[1]]}
+        self.assertEqual(validate()[1], sorted([*quick, slow[1]]))
+        stored["last_failure"] = None; self.plan.update(selected_ids=slow)
+        plan, tests = validate()
+        self.assertEqual(("deferred" in plan, tests), (False, slow))
 
-    def test_slow_test_names_exist(self):
-        from baton.orchestrator import MAIN_PATH_TESTS, SLOW_TESTS
-        root = Path(__file__).resolve().parents[1]
-        for name in SLOW_TESTS: self.assertTrue((root / (name.replace(".", "/") + ".py")).is_file(), name)
-        for name in MAIN_PATH_TESTS:
-            module, _, test = name.rsplit(".", 2)
+    def test_the_real_planner_adds_what_is_owed(self):
+        """Also without any answer of the graph: `choose` keeps every module of a required test in a V2."""
+        from scripts import ci_plan
+        inv = {"complete": True, "count": 3, "modules": {"tests.test_notify": ["tests.test_notify.T.a"], "tests.test_rd": ["tests.test_rd.T.a", "tests.test_rd.T.b"]}}
+        inv["tests"] = {i: {"file": i.rsplit(".", 2)[0].replace(".", "/") + ".py"} for ids in inv["modules"].values() for i in ids}
+        chosen = lambda required: ci_plan.choose("checkpoint", ["src/baton/notify.py"], inv, {"complete": False, "selected": []}, required)
+        self.assertEqual((chosen(())["effective_tier"], chosen(())["selected_modules"]), ("V2", ["tests.test_notify"]))
+        self.assertEqual(chosen(["tests.test_rd.T.a"])["selected_ids"], ["tests.test_notify.T.a", "tests.test_rd.T.a", "tests.test_rd.T.b"])
+
+    def test_samples_are_checked_against_the_places_that_call_git(self):
+        from baton.orchestrator import SAMPLE_TESTS, SLOW_TESTS
+        from tests import git_sites
+        for name in SAMPLE_TESTS:
+            module, case, test = name.rsplit(".", 2)
             self.assertIn(module, SLOW_TESTS)
-            self.assertIn("    def " + test + "(self", (root / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+            self.assertTrue(callable(getattr(getattr(importlib.import_module(module), case), test, None)), name)
+        sites = {"a": {"x", "y"}, "b": {"y", "z"}, "c": {"z"}}
+        self.assertEqual(git_sites.missing(sites, ["a"]), {"z": "c"})
+        self.assertEqual(git_sites.missing(sites, ["a", "c"]), {})
+        self.assertIsNone(git_sites.missing(sites, ["a", "d"]))  # part of the suite proves nothing
+        # The hook itself: a real call from the product, as this system reports it.
+        from types import SimpleNamespace
+        from baton.runtime import assert_no_external_assignment
+        saved = dict(git_sites._state); seen = dict(git_sites._sites)
+        start, _ = git_sites.watch(); start()
+        try:
+            with self.assertRaisesRegex(HarnessError, "git_operation_failed"):  # not a repository
+                assert_no_external_assignment(SimpleNamespace(root=self.root), "TASK-NONE")
+        finally:
+            mine = git_sites._sites.pop(self.id(), set()); hooked = git_sites._state["hooked"]
+            git_sites._state.update(saved, hooked=hooked); git_sites._sites.clear(); git_sites._sites.update(seen)
+        self.assertEqual([place.split(":")[:2] for place in mine], [["rev-parse runtime.py", "assert_no_external_assignment"]])
 
     def slow_batches(self):
         """Two real 60 s tests that each leave a file when they start."""
@@ -984,7 +1013,6 @@ class ManagedHarnessTests(unittest.TestCase):
                              "--stage", "in_progress"], workspace=self.root)
             fast = json.loads(out.getvalue())
             self.assertEqual(code, 0)
-            self.assertNotIn("not_run", fast)
             self.assertEqual(fast["state"], "REVIEW_REQUIRED")
             with redirect_stdout(io.StringIO()) as out:
                 code = main(["--state-dir", ".local_runtime/harness-managed", "validate", "--task", "TASK-ONE"],
