@@ -10,6 +10,10 @@
 
 7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고친다.
 
+## 실제 작업에서 나온 불편 고치기
+
+[TASK-REALWORK-003](TASK-REALWORK-003.md) in_progress. 실행할 수 없는 요청을 등록할 때 거절하고, 관련 테스트만으로 교차 검토를 다시 받고, worker가 막힌 작업을 종료 코드로 알린다. Windows CI가 남았다.
+
 ## API 보관함 일원화
 
 [TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 from baton.contracts import HarnessError
-from baton.managed import validate
+from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
 from baton.planning import request_field
 from baton.routing import profile_path
@@ -80,6 +80,35 @@ class RequestFieldTests(unittest.TestCase):
             (changed(scope={}), "invalid_task", "scope.allowed_paths"),
             (changed(scope="src"), "invalid_task", "scope"),
         ])
+
+    def test_context_that_every_run_would_refuse_is_refused_at_registration(self):
+        store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
+        (self.root / "src/data").mkdir(parents=True); (self.root / "docs").mkdir()
+        (self.root / "src/small.py").write_text("x = 1\n", encoding="utf-8")
+        for name in ("one", "two"): (self.root / f"src/{name}.py").write_text("#" * 20_000, encoding="utf-8")
+        (self.root / "src/big.py").write_text("#" * 24_001, encoding="utf-8")
+        for number, (values, code, field) in enumerate((
+            ({"context_files": ["docs/a.md"]}, "context_outside_scope", "context_files"),
+            ({"context_files": ["src/data/a.py"]}, "sensitive_context_path", "context_files"),
+            ({"context_files": ["src/a.exe"]}, "context_not_code", "context_files"),
+            ({"context_files": ["src/big.py"]}, "context_too_large", "context_files"),
+            ({"context_files": ["src/missing.py", "src/one.py", "src/two.py"]}, "context_too_large", "context_files"),
+            ({"objective": "x" * 32_001}, "context_too_large", None))):
+            body = changed(task_id=f"TASK-{number}", **values)
+            with self.subTest(code=code, number=number):
+                with self.assertRaises(HarnessError) as caught: store.create(body)
+                self.assertEqual((str(caught.exception), request_field(code, body)), (code, field))
+                request = self.root / "plan.json"; request.write_text(json.dumps({"objective": "plan", "tasks": [body]}), encoding="utf-8")
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out): self.assertEqual(main(["plan", "--request", str(request)], workspace=self.root), 2)
+                self.assertEqual(json.loads(out.getvalue())["error"], code)
+        self.assertEqual(store.tasks(), [])
+        # A file that is not there yet, and sizes that an earlier Task may still change, are left to the run.
+        store.create(changed(context_files=["src/small.py", "src/missing.py"]))
+        store.create(changed(task_id="TASK-LATER", depends_on=["TASK-ONE"], context_files=["src/big.py"]))
+        # The same request again is no new registration, whatever the file has become.
+        (self.root / "src/small.py").write_text("#" * 24_001, encoding="utf-8")
+        store.create(changed(context_files=["src/small.py", "src/missing.py"]))
 
     def test_the_limit_outside_its_range_is_named(self):
         for key, cap in (("max_attempts", 5), ("timeout_seconds", 7200), ("total_timeout_seconds", 14400)):

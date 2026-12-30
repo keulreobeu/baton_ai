@@ -114,7 +114,8 @@
     "docs/tasks/TASK-REALWORK-001.md",
     "docs/tasks/TASK-SELECT-001.md",
     "docs/tasks/TASK-WIKIMEM-001.md",
-    "docs/tasks/TASK-REALWORK-002.md"
+    "docs/tasks/TASK-REALWORK-002.md",
+    "docs/tasks/TASK-REALWORK-003.md"
   ],
   "features": [
     {
@@ -2617,6 +2618,10 @@
           "tests": [
             {
               "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_checkpoint_asks_for_the_missing_review_only_when_told_to"
+            },
+            {
+              "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_findings_the_author_ignored_stay_open"
             },
             {
@@ -2779,6 +2784,10 @@
         {
           "id": "POLICY-001-AC-11",
           "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_checkpoint_asks_for_the_missing_review_only_when_told_to"
+            },
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_a_small_change_to_baton_itself_is_completed_by_one_approval"

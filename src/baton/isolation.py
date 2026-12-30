@@ -164,6 +164,35 @@ def check_scope(task, changes):
             raise HarnessError("changed_files_outside_scope")
 
 
+def _context_path(task, root, name):
+    """The file behind one context name, once its path alone allows it to be shown."""
+    check_scope(task, {name: "context"})
+    p = (root / name).resolve()
+    if not p.is_relative_to(root.resolve()) or p.suffix.lower() not in {".py", ".js", ".css", ".html", ".md", ".json", ".toml"}:
+        raise HarnessError("context_not_code")
+    if any(part.lower() in {"data", "raw", "logs", "credentials", ".local_runtime"} for part in p.relative_to(root).parts):
+        raise HarnessError("sensitive_context_path")
+    return p
+
+
+def check_context(task, root):
+    """Refuse at registration what `pack_context` would refuse at every start of the Task.
+
+    Sizes are those of the files as they are now, so a Task that waits for others is not measured:
+    they may still change its files. A missing or unreadable file is left to the run.
+    """
+    root = Path(root).resolve()
+    for name in task["context_files"]:
+        try: _context_path(task, root, name)
+        except HarnessError as exc:
+            raise HarnessError("context_outside_scope" if str(exc) == "changed_files_outside_scope" else str(exc)) from None
+    if task["depends_on"]: return
+    present = [name for name in task["context_files"] if (root / name).is_file()]
+    try: pack_context({**task, "context_files": present}, root)
+    except ValueError as exc:  # also a HarnessError, or text that is not UTF-8
+        if str(exc) == "context_too_large": raise
+
+
 def pack_context(task, root, previous=None, *, keys=False):
     """`keys` tells an author which API keys are registered, by name only (VAULT-001 REQ-03)."""
     sections = ["Task specification (trusted local operator input):", task["objective"],
@@ -177,12 +206,7 @@ def pack_context(task, root, previous=None, *, keys=False):
         # Keep only bounded previous diagnostics. Never forward raw provider logs.
         sections.append("Prior validation/failure: " + str(previous)[:4000])
     for name in task["context_files"]:
-        check_scope(task, {name: "context"})
-        p = (root / name).resolve()
-        if not p.is_relative_to(root.resolve()) or p.suffix.lower() not in {".py", ".js", ".css", ".html", ".md", ".json", ".toml"}:
-            raise HarnessError("context_not_code")
-        if any(part.lower() in {"data", "raw", "logs", "credentials", ".local_runtime"} for part in p.relative_to(root).parts):
-            raise HarnessError("sensitive_context_path")
+        p = _context_path(task, root, name)
         try:
             if p.stat().st_size > 24000: raise HarnessError("context_too_large")
             text = p.read_text(encoding="utf-8-sig")

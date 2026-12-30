@@ -383,6 +383,8 @@ class ManagedStore:
             if not old:
                 from .knowledge_use import check_topic
                 check_topic(self.root, body["execution"])
+                from .isolation import check_context
+                check_context(body, self.root)
                 from .planning import build_plan
                 try:
                     build_plan([json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")] + [body])
