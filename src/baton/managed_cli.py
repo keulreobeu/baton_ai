@@ -152,6 +152,7 @@ def main(argv=None, *, workspace=None):
     options.add_argument("--task")
     s = sub.add_parser("worker"); s.add_argument("--once", action="store_true")
     args = p.parse_args(argv)
+    submitted = None  # the request of create/new-task, to name the refused field
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
             raise HarnessError("memory_invalid_arguments")
@@ -249,7 +250,8 @@ def main(argv=None, *, workspace=None):
             from .evidence import record
             result = record(store, args.task, read_json(args.request))
         elif args.command in {"create", "new-task"}:
-            result = store.create(read_json(args.request))
+            submitted = read_json(args.request)
+            result = store.create(submitted)
         elif args.command == "plan":
             from .managed import validate
             from .planning import build_plan
@@ -330,6 +332,10 @@ def main(argv=None, *, workspace=None):
         result = {"status": "error", "error": str(exc)}
         if isinstance(exc, RouteBlocked):
             result["eligible_replacements"] = exc.eligible_replacements
+        if args.command in {"create", "new-task"}:
+            from .planning import request_field
+            field = request_field(str(exc), submitted)
+            if field: result["field"] = field
         print(encode(result)); return 2
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         print(encode({"status": "error", "error": "invalid_input_or_storage"})); return 2
