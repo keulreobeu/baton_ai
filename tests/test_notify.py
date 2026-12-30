@@ -181,7 +181,11 @@ class NotifyTests(chain_tests.ProviderChainTests):
         with patch.object(rd, "run", side_effect=HarnessError("unknown_experiment")): code, _, _ = self.cli("rd", "run", "--experiment", "EXP-1")
         self.assertEqual((code, len(self.sent)), (2, 4))
         self.decision()
-        with patch.object(notify.Watch, "check", side_effect=KeyboardInterrupt), patch.object(notify.threading.Thread, "start", side_effect=RuntimeError):
+        start = threading.Thread.start
+        def refuse(thread):  # only the notifier's: on Windows a Git call of the worker needs threads too
+            if thread.name == "baton-notify": raise RuntimeError
+            start(thread)
+        with patch.object(notify.Watch, "check", side_effect=KeyboardInterrupt), patch.object(threading.Thread, "start", refuse):
             code, out, _ = self.cli("worker", "--once")
         self.assertEqual((code, len(json.loads(out))), (0, 4))
         self.decision(); told = threading.Event()
