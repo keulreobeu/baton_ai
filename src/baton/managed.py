@@ -691,11 +691,26 @@ class ManagedStore:
             self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": result_hash, "proof": proof})
         return self.observe_idle_state(task)
 
+    @staticmethod
+    def _only_validating(c, task):
+        """Whether the last start of this Task only repeated its checks, so that no author was stopped halfway."""
+        last = c.execute("SELECT body FROM managed_events WHERE task_id=? AND kind='READY' ORDER BY id DESC LIMIT 1", (task,)).fetchone()
+        return bool(last) and json.loads(last["body"]).get("reason") == "operator_requested_validation"
+
+    def validation_interrupted(self, row):
+        """An interrupted `validate` can be repeated without running the author again."""
+        if (row["state"] != "INTERRUPTED" or row["lease"] or not row["worktree"]
+                or row["elapsed"] >= row["task"]["execution"]["total_timeout_seconds"]): return False
+        with self.tx() as c: return self._only_validating(c, row["id"])
+
     def prepare_validation(self, task):
         with self.tx() as c:
             r = self.row(c, task)
-            if r["lease"] or r["control"] or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"} or not r["worktree"]:
+            again = r["state"] == "INTERRUPTED" and self._only_validating(c, task)
+            if (r["lease"] or r["control"] or not r["worktree"]
+                    or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"} and not again):
                 raise HarnessError("validation_not_ready")
+            if again and r["elapsed"] >= json.loads(r["body"])["execution"]["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
             if open_question(json.loads(r["result"])): raise HarnessError("author_question")
             review = json.loads(r["result"]).get("review_runtime", {})
             if review and not review.get("settled"):

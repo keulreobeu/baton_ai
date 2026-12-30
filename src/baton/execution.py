@@ -165,13 +165,14 @@ def _kill_tree(process: subprocess.Popen, job=None) -> None:
 
 def run_process(argv, cwd: Path, input_text: str | None, timeout: float,
                 should_stop: StopCheck, *, env_overrides=None, env_remove=(), on_stdout_line=None,
-                on_stream_error=None, linger=None) -> tuple[int, str, str, str | None]:
+                on_stream_error=None, linger=None, limit: float = MAX_TIMEOUT) -> tuple[int, str, str, str | None]:
     """Drain capped streams concurrently and terminate the entire subprocess group.
 
     With `linger`, a helper that keeps the output open that many seconds after the program itself
     has ended is ended too, and the result counts. Without it the wait lasts until `timeout`.
+    No program runs longer than `limit`; only the full test suite, bounded by its Task, asks for more than an hour.
     """
-    timeout = min(MAX_TIMEOUT, max(0.05, float(timeout)))
+    timeout = min(limit, max(0.05, float(timeout)))
     stop = should_stop()
     if stop:
         return -1, "", "", stop

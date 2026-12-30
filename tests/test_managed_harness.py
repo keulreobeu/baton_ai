@@ -431,6 +431,8 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         timeouts = [c.args[3] for c in process.call_args_list]
         self.assertEqual(timeouts[0], 300)  # declared check keeps its limit
         self.assertGreater(timeouts[1], 300)  # planner unittest uses the remaining total (1200 s)
+        limits = [c.kwargs.get("limit") for c in process.call_args_list]
+        self.assertEqual(limits, [None, self.task["execution"]["total_timeout_seconds"]])  # and may exceed an hour
 
     def test_vtier_previous_failed_official_v3_is_an_outside_failure(self):
         """CI-VTIER-001 review P2: after a failed official V3, the planner is told about the

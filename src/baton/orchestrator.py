@@ -985,20 +985,21 @@ class Orchestrator:
             if argv[0] == "python": argv[0] = sys.executable
             if argv[1:3] == ["-m", "pytest"]:
                 argv[3:3] = ["-o", "addopts=", "-p", "no:cacheprovider"]
-            timeout = min(300, task["execution"]["timeout_seconds"])
+            timeout, longer = min(300, task["execution"]["timeout_seconds"]), {}
             if check.get("official") or id(check) in internal_ids:
                 # CI-VTIER-001 review P2: planner checks (a V2 module run can exceed 300 s)
                 # are bounded by the Task's remaining total time, like the official V3.
                 timeout = max(0.05, total - (time.monotonic() - started))
+                longer = {"limit": total}  # the full suite can take more than an hour on a PC
             overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"}
             if not check.get("recorded"):
                 return *run_process(argv, tree, "", timeout, stop_now,
-                                    env_overrides=overrides), None
+                                    env_overrides=overrides, **longer), None
             record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
             try:
                 record_path = os.path.join(record_dir, "record.json")
                 argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
-                ran = run_process(argv, tree, "", timeout, stop_now, env_overrides=overrides)
+                ran = run_process(argv, tree, "", timeout, stop_now, env_overrides=overrides, **longer)
                 return *ran, read_unittest_record(record_path)
             finally:
                 shutil.rmtree(record_dir, ignore_errors=True)

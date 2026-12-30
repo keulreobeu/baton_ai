@@ -190,6 +190,22 @@ class AssuranceTests(AutoReviewTests):
         self.assertFalse(small()); self.assertFalse(small("README.md", level="fast"))
         for status in ("unresolved", "stopped", "changes_requested"): self.assertFalse(small("README.md", status=status))
 
+    def test_an_interrupted_validation_is_repeated_without_the_author(self):
+        author = self.scripted("claude"); _, _, task = self.go(self.level("fast"), claude=author, codex=self.scripted("codex"))
+        stopped = lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "timeout"}]
+        with patch.object(Orchestrator, "validate", stopped): self.assertEqual(self.again(task)[0], "INTERRUPTED")
+        self.assertEqual((self.item(task)["reason"], self.item(task)["next_step"]), ("timeout", "validate"))
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertEqual(author.writes, 1)
+        with patch.object(Orchestrator, "validate", stopped): self.again(task)
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET elapsed=99999 WHERE id=?", (task,))
+        self.assertIsNone(self.item(task)["next_step"])
+        with self.assertRaisesRegex(HarnessError, "execution_budget_exhausted"): self.again(task)
+        self.assertEqual(self.store.get(task)["state"], "INTERRUPTED")
+        # A run that was stopped may have left half a change: only a new run may go on.
+        with patch.object(Orchestrator, "validate", stopped): state, _, task = self.go(self.level("fast"), claude=self.scripted("claude"), codex=self.scripted("codex"))
+        self.assertEqual((state, self.item(task)["next_step"]), ("INTERRUPTED", None))
+        with self.assertRaisesRegex(HarnessError, "validation_not_ready"): self.again(task)
+
     def fast(self, name="tests/new.txt", data=b"x\n", **body):
         class Writes(Scripted):
             def execute(self, request, stop):
