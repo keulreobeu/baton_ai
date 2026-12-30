@@ -52,7 +52,7 @@ CHECK = '''import json, os, time, unittest
 from value import value
 def note(what):
     folder = os.getcwd()
-    while not os.path.isdir(os.path.join(folder, "log")): folder = os.path.dirname(folder)  # beside the repository; its path is not written here, so the fixture stays the same
+    while not os.path.isdir(os.path.join(folder, "log")) and folder != os.path.dirname(folder): folder = os.path.dirname(folder)  # beside the repository; its path is not written here, so the fixture stays the same
     with open(os.path.join(folder, "log", str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
 class ValueTests(unittest.TestCase):
     def test_value(self):

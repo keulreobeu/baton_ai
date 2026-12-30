@@ -160,7 +160,8 @@ def _outside_values(root):
         said = [row.split(None, 2) for row in ask("config", "--show-scope", "--get-regexp", r"^(core\.(autocrlf|safecrlf|attributesfile|hookspath)|include.*|worktree\..*)").stdout.decode("utf-8").lower().splitlines()]
         said = [row[1:] for row in said if row[0] != "local"]
         rules = [ask("var", name) for name in ("GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL")]
-        plain = all(one.returncode == 0 and not re.search(rb"text|eol|crlf|binary|filter|ident|encoding|\[attr\]", _read(Path(os.fsdecode(one.stdout).strip()))) for one in rules)
+        # Git for Windows comes with rules of the form `*.doc diff=astextplain`, which are only about how a change is shown.
+        plain = all(one.returncode == 0 and not re.search(rb"text|eol|crlf|binary|filter|ident|encoding|\[attr\]", re.sub(rb"(?m)^#.*$|\sdiff=\w+", b"", _read(Path(os.fsdecode(one.stdout).strip())))) for one in rules)
         _outside[key] = [row[1] for row in said] if plain and all(len(row) == 2 and row[0] == "core.autocrlf" for row in said) else None
     if _outside[key] is None: raise AskGit("settings outside")
     return _outside[key]
@@ -214,11 +215,12 @@ def _changed(root, places, commit, *, status=False):
     return names, index, disk, tree
 
 
-def _remove_tree(folder):
-    for item in sorted(folder.iterdir(), key=lambda item: item.name == ".git"):  # its `.git` last: until then Git still knows it
-        if item.is_dir(): shutil.rmtree(item)
-        else: item.chmod(0o600); item.unlink()
-    folder.rmdir()
+def _empty(folder):
+    """Remove what is in `folder`, its `.git` last: until then Git still knows it."""
+    for item in sorted(folder.iterdir(), key=lambda item: item.name == ".git"):
+        if item.is_dir(): _empty(item); item.rmdir(); continue
+        try: item.unlink()
+        except PermissionError: item.chmod(0o600); item.unlink()  # read-only, on Windows
 
 
 def _add_worktree(root, target, base):
@@ -226,41 +228,51 @@ def _add_worktree(root, target, base):
     own, common, _ = _places(root); commit = _head(own) if base == "HEAD" else base
     if own != common or not COMMIT.fullmatch(commit) or not target.is_absolute() or os.path.lexists(target): raise AskGit("worktree")
     if not (common / "objects" / commit[:2] / commit[2:]).is_file(): raise AskGit("commit")
-    if any(item.suffix != ".sample" for item in (common / "hooks").glob("*")): raise AskGit("hooks")
+    if any(item.suffix != ".sample" for item in (common / "hooks").glob("*")) or b"hookspath" in _read(common / "config").lower(): raise AskGit("hooks")
     key = commit, _read(common / "config"), _read(common / "info/attributes"), _user_files()
     admin = common / "worktrees" / target.name
     if os.path.lexists(admin): raise AskGit("name in use")
     lines = lambda: {"gitdir": (target.resolve() / ".git").as_posix() + "\n", "pointer": "gitdir: " + admin.resolve().as_posix() + "\n"}
     if key not in _checkouts:
         done = real_run(["git", "-C", str(root), "worktree", "add", "--detach", str(target), base], capture_output=True, timeout=60)
-        if done.returncode == 0:
+        try:
+            if done.returncode: raise AskGit("refused")
             files = {name: (path.read_bytes(), path.stat().st_mode) for name, path in _disk(target).items()}
             kept = {name: path.read_bytes() for name, path in _disk(admin).items()}
             if kept.pop("gitdir", b"").decode() == lines()["gitdir"] and (target / ".git").read_text(encoding="utf-8") == lines()["pointer"] and kept.keys() == {"HEAD", "ORIG_HEAD", "commondir", "index", "logs/HEAD"}:
                 _index(admin); _checkouts[key] = files, kept, done.stdout
+        except (AskGit, OSError, ValueError, IndexError, struct.error): pass  # not one to copy; Git's answer stands
         return done
-    _outside_values(root); files, kept, out = _checkouts[key]
+    if any(_read(one / "gitdir").decode("utf-8") == lines()["gitdir"] for one in (common / "worktrees").glob("*")): raise AskGit("registered")
+    _outside_values(root); files, kept, out = _checkouts[key]; mine = []
     try:
-        (admin / "logs").mkdir(parents=True); (admin / "locked").write_bytes(b"initializing"); target.mkdir(parents=True)
+        for folder in (admin, target): folder.parent.mkdir(parents=True, exist_ok=True); folder.mkdir(); mine.append(folder)  # fails for the second of two callers
+        (admin / "logs").mkdir(); (admin / "locked").write_bytes(b"initializing")
         (admin / "gitdir").write_bytes(lines()["gitdir"].encode()); (target / ".git").write_bytes(lines()["pointer"].encode())
         for name, (data, mode) in files.items():
             (target / name).parent.mkdir(parents=True, exist_ok=True); (target / name).write_bytes(data)
             if os.name != "nt": (target / name).chmod(mode)
         for name, data in kept.items(): (admin / name).write_bytes(restat(target, data) if name == "index" else data)
         (admin / "locked").unlink()
-    except BaseException: shutil.rmtree(target, ignore_errors=True); shutil.rmtree(admin, ignore_errors=True); raise
+    except BaseException:
+        for folder in mine: shutil.rmtree(folder, ignore_errors=True)
+        raise
     return subprocess.CompletedProcess(None, 0, out, b"")
 
 
 def _remove_worktree(root, target):
+    if target.is_symlink() or getattr(target.lstat(), "st_file_attributes", 0) & 0x400: raise AskGit("link")
     own, common, _ = _places(root); there, shared, _ = _places(target)
     if own != common or shared.resolve() != common.resolve() or there.parent != common.resolve() / "worktrees": raise AskGit("worktree")
     if (there / "gitdir").read_text(encoding="utf-8").strip() != (target.resolve() / ".git").as_posix(): raise AskGit("moved")
     _disk(target)  # no links, no nested repositories
-    _remove_tree(target); shutil.rmtree(there)
+    _empty(target)
+    try: target.rmdir(); code = 0
+    except OSError: code = 255  # in use, on Windows: Git too reports it and forgets the worktree
+    shutil.rmtree(there)
     try: there.parent.rmdir()
     except OSError: pass  # others are left
-    return subprocess.CompletedProcess(None, 0, b"", b"")
+    return subprocess.CompletedProcess(None, code, b"", b"error: failed to delete" if code else b"")
 
 
 def write(root, words):
@@ -277,7 +289,11 @@ def answer(root, words):
     if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
     if words[:2] == ("rev-parse", "--path-format=absolute") and _nowhere(root): raise NoRepository
     places = own, common, _ = _places(root)
-    if words in (("rev-parse", "HEAD"), ("rev-parse", "--verify", "HEAD^{commit}")): return _head(own).encode() + b"\n"
+    if words == ("rev-parse", "HEAD"): return _head(own).encode() + b"\n"
+    if words == ("rev-parse", "--verify", "HEAD^{commit}"):
+        commit = _head(own)
+        if not (common / "objects" / commit[:2] / commit[2:]).is_file(): raise AskGit("commit")
+        return commit.encode() + b"\n"
     if words == ("rev-parse", "--is-inside-work-tree"): return b"true\n"
     if words == ("rev-parse", "--git-path", "index") and own == root / ".git": return b".git/index\n"
     if words[:1] == ("rev-parse",):

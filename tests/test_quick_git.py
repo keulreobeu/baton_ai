@@ -76,7 +76,7 @@ CASES = {
     "crlf in the commit": (write("c.txt", b"x\r\ny\r\n"), edit, None), "lone cr": (nothing, write("a.txt", b"one\rtwo\r\n"), True),
     "crlf that the index has too": (write("c.txt", b"x\r\ny\r\n"), again("c.txt"), True), "some lines crlf": (nothing, write("a.txt", b"one\r\ntwo\n"), True),
     "crlf and a control character": (write("c.txt", b"x\1\ny\n"), write("c.txt", b"x\1\r\ny\r\n"), None), "crlf after a cr": (write("c.txt", b"x\r\ny\n"), write("c.txt", b"x\r\r\ny\r\n"), None),
-    "crlf from before the setting": (both(write("c.txt", b"x\r\ny\r\n"), run("config", "core.autocrlf", "true")), run("config", "core.autocrlf", "false"), None),
+    "crlf from before the setting": (both(write("c.txt", b"x\r\ny\r\n"), lambda root: os.utime(root / "c.txt", (10**9, 10**9)), run("config", "core.autocrlf", "true")), run("config", "core.autocrlf", "false"), None),
     "crlf staged, lf in the commit": (nothing, both(run("config", "core.autocrlf", "false"), write("a.txt", b"one\r\ntwo\r\n"), run("add", "a.txt"), run("config", "core.autocrlf", "true"), again("a.txt")), None),
     "safe line endings": (run("config", "core.safecrlf", "false"), write("a.txt", b"one\r\ntwo\r\n"), False), "input only": (run("config", "core.autocrlf", "input"), write("a.txt", b"one\r\ntwo\r\n"), True),
     "no setting here": (run("config", "--unset", "core.autocrlf"), write("a.txt", b"one\r\ntwo\r\n"), None),
@@ -179,7 +179,7 @@ class QuickGitTests(unittest.TestCase):
     def test_line_endings_follow_the_users_own_settings(self):
         root = self.repository("r", nothing); git(root, "config", "--unset", "core.autocrlf"); write("a.txt", b"one\r\ntwo\r\n")(root)
         for number, (settings, rules, answered) in enumerate((("", "", True), ("[core]\n\tautocrlf = true\n", "", True), ("[core]\n\tautocrlf = input\n", "", True), ("[core]\n\tautocrlf = 1\n", "", False),
-                ("[include]\n\tpath = more\n", "", False), ("[core]\n\tattributesfile = ~/rules\n", "", False), ("", "*.txt text\n", False), ("", "*.png -diff\n", True))):
+                ("[include]\n\tpath = more\n", "", False), ("[core]\n\tattributesfile = ~/rules\n", "", False), ("", "*.txt text\n", False), ("", "# text\n*.doc diff=astextplain\n*.png -diff\n", True))):
             home = self.temp / f"home{number}"; (home / ".config/git").mkdir(parents=True); (home / ".gitconfig").write_text(settings, encoding="utf-8")
             (home / ".config/git/attributes").write_text(rules, encoding="utf-8")
             with self.subTest(settings=settings, rules=rules), patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
@@ -204,7 +204,7 @@ class QuickGitTests(unittest.TestCase):
                 files, calls = [], []; quick_git._outside_values(root)
                 for place in (made, here):
                     with patch.object(quick_git, "real_run", side_effect=AssertionError) if place is here else patch.dict(quick_git._checkouts, clear=True): out = add(place).stdout
-                    git(place, "diff-files", "--quiet"); self.assertEqual(git(place, "status", "--porcelain"), b"")  # its record of the files is right as it is
+                    self.assertEqual((git(place, "diff-files"), git(place, "status", "--porcelain")), (b"", b""))  # its record of the files is right as it is
                     listed = [git(root, "worktree", "list", "--porcelain").replace(os.fsencode(place.as_posix()), b""), git(place, "ls-files", "--stage"), git(place, "rev-parse", "HEAD", "--is-inside-work-tree")]
                     files.append({str(path.relative_to(place)): (path.read_bytes(), path.stat().st_mode) for path in place.rglob("*") if path.is_file() and path.name != ".git"})
                     calls.append([out, *listed, sorted(path.relative_to(common).as_posix() for path in common.rglob("*"))]); git(root, "fsck", "--strict")
@@ -224,6 +224,28 @@ class QuickGitTests(unittest.TestCase):
         (root / ".git/hooks").mkdir(exist_ok=True); write(".git/hooks/post-checkout", b"#!/bin/sh\n")(root); refused(add, self.temp / "x")
         other = self.repository("o", write("o.txt", b"")); theirs = self.temp / "theirs"; git(other, "worktree", "add", "--detach", str(theirs)); refused(remove, theirs)
         with patch.dict(os.environ, {"GIT_DIR": "x"}): refused(add, self.temp / "x")
+
+    def test_a_worktree_that_git_made_but_cannot_be_copied_is_there(self):
+        root = self.repository("r", nothing); add = lambda place: quick_git.run(["git", "-C", str(root), "worktree", "add", "--detach", str(place), "HEAD"], capture_output=True)
+        for name in ("a b", ".x"): self.assertEqual(add(self.temp / name).returncode, 0); self.assertTrue((self.temp / name / "a.txt").is_file())
+        with patch.object(quick_git, "LIMIT", 0): self.assertEqual(add(self.temp / "many").returncode, 0)
+
+    def test_two_callers_with_one_name_do_not_touch_each_other(self):
+        root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made)); add = lambda place: quick_git.write(root, ("worktree", "add", "--detach", str(place), "HEAD"))
+        add(first); quick_git.write(root, ("worktree", "remove", "--force", "--force", str(first))); real = quick_git._outside_values
+        def meanwhile(_root):
+            with patch.object(quick_git, "_outside_values", real): add(here); (here / "work.txt").write_bytes(b"1")
+            return real(_root)
+        with patch.object(quick_git, "_outside_values", meanwhile), self.assertRaises(FileExistsError): add(first)
+        self.assertTrue((here / "work.txt").is_file()); self.assertFalse(first.exists()); self.assertEqual(git(here, "status", "--porcelain"), b"?? work.txt\n")
+        moved = self.temp / "moved"; here.rename(moved); self.assertRaises(quick_git.AskGit, quick_git.write, root, ("worktree", "remove", "--force", "--force", str(moved))); self.assertTrue((moved / "work.txt").is_file())
+        (root / ".git/worktrees/n").rename(root / ".git/worktrees/n1"); self.assertRaises(quick_git.AskGit, add, here)  # still registered under the other name
+
+    def test_a_folder_in_use_and_a_file_that_is_also_elsewhere(self):
+        root, made, here, first = self.worktrees(); outside = self.temp / "outside"; outside.write_bytes(b"1"); outside.chmod(0o755); mode = outside.stat().st_mode
+        os.link(outside, made / "linked"); words = ("worktree", "remove", "--force", "--force", str(made))
+        with patch.object(Path, "rmdir", side_effect=PermissionError): self.assertEqual(quick_git.write(root, words).returncode, 255)
+        self.assertEqual((outside.stat().st_mode, list(made.iterdir())), (mode, [])); self.assertEqual(git(root, "worktree", "list", "--porcelain").count(b"worktree "), 1)
 
     def test_a_worktree_that_cannot_be_written_leaves_nothing(self):
         root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made)); words = ("worktree", "add", "--detach")
@@ -274,7 +296,7 @@ class PreparationTests(unittest.TestCase):
         for name in ("first", "copy"):
             root = self.temp / name; (root / "sub").mkdir(parents=True); write("a.txt", b"one\n")(root); write("sub/b.txt", b"b\r\n")(root)
             commit_fixture(root, ("user.name", "Offline"), ("user.email", "offline@example.invalid"), branch="main", message="made for this test")
-            self.assertEqual(git(root, "status", "--porcelain"), b""); git(root, "fsck", "--strict")
+            self.assertEqual((git(root, "diff-files"), git(root, "status", "--porcelain")), (b"", b"")); git(root, "fsck", "--strict")  # the times are right before `status` may correct them
             made.append((git(root, "rev-parse", "HEAD", "HEAD^{tree}"), git(root, "config", "--local", "--list"), git(root, "symbolic-ref", "HEAD")))
         self.assertEqual(*made)
         write("a.txt", b"two\n")(self.temp / "copy"); git(self.temp / "copy", "commit", "-qam", "2")
