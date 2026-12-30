@@ -286,13 +286,17 @@ class ChecksTurnTests(ParallelFixture):
         return thread, runner
 
     def test_the_wait_is_recorded_and_is_not_the_tasks_time(self):
+        later, real, wall = [], time.monotonic, time.time  # both clocks jump 22 seconds during the wait, which nobody sleeps through
+        for name, clock in (("monotonic", real), ("time", wall)):
+            jump = patch.object(time, name, lambda clock=clock: clock() + sum(later)); jump.start(); self.addCleanup(jump.stop)
         with execution_lock(self.root, "checks", "repository"):
-            thread, runner = self.queued(timeout_seconds=10, total_timeout_seconds=10); time.sleep(11)
+            thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20)
+            heard = runner.queued; later.append(22); eventually(lambda: runner.queued > heard + 20)
         thread.join(60); row = self.store.get("A")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
-        self.assertLess(row["elapsed"], 10)
+        self.assertLess(row["elapsed"], 20)
         waited = [event for event in self.store.events("A") if event["kind"] == "checks_waited"]
-        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 10)
+        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 20)
 
     def test_pause_and_cancel_count_while_waiting(self):
         with execution_lock(self.root, "checks", "repository"):

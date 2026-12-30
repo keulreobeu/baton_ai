@@ -1,4 +1,4 @@
-"""VERIFY-LITE-001 AC-07: in a V1 only, answer seven read-only Git questions from the files instead of starting Git.
+"""VERIFY-LITE-001 AC-07: in a V1 only, answer eight read-only Git questions from the files instead of starting Git.
 
 A process start is most of what these questions cost, and the fixtures ask them thousands of times. Whatever is not
 plain here (links, nested repositories, filters, staged conflicts, line endings that Git may convert, ...) goes to
@@ -149,6 +149,7 @@ def answer(root, words):
     if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
     places = own, common, _ = _places(root)
     if words == ("rev-parse", "HEAD"): return _head(own).encode() + b"\n"
+    if words == ("rev-parse", "--is-inside-work-tree"): return b"true\n"
     if words[:1] == ("rev-parse",):
         kinds = {"--git-dir": own, "--git-common-dir": common, "--show-toplevel": root}
         asked = words[2:] if words[1:2] == ("--path-format=absolute",) else words[1:] if words == ("rev-parse", "--git-common-dir") else ()

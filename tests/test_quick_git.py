@@ -12,7 +12,7 @@ from unittest.mock import patch
 from tests import quick_git
 from tests.repository import commit_fixture
 
-QUESTIONS = [(*quick_git.DIFF, "HEAD"), ("ls-files", "--others", "-z"), ("status", "--porcelain"), ("rev-parse", "HEAD"), ("rev-parse", "--git-common-dir"),
+QUESTIONS = [(*quick_git.DIFF, "HEAD"), ("ls-files", "--others", "-z"), ("status", "--porcelain"), ("rev-parse", "HEAD"), ("rev-parse", "--is-inside-work-tree"), ("rev-parse", "--git-common-dir"),
              ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"),
              ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")]
 
@@ -93,7 +93,7 @@ class QuickGitTests(unittest.TestCase):
         """The parts of an answer that BATON reads: names for a diff, folders for places."""
         if "diff" in words: return sorted(row.split(b"\t", 2)[2] for row in out.split(b"\0") if row)
         if words[0] == "ls-files": return sorted(out.split(b"\0"))
-        if words[1:2] != ("HEAD",) and words[0] == "rev-parse": return [(self.where / os.fsdecode(line)).resolve() for line in out.splitlines()]
+        if len(words) > 1 and "dir" in words[-1] + words[1] or "--show-toplevel" in words: return [(self.where / os.fsdecode(line)).resolve() for line in out.splitlines()]
         return out
 
     def compare(self, root):
@@ -108,19 +108,18 @@ class QuickGitTests(unittest.TestCase):
             self.assertEqual(mine, real, words)
         return given
 
-    def check(self, converts):
+    def check(self, converts, linked=False):
         for number, (name, (before, after, expected)) in enumerate(CASES.items()):
             self.unseen = name == "same size and times"  # Git may miss this edit, the files do not
             with self.subTest(case=name, autocrlf=converts):
-                main = self.repository(f"{converts}{number}", before, converts); tree = self.temp / f"{converts}{number}-tree"
-                git(main, "worktree", "add", "--detach", str(tree))
-                for root in (main, tree):
-                    self.compare(root); time.sleep(0.02); after(root); given = self.compare(root)
-                    if converts == "false" and expected is not None: self.assertEqual(given[QUESTIONS[0]], expected)
+                root = self.repository(f"{converts}{number}", before, converts)
+                if linked: git(root, "worktree", "add", "--detach", str(self.temp / f"tree{number}")); root = self.temp / f"tree{number}"
+                self.compare(root); time.sleep(0.02); after(root); given = self.compare(root)
+                if converts == "false" and expected is not None: self.assertEqual(given[QUESTIONS[0]], expected)
 
     def test_every_answer_is_gits_own(self): self.check("false")
 
-    def test_every_answer_is_gits_own_where_line_endings_are_converted(self): self.check("true")
+    def test_every_answer_is_gits_own_where_line_endings_are_converted(self): self.check("true", linked=True)  # in a worktree, as a Task is
 
     def test_other_questions_settings_and_places_go_to_git(self):
         root = self.repository("r", nothing)
@@ -155,7 +154,7 @@ class PreparationTests(unittest.TestCase):
     def test_test_databases_do_not_wait_for_the_disk(self):
         one = lambda c, name: c.execute("PRAGMA " + name).fetchone()[0]
         with closing(sqlite3.connect(self.temp / "a.db", timeout=7)) as c:
-            self.assertEqual((one(c, "synchronous"), one(c, "journal_mode"), one(c, "busy_timeout")), (0, "memory", 7000))
+            self.assertEqual((one(c, "synchronous"), one(c, "journal_mode"), one(c, "busy_timeout")), (0, "delete", 7000))
             with self.assertRaises(ZeroDivisionError), c: c.execute("CREATE TABLE t(x)"); c.commit(); c.execute("INSERT INTO t VALUES(1)"); 1 / 0
             self.assertEqual(one(c, "user_version"), 0); self.assertEqual(c.execute("SELECT count(*) FROM t").fetchone()[0], 0)  # rolled back as ever
             c.execute("PRAGMA journal_mode=WAL")

@@ -8,11 +8,11 @@ permissions:
 jobs:
   measure:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
-        temp: ['C:/t', 'D:/t']
+        temp: ['C:/t', 'D:/t', full]
     defaults:
       run:
         shell: bash
