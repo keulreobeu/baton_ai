@@ -1,7 +1,7 @@
 # BATON 소스를 바꾸는 절차(SDD)
 
 ```json
-{"approval_ref":"promotion:688b7bc9afa69c2e","content_hash":"7ddde83c86a27f97e634204b3e3b1ec0c928b88bbe1a1d77b970d15d02284d1c","created_at":"2026-12-29T16:59:36+00:00","environment":"all","id":"WIKI-3FB53C0851E7BFA1","key":"BATON-SDD","kind":"guide","module":"sdd","owner":"keulreobeu","project":"baton_ai","publication_approved":true,"publication_approved_by":"keulreobeu","replacement":null,"review_at":"2027-06-28T03:54:23+00:00","reviewer":"keulreobeu","revision":3,"risk":"low","sources":[{"path":"docs/sdd.md","sha256":"ac16873430774f165ac154831872bbcf96dc4c15384db45b427e584bdc26f989"},{"path":"docs/adr/ADR-001-policy-ownership.md","sha256":"a2b535f30afd5f37df4ab05860e771b236f524be98bf5db8627f3a05c2ab6eda"},{"path":"docs/specs/SDD-001.md","sha256":"fc44e7d4898340fde1a4f16bfc08594b17058eed34ec41891307e871005cbd37"}],"status":"ACTIVE","task_id":null,"title":"BATON 소스를 바꾸는 절차(SDD)","updated_at":"2026-12-30T03:54:23+00:00","verified_at":"2026-12-30T03:54:23+00:00","version":"1"}
+{"approval_ref":"promotion:aab0c6403b21220f","content_hash":"c75291f1c81ce43e7e37b53f79663777ab6a127b7547d410fb6f521cb3bf6dd1","created_at":"2026-12-29T16:59:36+00:00","environment":"all","id":"WIKI-3FB53C0851E7BFA1","key":"BATON-SDD","kind":"guide","module":"sdd","owner":"keulreobeu","project":"baton_ai","publication_approved":true,"publication_approved_by":"keulreobeu","replacement":null,"review_at":"2027-06-28T04:12:13+00:00","reviewer":"keulreobeu","revision":4,"risk":"low","sources":[{"path":"docs/sdd.md","sha256":"ac16873430774f165ac154831872bbcf96dc4c15384db45b427e584bdc26f989"},{"path":"docs/adr/ADR-001-policy-ownership.md","sha256":"a2b535f30afd5f37df4ab05860e771b236f524be98bf5db8627f3a05c2ab6eda"},{"path":"docs/specs/SDD-001.md","sha256":"fc44e7d4898340fde1a4f16bfc08594b17058eed34ec41891307e871005cbd37"}],"status":"ACTIVE","task_id":null,"title":"BATON 소스를 바꾸는 절차(SDD)","updated_at":"2026-12-30T04:12:13+00:00","verified_at":"2026-12-30T04:12:13+00:00","version":"1"}
 ```
 
 ## 목적 및 적용 범위
@@ -23,7 +23,7 @@ BATON 저장소에서 작업을 시작할 때 읽는다.
 3. 문서를 준비한다. L1은 기존 Spec과 Task, L2는 Spec과 Task, L3는 Spec, Plan, ADR, Task다. L2와 L3는 승인된 Spec이 있어야 시작한다. 구현 전 문서 검토는 Task마다 최대 2회이고, 두 번째는 첫 검토 뒤 실패하는 시험이나 시제품을 실제로 실행했을 때만 한다.
 4. Task에 적은 파일 범위 안에서만 바꾸고 `docs/sdd/traceability.json`에 요구, 완료 기준, 시험을 연결한다.
 5. 고치는 동안은 관련 시험(V1), 작업 단위가 끝나면 영향받는 모듈 전체와 `scripts/check_sdd.py --base`(V2), 마지막 후보는 `scripts/verify_environment.py` 전체(V3)를 실행한다.
-6. L3는 독립 검토를 받는다. 최종 판정은 Windows CI다.
+6. L3는 독립 검토를 받는다. 완료하려면 마지막 후보가 V3 전체 검증, 필요한 독립 검토, Windows CI를 모두 통과해야 한다.
 
 ## 주의사항 및 예외
 
