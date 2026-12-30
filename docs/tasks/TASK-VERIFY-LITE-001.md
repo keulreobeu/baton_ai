@@ -9,14 +9,14 @@ level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
 plan = "docs/plans/verify-lite.md"
 adr = "docs/adr/ADR-VERIFY-LITE-001.md"
-scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
-acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05"]
+scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/managed_cli.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "tests/test_ladder.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
 [[verification]]
 command = "GitHub Actions windows-latest Python 3.11/3.12"
 result = "not_run"
 evidence = "docs/tasks/TASK-VERIFY-LITE-001.md"
-acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05"]
+acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
 [independent_review]
 result = "passed"
@@ -91,6 +91,11 @@ V3에 이미 있던 실행기 건너뛰기도 동작하지 않았다.
 Linux에서 `test_rd`의 프로세스 실행은 5,428번에서 3,828번으로 줄었다. 검토 반영 뒤 전체 1,130개는 26건이 실패했고, 실패가 있는 네 모듈을
 고치기 전 코드로 다시 돌린 목록과 같다. 모두 `test_verification_shadow`, `test_readset`, `test_ci_plan`, `test_handoff_flow_cli`에 있다.
 고친 뒤의 PC 시간과 Windows CI는 아직 없다.
+
+## 빠른 테스트 먼저 (AC-06) — 2026-12-30
+
+PC에서 잰 테스트별 시간(PR 45 전, 실행기를 건너뛴 git)으로 계산하면 276개 가운데 빠른 쪽 146개가 약 1분 30초, 느린 쪽 130개가 약 5분 30초다.
+나눈 상태의 실측은 아직 없다.
 
 ## 남은 일
 

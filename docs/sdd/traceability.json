@@ -3629,7 +3629,8 @@
           "id": "VERIFY-LITE-001-REQ-02",
           "acs": [
             "VERIFY-LITE-001-AC-03",
-            "VERIFY-LITE-001-AC-04"
+            "VERIFY-LITE-001-AC-04",
+            "VERIFY-LITE-001-AC-06"
           ]
         },
         {
@@ -3730,6 +3731,23 @@
             {
               "file": "tests/test_knowledge.py",
               "symbol": "KnowledgeTests.test_every_worktree_reads_the_wiki_of_the_original_folder"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_slow_v1_tests_follow_the_quick_ones"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_slow_test_names_exist"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_quick_pass_does_not_settle_a_failure_it_did_not_test"
             }
           ]
         }

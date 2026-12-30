@@ -307,6 +307,50 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 self.assertEqual([c["exit_code"] == 0 for c in checks].count(True), 2)
                 self.assertIn(ids[4], result[0]["planner"]["executed_checks"][-1]["output"])
 
+    def test_slow_v1_tests_follow_the_quick_ones(self):
+        """VERIFY-LITE-001 AC-06: later, not together, not after a failure, and left out only on request."""
+        quick, slow = ["tests.test_value.T.t%d" % i for i in range(3)], ["tests.test_rd.RDTests.t%d" % i for i in range(3)]
+        self.plan.update(selected_ids=quick + slow)
+        started = lambda process: [c.args[0][6:] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
+        validate = lambda broken=None, **more: self.run_validation(self.batched_runner(broken), stage="in_progress", target_base="b" * 40, **more)
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result, process = validate()
+            plan = result[0]["planner"]
+            self.assertEqual((result[0]["exit_code"], plan["actual_status"], plan["execution_complete"]), (0, "passed", True))
+            self.assertNotIn("deferred", plan)
+            self.assertEqual([sorted(i for b in started(process)[a:a + 2] for i in b) for a in (0, 2)], [quick, slow])
+            left = {"tests": 3, "modules": ["tests.test_rd"]}
+            def broken(batch, record):
+                if quick[1] not in batch: return 0
+                record.update(passed=[i for i in batch if i != quick[1]], failed=[quick[1]], failures=1, successful=False)
+                return 1
+            result, process = validate(broken)
+            self.assertEqual((result[0]["planner"]["actual_status"], result[0]["planner"]["deferred"]), ("failed", left))
+            self.assertEqual(sorted(i for b in started(process) for i in b), quick)
+            self.assertNotIn("required_tests_not_executed: tests.test_rd", str(result))
+            result, process = validate(quick=True)
+            self.assertEqual((result[0]["exit_code"], result[0]["planner"]["deferred"]), (0, left))
+            self.assertEqual(sorted(i for b in started(process) for i in b), quick)
+            # A failure among the slow ones counts, and with only slow ones there is nothing to leave out.
+            result, _ = validate(lambda batch, record: None if slow[0] in batch else 0)
+            self.assertEqual(result[0]["planner"]["actual_status"], "failed")
+            self.plan.update(selected_ids=slow)
+            result, process = validate(quick=True)
+            self.assertEqual((sorted(i for b in started(process) for i in b), "deferred" in result[0]["planner"]), (slow, False))
+            # The related tests before an approval leave nothing out.
+            self.plan.update(effective_tier="V2", selected_ids=quick + slow, selected_modules=quick + slow)
+            _, process = self.run_validation(self.batched_runner(), stage="checkpoint", target_base="b" * 40, quick=True)
+            self.assertEqual(started(process), [quick + slow])
+
+    def test_slow_test_names_exist(self):
+        from baton.orchestrator import MAIN_PATH_TESTS, SLOW_TESTS
+        root = Path(__file__).resolve().parents[1]
+        for name in SLOW_TESTS: self.assertTrue((root / (name.replace(".", "/") + ".py")).is_file(), name)
+        for name in MAIN_PATH_TESTS:
+            module, _, test = name.rsplit(".", 2)
+            self.assertIn(module, SLOW_TESTS)
+            self.assertIn("    def " + test + "(self", (root / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+
     def slow_batches(self):
         """Two real 60 s tests that each leave a file when they start."""
         tests = self.root / "tests"
@@ -940,6 +984,7 @@ class ManagedHarnessTests(unittest.TestCase):
                              "--stage", "in_progress"], workspace=self.root)
             fast = json.loads(out.getvalue())
             self.assertEqual(code, 0)
+            self.assertNotIn("not_run", fast)
             self.assertEqual(fast["state"], "REVIEW_REQUIRED")
             with redirect_stdout(io.StringIO()) as out:
                 code = main(["--state-dir", ".local_runtime/harness-managed", "validate", "--task", "TASK-ONE"],

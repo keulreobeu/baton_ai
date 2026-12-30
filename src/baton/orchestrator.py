@@ -62,6 +62,29 @@ sys.exit(0 if result.wasSuccessful() else 1)
 FAST_WORKERS = min(4, os.cpu_count() or 1)
 
 
+# VERIFY-LITE-001 AC-06: modules that take about a second or more per test, nearly all of it in Git. In a V1
+# they run after the quick tests. V2 and V3 do not use this list, so a name missing here only costs time.
+SLOW_TESTS = tuple("tests.test_" + name for name in (
+    "assurance", "auto_review", "ci_plan", "flow_evidence", "flow_runtime", "git_lifecycle", "handoff", "handoff_flow_cli",
+    "ladder", "provider_chain", "quota_wait", "rd", "verification_shadow"))
+# One whole run, review and approval stay with the quick tests, so that a broken main path shows at once.
+MAIN_PATH_TESTS = frozenset({
+    "tests.test_provider_chain.ProviderChainTests.test_first_provider_success_stops_at_review_without_switching",
+    "tests.test_assurance.AssuranceTests.test_one_approval_completes_and_commits_to_a_branch"})
+
+
+def quick_first(ids):
+    """(the selected V1 tests to run first, those that follow). Without a quick one there is nothing to put first."""
+    later = [i for i in ids if i.rsplit(".", 2)[0] in SLOW_TESTS and i not in MAIN_PATH_TESTS]
+    first = [i for i in ids if i not in set(later)]
+    return (first, later) if first else (later, [])
+
+
+def deferred_tests(checks):
+    """How many selected V1 tests this validation did not run."""
+    return sum(check["planner"].get("deferred", {}).get("tests", 0) for check in checks or [] if isinstance(check.get("planner"), dict))
+
+
 def direct_git_path(path, selected):
     """PATH that skips the launcher of Git for Windows: it adds a process to every git call of a test."""
     launcher = Path(selected) if selected else None
@@ -913,7 +936,8 @@ class Orchestrator:
             return self._clean_check(task_id, lease, task, tree, base, manifest, stop, stage)
         return None
 
-    def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
+    def validate(self, task, tree, stop, *, stage="task_complete", target_base=None, quick=False):
+        """`quick` leaves the slow tests of a V1 out and says so in the plan's `deferred`."""
         from .execution import redact, run_process
         results = []
         # The optional API exposes fast/checkpoint validation; current completion
@@ -951,7 +975,7 @@ class Orchestrator:
             if execution_state != local_plan["code_identity"]:
                 raise HarnessError("validation_state_changed")
         checks = list(task["validation"])
-        internal = []
+        internal, deferred = [], []
         if local_plan is not None:
             tier = local_plan["effective_tier"]
             if tier == "V3":
@@ -962,8 +986,10 @@ class Orchestrator:
                                  "acs": [], "official": True})
             else:
                 if local_plan["selected_ids"] and tier == "V1":
-                    internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
-                                     "parallel": True} for batch in fast_batches(local_plan["selected_ids"]))
+                    first, later = quick_first(local_plan["selected_ids"])
+                    if quick: later, deferred = [], later
+                    internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True, "parallel": part}
+                                    for part, ids in (("first", first), ("later", later)) for batch in fast_batches(ids))
                 elif local_plan["selected_ids"]:
                     targets = local_plan.get("selected_modules", local_plan["selected_ids"])
                     # Bound argv size on Windows, preserving the entire selection.
@@ -1068,9 +1094,14 @@ class Orchestrator:
                                 "_planner_internal": id(check) in internal_ids})
                 break
             if check.get("parallel"):
-                # VERIFY-LITE-001: the V1 batches run together; the first one starts them all.
-                if not batch_runs:
-                    batch_runs = execute_together([c for c in checks if c.get("parallel")])
+                # VERIFY-LITE-001: the V1 batches of one part run together; the first one starts them all.
+                if id(check) not in batch_runs:
+                    if check["parallel"] == "later" and any(r["exit_code"] != 0 for r in results):
+                        # AC-06: the change must be fixed anyway, and every test runs again after that.
+                        deferred.extend(check["argv"][3:])
+                        internal.remove(check)
+                        continue
+                    batch_runs.update(execute_together([c for c in checks if c.get("parallel") == check["parallel"]]))
                 rc, out, err, reason, record = batch_runs[id(check)]
             else:
                 rc, out, err, reason, record = execute(check)
@@ -1152,6 +1183,7 @@ class Orchestrator:
                 # regression modules included) must be recorded as run and passed; a test
                 # dropped by load_tests or never started fails the check.
                 wanted = set(local_plan.get("selected_ids", [])) | set(local_plan.get("required_ids", []))
+                wanted -= set(deferred)  # counted in the plan below; only a V1 has any
                 missing = sorted(wanted - executed_ids)
                 missing = sorted({m for m in local_plan.get("required_modules", [])
                                   if any(i.startswith(m + ".") for i in missing)
@@ -1186,7 +1218,9 @@ class Orchestrator:
                                        else "not_run" if local_plan["effective_tier"] != "V3" and not sum(
                                            r.get("test_count", 0) for r in feedback if r["argv"][1:3] == ["-m", "unittest"])
                                        else "passed",
-                                       "final_evidence_eligible": False}
+                                       "final_evidence_eligible": False,
+                                       **({"deferred": {"tests": len(deferred), "modules": sorted({i.rsplit(".", 2)[0] for i in deferred})}}
+                                          if deferred else {})}
             results = declared
             self._record_ci_observation(task, tree, planner, local_plan, results, time.monotonic() - started)
         return results
@@ -1361,8 +1395,8 @@ class Orchestrator:
             check_scope(task, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
-            checks = self.validate(task, tree, stop, stage=stage,
-                                   target_base=row["result"].get("base_commit"))
+            checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"),
+                                   **({"quick": True} if stage == "in_progress" else {}))
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
@@ -1382,6 +1416,7 @@ class Orchestrator:
                 failure = None if passed else steps.verdict(checks)[0]
                 opened = row["result"].get("ladder_due")
                 due = {"ladder_due": failure, **({"last_failure": opened} if passed and opened else {})}
+                if passed and deferred_tests(checks): due = {}  # the open failure may be in a test that did not run
                 if passed: self.store.update(task_id, lease, "VALIDATING", result=due); due = {}
             if passed and stage == "task_complete":
                 done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
