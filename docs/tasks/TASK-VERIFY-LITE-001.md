@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
 plan = "docs/plans/verify-lite.md"
 adr = "docs/adr/ADR-VERIFY-LITE-001.md"
-scope = ["src/baton/orchestrator.py", "src/baton/assurance.py", "tests/git_sites.py", "tests/test_assurance.py", "tests/test_auto_review.py", "tests/test_rd.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/managed_cli.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "tests/test_ladder.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/orchestrator.py", "src/baton/assurance.py", "tests/git_sites.py", "tests/test_parallel.py", "docs/validation/parallel-worker.md", "tests/test_assurance.py", "tests/test_auto_review.py", "tests/test_rd.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/managed_cli.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "tests/test_ladder.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
 [[verification]]
@@ -109,6 +109,23 @@ PC에서 `a949419`를 한 번 쟀다. 이전과 같은 선택(없어진 2개를 
 `test_notify`의 테스트 1개가 실패해 통과한 실행은 아니다. 원인은 이 변경이 아니라 테스트였다. 알림 스레드를 막으려고 모든 스레드를 막았는데,
 켠 지 한 시간이 넘은 Windows에서는 worker가 위키 정리를 하며 git을 부르고 그때 스레드가 필요하다. main에도 있던 문제이며 PR 44가 같은 테스트를 고쳐 그쪽 수정을 따랐다.
 나머지 측정은 사용자가 PC를 쓰지 않는 밤에 한다.
+
+PR 44의 main(`dc66793`)과 맞춘 뒤 Linux 전체 1,183개를 모듈별로 돌려 실패 없이 통과했다. 앞의 26건은 main에서 이미 고쳐졌다. 이어 PR 43의 테스트 수정 하나를 함께 넣었다.
+
+합친 코드에서 대표 확인이 한 번 실패했다. 새 테스트가 잠금을 직접 잡은 것을 BATON의 git 호출 위치로 센 것이어서, 잠금도 부른 쪽을 위치로 세게 고쳤다. 대표 14개는 그대로다.
+
+### GitHub Windows에서 전후 비교
+
+사용자 동의를 받아 임시 브랜치 `claude/v1-time-measure`에서 쟀다(run 52743595934, `windows-latest`, Python 3.12, 4묶음). 기계 3대에서 각각 변경 전(`fdb427e`)과
+변경 뒤(`26ef76a`)를 같은 선택으로 이어 돌렸고 모두 통과했다. PC와 성능이 달라 5분 목표의 근거로 쓰지 않는다.
+
+| | 1 | 2 | 3 | 평균 |
+|---|---|---|---|---|
+| 변경 전, 276개 | 316.0초 | 290.5초 | 401.2초 | 335.9초 |
+| 변경 뒤, 느린 테스트까지 274개 | 297.3초 | 268.5초 | 372.3초 | 312.7초 |
+| 변경 뒤 V1, 213개 | 192.8초 | 145.9초 | 236.9초 | 191.9초 |
+
+git 호출을 줄인 효과는 7%, 대표만 돌리는 것까지 더하면 43%다.
 
 ## 남은 일
 
