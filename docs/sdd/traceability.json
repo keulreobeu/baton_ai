@@ -2784,6 +2784,14 @@
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_an_interrupted_validation_is_repeated_without_the_author"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_refused_or_lost_validation_never_runs_the_author"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_the_tests_of_every_file_of_a_small_change_are_part_of_its_v2"
             }
           ]
         }

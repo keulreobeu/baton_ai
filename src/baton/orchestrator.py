@@ -1282,7 +1282,7 @@ class Orchestrator:
             raise HarnessError("invalid_validation_stage")
         from .runtime import execution_lock
         row = self.store.get(task_id)
-        if row["lease"]: raise HarnessError("worker_busy")
+        if row["lease"] and not self.store.validation_interrupted(row): raise HarnessError("worker_busy")
         with execution_lock(self.store.root, "task", task_id):
             target = Path(row["worktree"]) if row["worktree"] else self.store.directory / "worktrees" / task_id
             with execution_lock(self.store.root, "worktree", target.resolve()):
@@ -1296,6 +1296,8 @@ class Orchestrator:
         row = self.store.get(task_id)
         if row["lease"] or row["state"] in {"COMPLETED", "CANCELLED"} or row["control"] or not row["worktree"]:
             raise HarnessError("base_adoption_requires_idle_source")
+        if row["state"] == "INTERRUPTED" and not self.store.validation_interrupted(row):
+            raise HarnessError("validation_not_ready")  # the author was stopped halfway
         if steps.open_question(row["result"]): raise HarnessError("author_question")
         review = row["result"].get("review_runtime", {})
         external = row["result"].get("runtime", {})
@@ -1331,7 +1333,6 @@ class Orchestrator:
             self.store.event(c, task_id, "base_adopted", {"base_sha": base_sha, "previous_base": row["result"].get("base_commit")})
 
     def _verify(self, task_id, *, stage="task_complete"):
-        self.store.prepare_validation(task_id)
         row = self.store.claim(task_id, validation_only=True)
         lease, task = row["lease"], row["task"]
         started = time.monotonic()

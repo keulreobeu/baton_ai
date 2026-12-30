@@ -124,7 +124,7 @@ def _describe(store, row):
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
-            "next_step": assurance.repeat(store.root, row) if unverified and refused.get("approve") == unverified or store.validation_interrupted(row) else assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
+            "next_step": None if row["elapsed"] >= row["task"]["execution"]["total_timeout_seconds"] else assurance.repeat(store.root, row) if unverified and refused.get("approve") == unverified or store.validation_interrupted(row) else assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
             "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 
