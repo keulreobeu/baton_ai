@@ -1,6 +1,8 @@
 """SCOPE-PATH-001: workflow paths in task scope and ignored interpreter caches in snapshots."""
 import ntpath
+import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -130,6 +132,59 @@ class InterpreterCacheSnapshotTests(unittest.TestCase):
         self.assertIn("src/__pycache__/tracked.cpython-311.pyc", changes)
         with self.assertRaisesRegex(HarnessError, "changed_files_outside_scope"):
             check_scope(self.task, changes)
+
+    def test_ignored_files_are_listed_only_when_a_cache_is_there(self):
+        asked = []
+        def runner(root, *args):
+            asked.append("--ignored" in args); return git(root, *args)
+        self.write("data/raw.bin"); self.write("lib/new.py")
+        self.assertEqual(set(snapshot(self.root, git_runner=runner)), {"data/raw.bin", "lib/new.py"})
+        self.assertEqual(asked, [False, False])
+        self.write("lib/__pycache__/new.cpython-311.pyc")
+        self.assertEqual(set(snapshot(self.root, git_runner=runner)), {"data/raw.bin", "lib/new.py"})
+        self.assertEqual(asked.count(True), 1)
+
+    def test_a_known_repository_is_not_asked_again_until_it_changes(self):
+        from baton import runtime
+        environment = patch.dict(os.environ); environment.start(); self.addCleanup(environment.stop)
+        for name in runtime._ELSEWHERE: os.environ.pop(name, None)  # an AI app may set one, and Git is then always asked
+        key = lambda root: runtime.repository_key(root)
+        common = (self.root / ".git").resolve()
+        tree = self.root.parent / (self.root.name + "-tree"); self.addCleanup(shutil.rmtree, tree, True)
+        git(self.root, "worktree", "add", "--detach", str(tree), "HEAD")
+        self.assertEqual((key(self.root), key(tree)), (common, common))
+        git(self.root, "commit", "--allow-empty", "-m", "later")
+        with patch.object(runtime, "git", side_effect=AssertionError("asked again")):
+            self.assertEqual((key(self.root), key(tree)), (common, common))
+            with patch.dict(os.environ, {"GIT_DIR": str(common)}), self.assertRaises(AssertionError): key(self.root)
+            with self.assertRaises(AssertionError): key(self.root / "src")  # no `.git` of its own
+        # Git would refuse the worktree of a repository that moved away, and so does this.
+        moved = self.root.parent / (self.root.name + "-moved"); self.root.rename(moved)
+        try:
+            with self.assertRaises(HarnessError): key(tree)
+        finally: moved.rename(self.root)
+        self.assertEqual(key(tree), common)
+        # The same path as another repository, then as none.
+        git(self.root, "worktree", "remove", "--force", str(tree)); tree.mkdir(); git(tree, "init")
+        self.assertEqual(key(tree), (tree / ".git").resolve())
+        shutil.rmtree(tree / ".git", onerror=lambda f, p, _: (os.chmod(p, 0o700), f(p)))
+        with self.assertRaises(HarnessError): key(tree)
+        # A `.git` that is still empty belongs to nobody: the outer repository answers until it is one.
+        inner = self.root / "inner"; (inner / ".git").mkdir(parents=True)
+        self.assertEqual(key(inner), common)
+        git(inner, "init"); self.assertEqual(key(inner), (inner / ".git").resolve())
+
+    def test_a_link_that_leads_elsewhere_is_asked_again(self):
+        from baton.runtime import repository_key
+        def lead(target):  # a junction needs no privilege on Windows
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(target), str(link))
+            else: link.symlink_to(target)
+        first, link = self.root / "one", self.root / "link"; first.mkdir(); git(first, "init"); lead(first)
+        self.assertEqual(repository_key(link), (first / ".git").resolve())
+        second = self.root / "two"; first.rename(second); (os.rmdir if os.name == "nt" else os.unlink)(link); lead(second)
+        self.assertEqual(repository_key(link), (second / ".git").resolve())
 
     def commit_tracked_cache(self, name="tests/__pycache__/tracked.pyc"):
         self.write(name, "one")

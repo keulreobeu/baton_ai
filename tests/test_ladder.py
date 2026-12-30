@@ -284,6 +284,15 @@ class LadderTests(chain_tests.ProviderChainTests):
 
     # -- AC-06: questions
 
+    def test_validate_says_how_many_tests_it_left_out(self):
+        """VERIFY-LITE-001 AC-06."""
+        _, _, task = self.go(self.routed(), codex=[GOOD])
+        checks = [{"argv": ["python"], "acs": ["AC1"], "exit_code": 0, "planner": {
+            "actual_status": "passed", "effective_tier": "V1", "deferred": {"tests": 2, "modules": ["tests.test_rd"]}, "deferred_modules": ["tests.test_rd"]}}]
+        with patch.object(Orchestrator, "validate", return_value=checks), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(["--state-dir", ".local_runtime/harness-managed", "validate", "--task", task, "--stage", "in_progress"], workspace=self.root), 0)
+        self.assertEqual(json.loads(out.getvalue())["not_run"], {"tests": 2, "next": "validate --stage checkpoint"})
+
     def ask(self, *more, chain=None, **execution):
         body = self.body(chain, author_report=True, **execution) if chain else self.routed(author_report=True, **execution)
         state, result, task = self.go(body, codex=[asks(write=failing("a")), *more]); self.assertEqual((state, result["reason"]), ("BLOCKED", "author_question"))

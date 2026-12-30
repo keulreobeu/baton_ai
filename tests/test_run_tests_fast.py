@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from baton import orchestrator
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/run_tests_fast.py"
 SPEC = importlib.util.spec_from_file_location("run_tests_fast", SCRIPT)
 fast = importlib.util.module_from_spec(SPEC)
@@ -51,15 +53,16 @@ class FastRunnerTests(unittest.TestCase):
         self.assertIs(fast.summarize([REPORT], 2, [0])["verified_evidence_eligible"], False)
 
     def test_git_launcher_is_bypassed_only_when_direct_git_exists(self):
-        with tempfile.TemporaryDirectory() as folder:
-            launcher = Path(folder) / "cmd" / "git.exe"
-            direct = Path(folder) / "mingw64" / "bin"
-            self.assertEqual(fast.direct_git_path("original", str(launcher)), "original")
-            direct.mkdir(parents=True)
-            (direct / "git.exe").write_text("", encoding="utf-8")
-            self.assertEqual(fast.direct_git_path("original", str(launcher)), os.pathsep.join([str(direct), "original"]))
-            self.assertEqual(fast.direct_git_path("original", str(direct / "git.exe")), "original")
-        self.assertEqual(fast.direct_git_path("original", None), "original")
+        for owner, system in ((o, s) for o in (fast, orchestrator) for s in ("mingw64", "ucrt64", "clangarm64")):
+            with self.subTest(owner=owner.__name__, system=system), tempfile.TemporaryDirectory() as folder:
+                launcher = Path(folder) / "cmd" / "git.exe"
+                direct = Path(folder) / system / "bin"
+                self.assertEqual(owner.direct_git_path("original", str(launcher)), "original")
+                direct.mkdir(parents=True)
+                (direct / "git.exe").write_text("", encoding="utf-8")
+                self.assertEqual(owner.direct_git_path("original", str(launcher)), os.pathsep.join([str(direct), "original"]))
+                self.assertEqual(owner.direct_git_path("original", str(direct / "git.exe")), "original")
+                self.assertEqual(owner.direct_git_path("original", None), "original")
 
     def test_all_shards_pass_and_are_counted(self):
         code, summary, _ = self.run_script(self.project(PASSING))

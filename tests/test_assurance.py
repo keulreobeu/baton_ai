@@ -13,7 +13,11 @@ from baton.managed import validate
 from baton.managed_cli import main
 from baton.observability import count_usage
 from baton.orchestrator import Orchestrator
+from tests import git_sites
 from tests.test_auto_review import CHANGES, PASS, AutoReviewTests, Scripted
+
+
+setUpModule, tearDownModule = git_sites.watch()
 
 
 class AssuranceTests(AutoReviewTests):
@@ -147,6 +151,11 @@ class AssuranceTests(AutoReviewTests):
             row["validation"][0]["planner"] = {"effective_tier": "V3", "actual_status": "passed", "execution_complete": True, **values}
             c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
 
+    def owed(self, task, modules):
+        with self.store.tx() as c:
+            row = json.loads(self.store.row(c, task)["result"]); row["deferred_modules"] = modules
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(row), task))
+
     def test_a_small_change_to_baton_itself_is_completed_by_one_approval(self):
         (self.root / "pyproject.toml").write_text('[project]\nname = "baton-ai"\n', encoding="utf-8")
         git(self.root, "add", "."); git(self.root, "commit", "-m", "baton")
@@ -165,6 +174,9 @@ class AssuranceTests(AutoReviewTests):
                     item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "related_tests_required"}, "checkpoint"))
                     with self.assertRaisesRegex(HarnessError, "related_tests_required"): self.store.approve(task, "operator")
                 self.planned(task, effective_tier="V2" if level == "standard" else "V3")
+                self.owed(task, ["tests.test_rd"])  # a V1 left tests out and no later check ran them
+                with self.assertRaisesRegex(HarnessError, "related_tests_required"): self.store.approve(task, "operator")
+                self.owed(task, [])
                 self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
                 self.assertEqual(self.answered(task)["commit"]["status"], "committed")
         # Repeating only the related tests keeps the review and the clean check, and asks no model.

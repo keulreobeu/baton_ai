@@ -16,11 +16,14 @@ PRIVATE_PARTS = {"data", "raw", "logs", "runtime", "credentials", ".local_runtim
 
 def original_folder(root) -> tuple[Path, bool]:
     """(the repository's original folder, whether `root` is another worktree of it)."""
-    lines = os.fsdecode(_git_bytes(root, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")).splitlines()
-    if len(lines) == 2 and Path(lines[0]).resolve() == Path(lines[1]).resolve():
-        try: top = os.fsdecode(_git_bytes(root, "rev-parse", "--show-toplevel")).strip()
-        except HarnessError: raise HarnessError("wiki_home_unavailable") from None  # bare
-        return Path(top).resolve(), False
+    where = ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    try: lines, top = os.fsdecode(_git_bytes(root, *where, "--show-toplevel")).splitlines(), True
+    except HarnessError as error:
+        if str(error) != "memory_not_git_repository": raise
+        lines, top = os.fsdecode(_git_bytes(root, *where)).splitlines(), False  # no files here, or no Git
+    if len(lines) == 2 + top and Path(lines[0]).resolve() == Path(lines[1]).resolve():
+        if not top: raise HarnessError("wiki_home_unavailable")  # bare
+        return Path(lines[2]).resolve(), False
     first = _git_bytes(root, "worktree", "list", "--porcelain", "-z").split(b"\0\0", 1)[0].split(b"\0")
     home = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
     if not first[0].startswith(b"worktree ") or b"bare" in first or not (home / ".git").exists(): raise HarnessError("wiki_home_unavailable")

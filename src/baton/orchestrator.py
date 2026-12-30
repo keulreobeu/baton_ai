@@ -62,6 +62,63 @@ sys.exit(0 if result.wasSuccessful() else 1)
 FAST_WORKERS = min(4, os.cpu_count() or 1)
 
 
+# VERIFY-LITE-001 AC-06: a V1 runs only the samples of these modules, which spend nearly all their time in Git.
+# The other tests of them run in the V2 or V3 before an approval. tests/git_sites.py checks in every run of the
+# whole suite that the samples still reach each place where these modules make BATON call Git.
+SLOW_TESTS = ("tests.test_assurance", "tests.test_auto_review", "tests.test_rd")
+SAMPLE_TESTS = (
+    *("tests.test_assurance.AssuranceTests.test_" + name for name in (
+        "a_change_that_cannot_be_committed_is_not_approved", "a_clean_check_that_just_failed_is_shown_as_failed",
+        "a_dependent_task_waits_until_the_change_is_merged", "direct_approval_keeps_the_other_conditions",
+        "strict_repeats_the_checks_in_a_new_folder", "the_page_takes_an_answer_to_a_question", "token_counts_never_guess",
+        "upper_case_names_are_reviewed_and_committed_as_git_spells_them")),
+    *("tests.test_auto_review.AutoReviewTests.test_" + name for name in (
+        "a_reviewer_that_changes_files_is_void", "hidden_or_masked_content_is_never_passed", "the_fix_count_survives_an_automatic_retry")),
+    *("tests.test_rd.RDTests.test_" + name for name in (
+        "only_recorded_files_reach_the_evaluation", "promotion_writes_a_draft_and_never_merges", "the_critic_is_blind_first_and_reads_only")))
+
+
+def split_slow(ids, failures=()):
+    """(the selected tests a V1 runs, those left for the V2 or V3).
+
+    What failed last time is never left: the test, or its module when a fixture failed. Nothing is left when a failure
+    does not say which test it was, or when no other test would run."""
+    names, modules = set(), set()
+    for failure in failures:
+        if not failure or failure.get("kind") != "tests": continue
+        if not failure["names"] or not all(name.startswith("tests.") for name in failure["names"]): return sorted(ids), []
+        for name in failure["names"]:
+            if name.rsplit(".", 1)[1].startswith("test"): names.add(name)
+            else: modules.add(".".join(name.split(".")[:2]))  # setUpClass and the like
+    def leave(i):
+        module = i.rsplit(".", 2)[0]
+        return module in SLOW_TESTS and module not in modules and i not in SAMPLE_TESTS and i not in names
+    left = [i for i in ids if leave(i)]
+    kept = sorted(set(ids) - set(left))
+    return (kept, left) if kept else (left, [])
+
+
+def deferred_tests(checks):
+    """How many selected V1 tests this validation did not run."""
+    return sum(check["planner"].get("deferred", {}).get("tests", 0) for check in checks or [] if isinstance(check.get("planner"), dict))
+
+
+def owed_modules(checks):
+    """{"deferred_modules": the slow test modules still to run before an approval}, or {} when these checks say nothing new."""
+    left = [check["planner"]["deferred_modules"] for check in checks or [] if isinstance(check.get("planner"), dict) and "deferred_modules" in check["planner"]]
+    return {"deferred_modules": left[0]} if left else {}
+
+
+def direct_git_path(path, selected):
+    """PATH that skips the launcher of Git for Windows: it adds a process to every git call of a test."""
+    launcher = Path(selected) if selected else None
+    if launcher and launcher.name.casefold() == "git.exe" and launcher.parent.name.casefold() in {"bin", "cmd"}:
+        for system in ("mingw64", "ucrt64", "clangarm64"):
+            direct = launcher.parent.parent / system / "bin"
+            if (direct / "git.exe").is_file(): return os.pathsep.join([str(direct), path])
+    return path
+
+
 def fast_batches(ids, workers=None, limit=24000):
     """Deal the selected V1 test IDs out in turn, so slow neighbours in one module spread.
 
@@ -190,12 +247,13 @@ def settled_validation(checks, *, stopped=False):
     null, the official V3 flag left as it was. Otherwise the status and V3 flag come
     from the checks; callers decide validation_passed from their own criteria."""
     if stopped or checks is None:
-        return {"validation_passed": False, "validation_status": None}
+        owed = owed_modules(checks)  # a stopped validation settles nothing, but what it left out is still owed
+        return {"validation_passed": False, "validation_status": None, **(owed if owed.get("deferred_modules") else {})}
     if validation_stop_reason(checks):
         # Callers route a stopped validation to their stop branch first (5th review R502);
         # this keeps the status empty and the V3 flag unchanged if one reaches here.
         return {"validation_status": None}
-    return {"validation_status": validation_status(checks), **official_v3_fields(checks)}
+    return {"validation_status": validation_status(checks), **official_v3_fields(checks), **owed_modules(checks)}
 
 
 CLEARED_VALIDATION = {"validation_passed": False, "validation_status": None}
@@ -661,6 +719,11 @@ class Orchestrator:
                     raise HarnessError("validation_state_changed")
                 passed = all(c["exit_code"] == 0 for c in validation)
                 if passed:
+                    # Kept now: a review that asks for changes or is stopped ends this pass without storing its result.
+                    if owed_modules(validation):
+                        kept.update(owed_modules(validation))
+                        self.store.update(task_id, lease, "VALIDATING", result=owed_modules(validation))
+                        kept.pop("deferred_modules")  # stored; the next author run keeps only what it settles itself
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
                     if task["execution"].get("review_providers"):
                         review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
@@ -942,7 +1005,7 @@ class Orchestrator:
             # their own validation contract.
             raise HarnessError("validation_planner_unavailable" if planner is None
                                else "validation_planner_failed")
-        local_plan = None
+        local_plan, owed = None, []
         started = time.monotonic()
         total = task["execution"]["total_timeout_seconds"]
         def bounded_stop():
@@ -955,6 +1018,12 @@ class Orchestrator:
                 # CI-VTIER-001 review P2: an unresolved failure of the previous official V3
                 # (possibly outside the current selection) raises this plan to V3.
                 extra = {"outside_failures": True} if self._previous_official_failed(task) else {}
+                # AC-06: what an earlier V1 of this Task left out must be part of this V2, whatever the graph says now.
+                known = self.store.get(task["task_id"])["result"]
+                owed = known.get("deferred_modules") or []
+                if stage == "checkpoint" and owed:
+                    modules = planner.inventory(tree)["modules"]  # a module the change deleted has nothing to run
+                    extra["required"] = sorted(i for name in owed for i in modules.get(name, []))
                 local_plan = planner.plan(tree, base=target_base, stage=stage, should_stop=bounded_stop, **extra)
                 target_base = local_plan["target_base"]
                 execution_state = planner.freeze(tree)
@@ -964,7 +1033,7 @@ class Orchestrator:
             if execution_state != local_plan["code_identity"]:
                 raise HarnessError("validation_state_changed")
         checks = list(task["validation"])
-        internal = []
+        internal, deferred = [], []
         if local_plan is not None:
             tier = local_plan["effective_tier"]
             if tier == "V3":
@@ -975,8 +1044,10 @@ class Orchestrator:
                                  "acs": [], "official": True})
             else:
                 if local_plan["selected_ids"] and tier == "V1":
+                    failures = known.get("ladder_due"), known.get("last_failure"), steps.verdict(known.get("validation"))[0]
+                    kept, deferred = split_slow(local_plan["selected_ids"], failures)
                     internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
-                                     "parallel": True} for batch in fast_batches(local_plan["selected_ids"]))
+                                     "parallel": True} for batch in fast_batches(kept))
                 elif local_plan["selected_ids"]:
                     targets = local_plan.get("selected_modules", local_plan["selected_ids"])
                     # Bound argv size on Windows, preserving the entire selection.
@@ -1036,6 +1107,7 @@ class Orchestrator:
             if not check.get("recorded"):
                 return *run_process(argv, tree, "", timeout, stop_now,
                                     env_overrides=overrides, **longer), None
+            overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
             record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
             try:
                 record_path = os.path.join(record_dir, "record.json")
@@ -1129,7 +1201,7 @@ class Orchestrator:
                             "test_count": int(counts[-1]) if counts else 0, "skipped": skipped, "expected_failures": expected, "unexpected_successes": unexpected,
                             "output": persisted_text(output)[-6000:], "stop_reason": reason,
                             **({"record_unreadable": True} if check.get("recorded") and record is None and not reason else {})})
-            if "ladder" in task["execution"]:
+            if "ladder" in task["execution"] or local_plan is not None and not check.get("official"):  # the next V1 runs what failed here
                 if check.get("official"):
                     counted = summary if summary and suite and all(type(summary.get(key)) is int for key in ("tests_run", "failures", "errors")) else None
                     if counted is None and not reason: results[-1]["record_unreadable"] = True
@@ -1164,6 +1236,7 @@ class Orchestrator:
                 # regression modules included) must be recorded as run and passed; a test
                 # dropped by load_tests or never started fails the check.
                 wanted = set(local_plan.get("selected_ids", [])) | set(local_plan.get("required_ids", []))
+                wanted -= set(deferred)  # counted in the plan below; only a V1 has any
                 missing = sorted(wanted - executed_ids)
                 missing = sorted({m for m in local_plan.get("required_modules", [])
                                   if any(i.startswith(m + ".") for i in missing)
@@ -1198,7 +1271,13 @@ class Orchestrator:
                                        else "not_run" if local_plan["effective_tier"] != "V3" and not sum(
                                            r.get("test_count", 0) for r in feedback if r["argv"][1:3] == ["-m", "unittest"])
                                        else "passed",
-                                       "final_evidence_eligible": False}
+                                       "final_evidence_eligible": False,
+                                       **({"deferred": {"tests": len(deferred), "modules": sorted({i.rsplit(".", 2)[0] for i in deferred})}}
+                                          if deferred else {}),
+                                       # A passed V2 or V3 settles what the V1s before it left out.
+                                       **({"deferred_modules": sorted({*owed, *(i.rsplit(".", 2)[0] for i in deferred)})
+                                           if local_plan["effective_tier"] == "V1" or failed or not execution_complete
+                                           or any(r["exit_code"] != 0 for r in declared) else []} if owed or deferred else {})}
             results = declared
             self._record_ci_observation(task, tree, planner, local_plan, results, time.monotonic() - started)
         return results
@@ -1373,8 +1452,7 @@ class Orchestrator:
             check_scope(task, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
-            checks = self.validate(task, tree, stop, stage=stage,
-                                   target_base=row["result"].get("base_commit"))
+            checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"))
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,

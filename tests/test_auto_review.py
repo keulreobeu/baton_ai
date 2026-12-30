@@ -12,7 +12,7 @@ from baton.execution import ExecutionResult
 from baton.isolation import git
 from baton.managed import validate
 from baton.orchestrator import Orchestrator
-from tests import test_provider_chain as chain_tests
+from tests import git_sites, test_provider_chain as chain_tests
 
 PASS = json.dumps({"verdict": "PASS", "findings": []})
 FINDING = {"file": "tests/new.txt", "line": 1, "problem": "empty input is not handled"}
@@ -47,6 +47,9 @@ class Scripted:
             self.writes += 1
             (Path(request.cwd) / "tests/new.txt").write_text(f"{self.name} {self.writes}", encoding="utf-8")
         return ExecutionResult(summary="author secret conversation")
+
+
+setUpModule, tearDownModule = git_sites.watch()
 
 
 class AutoReviewTests(chain_tests.ProviderChainTests):
@@ -188,6 +191,22 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         self.assertIn("empty input is not handled", self.log[3]["context"])
         self.assertEqual((result["auto_review"]["status"], result["auto_review"]["fixes"]), ("unresolved", 2))
         self.assertEqual(sum(role == "review" for _, role in self.roles()), 3)
+
+    def test_tests_left_out_before_a_fix_or_a_stop_are_still_owed(self):
+        """VERIFY-LITE-001 AC-06: the pass that left them out stores no result when its review asks for changes or it is stopped."""
+        def planned(**plan):
+            return [{"argv": ["python"], "acs": ["AC1"], "exit_code": 0, "planner": {"actual_status": "passed", "effective_tier": "V1", **plan}}]
+        left = planned(deferred_modules=["tests.test_rd"])
+        with patch.object(Orchestrator, "validate", side_effect=[left, planned()]):
+            state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, PASS))
+        self.assertEqual((state, result["auto_review"]["status"], result["deferred_modules"]), ("REVIEW_REQUIRED", "passed", ["tests.test_rd"]))
+        for control, ended in ((None, "INTERRUPTED"), ("pause", "PAUSED"), ("cancel", "CANCELLED")):
+            def stopped(runner, task, *args, **options):
+                if control: self.store.control(task["task_id"], control)
+                return [{**left[0], "stop_reason": control or "timeout"}]
+            with self.subTest(control=control), patch.object(Orchestrator, "validate", stopped):
+                state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+                self.assertEqual((state, result["reason"], result["deferred_modules"]), (ended, control or "timeout", ["tests.test_rd"]))
 
     def test_an_author_that_changes_nothing_ends_the_loop(self):
         class Once(Scripted):

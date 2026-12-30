@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -18,9 +19,45 @@ from .contracts import HarnessError, canonical_path, digest, encode, identifier,
 from .isolation import check_scope, git, snapshot
 
 
+_REPOSITORY_KEYS = {}
+_ELSEWHERE = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES")
+
+
+def _repository_mark(root):
+    """What Git's answer depends on, while it still holds. None: ask Git."""
+    if any(name in os.environ for name in _ELSEWHERE): return None
+    try:
+        folder = Path(root).resolve()  # a link may lead elsewhere next time
+        entry, info = folder / ".git", os.stat(folder / ".git")
+        own, written = entry, None  # a folder's times change with every commit
+        if not stat.S_ISDIR(info.st_mode):  # a linked worktree's file names its place in the repository
+            own = folder / entry.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+            written = (str(own), info.st_mtime_ns)
+        if not info.st_ino or not (own / "HEAD").is_file(): return None
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return str(folder), info.st_dev, info.st_ino, written
+
+
+def _folder_mark(key):
+    try:
+        info = os.stat(key)
+        return (info.st_dev, info.st_ino) if info.st_ino and key.resolve() == key and (key / "HEAD").is_file() else None
+    except (OSError, RuntimeError):
+        return None
+
+
 def repository_key(root):
+    mark = _repository_mark(root)
+    known = _REPOSITORY_KEYS.get(mark) if mark else None
+    if known and _folder_mark(known[0]) == known[1]: return known[0]
     common = Path(git(root, "rev-parse", "--git-common-dir").strip())
-    return (Path(root) / common).resolve() if not common.is_absolute() else common.resolve()
+    key = (Path(root) / common).resolve() if not common.is_absolute() else common.resolve()
+    seen = _folder_mark(key)
+    if mark and seen and mark == _repository_mark(root):  # unchanged while Git answered
+        if len(_REPOSITORY_KEYS) >= 256: _REPOSITORY_KEYS.clear()
+        _REPOSITORY_KEYS[mark] = key, seen
+    return key
 
 
 @contextmanager

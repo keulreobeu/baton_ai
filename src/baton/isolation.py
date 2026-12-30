@@ -126,9 +126,10 @@ def _changed_names(root, base, git_runner):
     untracked = set(git_runner(root, "ls-files", "--others", "-z").split("\0"))
     # Only an ignored interpreter cache is not a worker change; every other ignored file still counts.
     # The exclusion applies to the untracked contribution only: every path the tracked diff reports
-    # (modify, delete, staged removal, add) stays in the snapshot.
-    ignored = git_runner(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")
-    untracked.difference_update(name for name in ignored if interpreter_cache(name))
+    # (modify, delete, staged removal, add) stays in the snapshot. Without a cache there is nothing to ask.
+    if any(interpreter_cache(name) for name in untracked):
+        ignored = git_runner(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")
+        untracked.difference_update(name for name in ignored if interpreter_cache(name))
     names.update(untracked)
     return sorted(names - {""})
 
