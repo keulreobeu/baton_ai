@@ -144,8 +144,11 @@ def _current_candidate(store, row, *, allow_completed=False, inspect_snapshot=sn
     return candidate, tree
 
 
+EVIDENCE_BYTES = 256_000  # one full run names every test, and BATON itself has more than 128 KB of test names
+
+
 def _write(store, row, name, value, *, clear=False):
-    safe(value)
+    safe(value, limit=EVIDENCE_BYTES)
     with store.tx() as c:
         current = store.row(c, row["id"])
         result = json.loads(current["result"])

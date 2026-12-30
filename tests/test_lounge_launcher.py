@@ -1575,7 +1575,7 @@ class ShortcutTests(unittest.TestCase):
         marker = cls.tmp / "환경 확인.txt"
         lnk = check / "환경 확인.lnk"
         script = "import os; open(os.environ['BATON_TEST_I0'], 'w').write('ok')"
-        launcher._powershell("write", lnk, cls.venv / "Scripts" / "pythonw.exe", arguments=f'-c "{script}"')
+        launcher._shell_link("write", lnk, cls.venv / "Scripts" / "pythonw.exe", arguments=f'-c "{script}"')
         fixture = FixtureProcesses(check)
         cls.addClassCleanup(fixture.close)
         with mock.patch.dict(os.environ, {"BATON_TEST_I0": str(marker), "BATON_TEST_PROCESS_LEDGER": str(fixture.path)}):
@@ -1679,7 +1679,7 @@ class ShortcutTests(unittest.TestCase):
         dest = self.tmp / "k4 폴더"
         dest.mkdir()
         lnk = dest / launcher.LNK_NAME
-        launcher._powershell("write", lnk, self.venv / "Scripts" / "python.exe")
+        launcher._shell_link("write", lnk, self.venv / "Scripts" / "python.exe")
         before = lnk.read_bytes()
         with self.assertRaises(launcher.ShortcutError) as raised:
             launcher.make_shortcut(str(dest), python=str(self.venv / "Scripts" / "python.exe"))
@@ -2156,7 +2156,9 @@ def _sddl(path: Path) -> str:
     try:
         assert advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 0x1 | 0x4,
                                                                           ctypes.byref(text), None)
-        return text.value
+        me = launcher.current_user_sid()[1]
+        # SDDL writes the built-in Administrator, whose SID ends in 500, by its alias.
+        return re.sub(r"(?<=O:)LA(?=D:)|(?<=;)LA(?=\))", me, text.value) if me.endswith("-500") else text.value
     finally:
         ctypes.windll.kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
         ctypes.windll.kernel32.LocalFree(descriptor)

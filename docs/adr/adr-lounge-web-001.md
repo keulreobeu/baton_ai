@@ -157,7 +157,7 @@ revision 2의 D3은 세션 쿠키와 세션별 CSRF로 쓰기를 막았다. 그�
 
 ### D9 상세 · 실행 아이콘 구현
 
-`baton lounge shortcut --dest <폴더> [--python <인터프리터>] [--replace]`가 `BATON 라운지.lnk`를 만든다. 생성과 재조회는 Windows Script Host `WScript.Shell` COM을 쓴다. 이는 `powershell.exe -NoProfile -NonInteractive`의 고정 스크립트로 실행하며, 경로 값은 환경 변수로만 넘기고 문자열 보간을 하지 않는다. 바로가기 대상은 전용 venv의 절대 경로 `pythonw.exe`이고 인자는 `-m baton lounge`다. 대상 인터프리터에서 `import baton`을 확인한 뒤에만 만든다.
+`baton lounge shortcut --dest <폴더> [--python <인터프리터>] [--replace]`가 `BATON 라운지.lnk`를 만든다. 생성과 재조회는 `ctypes`로 `IShellLinkW` COM을 직접 쓴다. 2026-12-31에 바꿨다. 처음에 쓴 `WScript.Shell`은 시스템 코드 페이지에 없는 글자가 경로에 있으면 저장하지 못할 수 있고, 한글 경로를 쓰는 시험이 영어 Windows에서 실패했다. 바로가기 대상은 전용 venv의 절대 경로 `pythonw.exe`이고 인자는 `-m baton lounge`다. 대상 인터프리터에서 `import baton`을 확인한 뒤에만 만든다.
 
 같은 대상과 인자면 `unchanged`다. 다르면 `shortcut_exists`이며 `--replace` 없이는 기존 파일을 바꾸지 않는다. `--print-launcher`는 같은 대상과 인자를 출력만 한다. 사용자 PC의 바탕 화면·시작 메뉴 설치는 SETUP의 AI가 사용자 승인 아래 수행한다. 에이전트 검증은 임시 폴더에서만 한다. `gui-scripts` 실행 파일은 pyproject 변경이라 후속이다.
 

@@ -11,7 +11,7 @@ plan = "docs/plans/lounge-web-mvp.md"
 adr = "docs/adr/adr-lounge-web-001.md"
 base = "e4c5059"
 source = "5fa818ee21f9f8d9057896f51bd617b6d77d7762"
-scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py", "src/baton/lounge_open.py", "src/baton/static/lounge-session.js", "tests/test_lounge_open.py", "src/baton/lounge_tasks.py", "src/baton/static/lounge-tasks.js", "tests/test_lounge_tasks.py", "src/baton/lounge_summary.py", "src/baton/static/lounge-summary.js", "tests/test_lounge_summary.py", "src/baton/subscription.py"]
+scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py", "src/baton/lounge_open.py", "src/baton/static/lounge-session.js", "tests/test_lounge_open.py", "src/baton/lounge_tasks.py", "src/baton/static/lounge-tasks.js", "tests/test_lounge_tasks.py", "src/baton/lounge_summary.py", "src/baton/static/lounge-summary.js", "tests/test_lounge_summary.py", "src/baton/subscription.py", "src/baton/contracts.py", "src/baton/evidence.py", "tests/git_sites.py"]
 acs = ["SETUP-001-AC-01"]
 implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13"]
 ```
@@ -59,6 +59,19 @@ Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락
 
 2026-12-31(KST) Linux, Python 3.11에서 라운지와 관련 시험 142건이 통과했고 1건은 Windows 전용이라 건너뛰었다. Chromium에서 가짜 프로젝트로 모든 메뉴를 열어 보았다. 모델 호출은 0이다.
 Windows에서 새 창이 실제로 열리는지는 시험(`test_a_window_outlives_the_process_that_opened_it`)이 CI에서 확인한다. 실제 세 CLI가 시작 문장을 받는지는 확인하지 않았다.
+
+### 첫 Windows 전체 시험과 고친 것
+
+2026-12-31(KST) `74f1b39`의 Windows 시험은 Python 3.11과 3.12에서 모두 실패했다. 3.12는 1,449건 가운데 실패 205건, 오류 12건이다. L2~L5에서 새로 더한 시험은 새 창 시험을 포함해 모두 통과했다. 원인은 네 가지다.
+
+| 원인 | 고친 방법 |
+| --- | --- |
+| 관리자 권한으로 실행하면 새 파일의 소유자가 Administrators가 되어, 접근 권한이 사용자 하나뿐인데도 라운지가 열리지 않음 | 접근 권한이 사용자 하나뿐이고 소유자가 이 실행의 기본 소유자면 받아들임. 폴더 규칙은 그대로다 |
+| 한글 경로에 바로가기를 저장하지 못함(시스템 언어가 영어인 Windows로 추정) | `WScript.Shell` 대신 `IShellLinkW`를 직접 씀(ADR D9) |
+| 시험 이름이 늘어 BATON 자신의 검토 증거가 128,000바이트를 넘음 | 증거를 저장할 때만 상한을 256,000바이트로 올림. 다른 입력의 상한은 그대로다 |
+| `runtime.py`에서 함수를 나눠 Git 호출 위치 이름이 바뀜 | `tests/git_sites.py`의 전달 함수 목록에 `_lock_path`를 더함 |
+
+Linux에서 관련 시험을 다시 통과했다. 앞의 두 가지는 Windows에서만 확인할 수 있어 다음 CI 결과를 본다.
 
 ## 확인
 

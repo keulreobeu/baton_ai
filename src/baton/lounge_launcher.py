@@ -10,7 +10,6 @@ process table) so the decision rules run offline against fakes.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
@@ -284,7 +283,9 @@ def check_private_file(path: Path, *, fresh: bool = False) -> None:
     if fresh and kind == "default" and mine and not others:
         _windows_restrict(path, sid, text, owner=True)
         kind, _, mine, others = _windows_state(path, sid)
-    if kind != "user" or not mine or others:
+    # An elevated process creates files owned by its Administrators group. The access list still names
+    # only this user, and an administrator could take any file anyway.
+    if kind not in ("user", "default") or not mine or others:
         raise UnsafeHome("shared_state_file")
 
 
@@ -1205,20 +1206,9 @@ def run_command(lounge: Lounge, notifier: notify.Notifier, call: str, *, console
 # --- shortcut (ADR D9) ----------------------------------------------------------------------
 SHORTCUT_EXIT = {"shortcut_exists": 30, "python_not_found": 31, "python_without_baton": 32,
                  "dest_invalid": 33, "shortcut_failed": 34}
-_POWERSHELL_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-$shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($env:BATON_LNK_PATH)
-if ($env:BATON_LNK_MODE -eq 'write') {
-  $link.TargetPath = $env:BATON_LNK_TARGET
-  $link.Arguments = $env:BATON_LNK_ARGS
-  $link.WorkingDirectory = $env:BATON_LNK_WORKDIR
-  $link.Save()
-  $link = $shell.CreateShortcut($env:BATON_LNK_PATH)
-}
-$out = @{ target = $link.TargetPath; arguments = $link.Arguments } | ConvertTo-Json -Compress
-[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($out))
-"""
+_CLSID_SHELL_LINK = "00021401-0000-0000-c000-000000000046"
+_IID_SHELL_LINK_W = "000214f9-0000-0000-c000-000000000046"
+_IID_PERSIST_FILE = "0000010b-0000-0000-c000-000000000046"
 
 
 class ShortcutError(Exception):
@@ -1256,36 +1246,58 @@ def check_baton_import(target: Path) -> None:
         raise ShortcutError("python_without_baton")
 
 
-def _powershell(mode: str, lnk: Path, target: Path | None = None, arguments: str = ARGUMENTS) -> dict:
-    """Fixed WScript.Shell script; every value travels in an environment variable, never in the script."""
-    env = dict(os.environ)
-    env.update({"BATON_LNK_PATH": str(lnk), "BATON_LNK_MODE": mode})
-    if target is not None:
-        env.update({"BATON_LNK_TARGET": str(target), "BATON_LNK_ARGS": arguments,
-                    "BATON_LNK_WORKDIR": str(target.parent)})
-    encoded = base64.b64encode(_POWERSHELL_SCRIPT.encode("utf-16-le")).decode("ascii")
+def _shell_link(mode: str, lnk: Path, target: Path | None = None, arguments: str = ARGUMENTS) -> dict:
+    """Write or read one ``.lnk`` through IShellLinkW, so that a name outside the system code page works."""
+    import ctypes
+    import uuid
+    pointer, text, number = ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int
+
+    def guid(value):
+        return ctypes.create_string_buffer(uuid.UUID(value).bytes_le, 16)
+
+    def call(this, slot, kinds, *values):  # one COM method by its place in the interface; a failure raises OSError
+        table = ctypes.cast(this, ctypes.POINTER(ctypes.POINTER(pointer))).contents
+        return ctypes.WINFUNCTYPE(ctypes.HRESULT, pointer, *kinds)(table[slot])(this, *values)
+
+    def release(this):
+        table = ctypes.cast(this, ctypes.POINTER(ctypes.POINTER(pointer))).contents
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, pointer)(table[2])(this)
+
+    ole32, link, file = ctypes.WinDLL("ole32"), pointer(), pointer()
+    entered = ole32.CoInitializeEx(None, 2) >= 0  # already entered in another mode is fine too
     try:
-        done = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                              capture_output=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
+        create = ole32.CoCreateInstance
+        create.restype = ctypes.HRESULT
+        create.argtypes = (pointer, pointer, ctypes.c_ulong, pointer, ctypes.POINTER(pointer))
+        create(guid(_CLSID_SHELL_LINK), None, 1, guid(_IID_SHELL_LINK_W), ctypes.byref(link))
+        call(link, 0, (pointer, pointer), guid(_IID_PERSIST_FILE), ctypes.byref(file))
+        if mode == "write":
+            call(link, 20, (text,), str(target))         # SetPath
+            call(link, 11, (text,), arguments)           # SetArguments
+            call(link, 9, (text,), str(target.parent))   # SetWorkingDirectory
+            call(file, 6, (text, number), str(lnk), 1)   # IPersistFile.Save
+        call(file, 5, (text, ctypes.c_ulong), str(lnk), 0)  # IPersistFile.Load
+        path, given = ctypes.create_unicode_buffer(32768), ctypes.create_unicode_buffer(32768)
+        call(link, 3, (pointer, number, pointer, ctypes.c_ulong), path, 32768, None, 4)  # GetPath, as stored
+        call(link, 10, (pointer, number), given, 32768)  # GetArguments
+        return {"target": path.value, "arguments": given.value}
+    except OSError:
         raise ShortcutError("shortcut_failed") from None
-    if done.returncode != 0:
-        raise ShortcutError("shortcut_failed")
-    try:
-        value = json.loads(base64.b64decode(done.stdout.strip().splitlines()[-1]).decode("utf-8"))
-    except (ValueError, IndexError):
-        raise ShortcutError("shortcut_failed") from None
-    if not isinstance(value, dict) or not isinstance(value.get("target"), str) or not isinstance(value.get("arguments"), str):
-        raise ShortcutError("shortcut_failed")
-    return value
+    finally:
+        for this in (file, link):
+            if this:
+                release(this)
+        if entered:
+            ole32.CoUninitialize()
 
 
 def read_shortcut(lnk: Path) -> dict:
-    return _powershell("read", Path(lnk))
+    return _shell_link("read", Path(lnk))
 
 
 def _same_target(found: dict, target: Path) -> bool:
-    return (os.path.normcase(os.path.abspath(found["target"])) == os.path.normcase(str(target))
+    # Windows may store the long form of a short (8.3) name.
+    return (os.path.normcase(os.path.realpath(found["target"])) == os.path.normcase(os.path.realpath(target))
             and found["arguments"] == ARGUMENTS)
 
 
@@ -1304,7 +1316,7 @@ def make_shortcut(dest: str, *, python: str | None = None, replace: bool = False
         if not replace:
             raise ShortcutError("shortcut_exists")
         status = "replaced"
-    written = _powershell("write", lnk, target)
+    written = _shell_link("write", lnk, target)
     if not _same_target(written, target):
         raise ShortcutError("shortcut_failed")
     return {"status": status, "path": str(lnk), "target": written["target"], "arguments": written["arguments"]}
