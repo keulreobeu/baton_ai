@@ -87,6 +87,7 @@ class SddTests(unittest.TestCase):
         self.assertEqual(sdd.required_level("src/baton/shutdown.py"), 3)
         self.assertEqual(sdd.required_level(".github/workflows/verify.yml"), 3)
         self.assertEqual(sdd.required_level("scripts/verify_environment.py"), 3)
+        self.assertEqual(sdd.required_level("scripts/suite_groups.py"), 3)
         self.assertGreaterEqual(sdd.required_level(".claude/skills/custom/SKILL.md"), 2)
 
     def test_templates_match_contract(self):

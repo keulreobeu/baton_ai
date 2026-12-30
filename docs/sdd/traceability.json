@@ -114,7 +114,11 @@
     "docs/tasks/TASK-REALWORK-001.md",
     "docs/tasks/TASK-SELECT-001.md",
     "docs/tasks/TASK-WIKIMEM-001.md",
-    "docs/tasks/TASK-REALWORK-002.md"
+    "docs/tasks/TASK-REALWORK-002.md",
+    "docs/specs/V3-SPLIT-001.md",
+    "docs/plans/v3-split.md",
+    "docs/adr/ADR-V3-SPLIT-001.md",
+    "docs/tasks/TASK-V3-SPLIT-001.md"
   ],
   "features": [
     {
@@ -4405,6 +4409,74 @@
             {
               "file": "tests/test_wiki_memory.py",
               "symbol": "Documents.test_an_approved_page_reaches_another_checkout_through_git"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "V3-SPLIT-001",
+      "spec": "docs/specs/V3-SPLIT-001.md",
+      "requirements": [
+        {
+          "id": "V3-SPLIT-001-REQ-01",
+          "acs": [
+            "V3-SPLIT-001-AC-01",
+            "V3-SPLIT-001-AC-02"
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-REQ-02",
+          "acs": [
+            "V3-SPLIT-001-AC-03"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "V3-SPLIT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_each_part_is_taken_by_one_process"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_a_lost_repeated_or_failed_test_or_process_fails_the_whole"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_git_places_are_compared_over_all_processes"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_machine_groups_hold_every_test_once_and_keep_the_git_place_modules_together"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_a_machine_group_counts_only_as_its_own_part_of_the_planned_suite"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_remote_cli_runs_exact_plan_never_reuses_and_propagates_failure"
+            },
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "PrMainWorkflowTests.test_fixed_matrix_timeout_and_verification_steps_unchanged"
             }
           ]
         }

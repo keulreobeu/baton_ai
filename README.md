@@ -371,7 +371,7 @@ python -X utf8 -m unittest discover -s tests -t .
 
 [개발 계약](docs/sdd.md), [현재 Task](docs/tasks/current.md), [검증 기록](docs/sdd/validation.md).
 `python -X utf8 scripts/check_sdd.py`는 문서/참조/변경 범위만 확인한다.
-`python -X utf8 scripts/verify_environment.py`는 기존 오프라인 테스트까지 실행한다.
+`python -X utf8 scripts/verify_environment.py`는 기존 오프라인 테스트까지 실행한다. CPU 수만큼(최대 8개) 나눠 돌리며, `--workers 1`을 주면 한 줄로 돌린다.
 테스트 skip과 실제 Provider/Windows 현장 미실행은 별도로 보고하며 실제 완료로 소급하지 않는다.
 연결 프로젝트의 AGENTS/SDD/Skill은 프로젝트가 소유한다.
 

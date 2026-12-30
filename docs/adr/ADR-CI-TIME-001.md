@@ -40,3 +40,7 @@ PR13 run42992036949 Windows 3.11 취소는 timeout을 강하게 시사하며 ann
 ## 2026-11-25 offline job budget supersession
 
 The 2026-11-25 decision supersedes the explicit limit for the offline Windows matrix only. Offline uses GitHub-hosted job defaults; plan and gate retain their 25-minute limits. Commands, accepted evidence, required checks and per-operation safety timeouts stay in effect.
+
+## 2026-12-31 job 분할
+
+기각했던 job 분할과 공식 검증의 동시 실행을 [ADR-V3-SPLIT-001](ADR-V3-SPLIT-001.md)이 대체한다.

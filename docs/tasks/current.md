@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 전체 테스트 나눠 돌리기
+
+[TASK-V3-SPLIT-001](TASK-V3-SPLIT-001.md) in_progress. 전체 테스트를 기계와 프로세스에 나눠 15분 안에 끝낸다. 쓸지는 사용자가 측정 결과를 보고 정한다.
+
 ## 동시 실행
 
 [TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
