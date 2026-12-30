@@ -168,7 +168,7 @@ def main(argv=None, *, workspace=None):
         if name == "validate":
             s.add_argument("--base", help="Adopt the exact current target SHA after the Git owner prepares this source; no Git mutation.")
             s.add_argument("--stage", choices=("in_progress", "checkpoint", "task_complete"), default="task_complete",
-                           help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
+                           help="V1 in_progress (it says how many slow tests it left out) or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task. In BATON's own repository "
                                 "a passed checkpoint is enough to approve a small change.")
     sub.add_parser("providers", help=_HELP["providers"])
@@ -400,7 +400,11 @@ def main(argv=None, *, workspace=None):
             with notify.watching(store): serve(store, args.by, port=args.port, open_browser=not args.no_browser)
             return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
-        elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
+        elif args.command == "validate":
+            from .orchestrator import deferred_tests
+            result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
+            left = deferred_tests(result["result"].get("validation"))
+            if left: result = {**result, "not_run": {"tests": left, "next": "validate --stage checkpoint"}}
         if getattr(args, "table", False):
             from .observability import task_table
             print(task_table([result] if args.task else result))

@@ -304,6 +304,11 @@ class Tasks(Base):
         self.assertEqual(disabled_ais(other), {"claude"})
         with patch("baton.wiki_home._git_bytes", side_effect=HarnessError("memory_git_timeout")), self.assertRaisesRegex(HarnessError, "memory_git_timeout"):
             disabled_ais(other)  # not knowing the original folder is not the same as nothing being switched off
+        from baton.wiki_home import _git_bytes as real, original_folder
+        with patch("baton.wiki_home._git_bytes", side_effect=real) as asked: self.assertEqual(original_folder(self.root), (self.root, False))
+        self.assertEqual(asked.call_count, 1)
+        with patch("baton.wiki_home._git_bytes", side_effect=[HarnessError("memory_git_timeout"), b"x\nx\n"]), \
+                self.assertRaisesRegex(HarnessError, "memory_git_timeout"): original_folder(self.root)
         self.assertEqual(disabled_ais(self.temp / "home"), set())
 
 

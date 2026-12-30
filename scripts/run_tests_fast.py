@@ -43,10 +43,11 @@ def direct_git_path(path, git):
     launcher = Path(git)
     if launcher.parent.name.casefold() != "cmd":
         return path
-    direct = launcher.parent.parent / "mingw64" / "bin"
-    if not (direct / launcher.name).is_file():
-        return path
-    return os.pathsep.join([str(direct), path])
+    for system in ("mingw64", "ucrt64", "clangarm64"):
+        direct = launcher.parent.parent / system / "bin"
+        if (direct / launcher.name).is_file():
+            return os.pathsep.join([str(direct), path])
+    return path
 
 
 def child_env(root):
