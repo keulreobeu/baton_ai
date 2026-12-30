@@ -2780,6 +2780,10 @@
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_contracts_and_the_approval_code_of_baton_are_never_a_small_change"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_an_interrupted_validation_is_repeated_without_the_author"
             }
           ]
         }

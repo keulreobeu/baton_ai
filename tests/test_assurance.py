@@ -158,14 +158,24 @@ class AssuranceTests(AutoReviewTests):
             with self.own(), patch("baton.orchestrator.validation_planner", return_value=None):
                 self.assertEqual(self.item(task)["unavailable"], {"approve": "independent_review_required"})
             with self.own():
-                # A run ends with V1: only a complete, passing V3 of the same files can be approved.
-                for v3 in (None, {"effective_tier": "V1"}, {"effective_tier": "V3", "execution_complete": False}, {"effective_tier": "V3", "actual_status": "failed"}):
-                    if v3: self.planned(task, **v3)
-                    item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "official_v3_required"}, "validate"))
-                    with self.assertRaisesRegex(HarnessError, "official_v3_required"): self.store.approve(task, "operator")
-                self.planned(task)
+                # A run ends with V1: only a complete, passing V2 or V3 of the same files can be approved.
+                for plan in (None, {"effective_tier": "V1"}, {"effective_tier": "V2", "execution_complete": False}, {"effective_tier": "V2", "actual_status": "not_run"},
+                             {"effective_tier": "V3", "execution_complete": False}, {"effective_tier": "V3", "actual_status": "failed"}):
+                    if plan: self.planned(task, **plan)
+                    item = self.item(task); self.assertEqual((item["unavailable"], item["next_step"]), ({"approve": "related_tests_required"}, "checkpoint"))
+                    with self.assertRaisesRegex(HarnessError, "related_tests_required"): self.store.approve(task, "operator")
+                self.planned(task, effective_tier="V2" if level == "standard" else "V3")
                 self.assertEqual(self.item(task)["answers"]["approve"], inbox.DIRECT)
                 self.assertEqual(self.answered(task)["commit"]["status"], "committed")
+        # Repeating only the related tests keeps the review and the clean check, and asks no model.
+        for level in ("standard", "strict"):
+            reviewer = self.scripted("codex", PASS); _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=reviewer); asked = len(self.log)
+            Orchestrator(self.store, {}).verify(task, stage="checkpoint"); self.planned(task, effective_tier="V2")
+            self.assertEqual(len(self.log), asked)
+            with self.own(): self.assertEqual(self.answered(task)["commit"]["status"], "committed")
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+        with patch.object(Orchestrator, "validate", lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "timeout"}]): self.again(task)
+        with self.own(): self.assertEqual(self.item(task)["next_step"], "checkpoint")
         # Open findings, or files changed after the review, need the evidence rules.
         _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, CHANGES, CHANGES))
         with self.own(), self.assertRaisesRegex(HarnessError, "independent_review_required"): self.store.approve(task, "operator")

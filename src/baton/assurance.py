@@ -88,10 +88,27 @@ def _small(row):
 
 
 def unverified(root, row):
-    """AC-11: a change to BATON itself also needs a complete, passing V3 of the same files. A run ends with V1."""
-    from .orchestrator import baton_development_root, official_v3_fields
-    if baton_development_root(root) is False or official_v3_fields(row["result"].get("validation")) == {"official_v3_unresolved": False}: return None
-    return "official_v3_required"
+    """AC-11: a change to BATON itself also needs a complete, passing V2 or V3 of the same files. A run ends with V1.
+
+    V2 runs every test of the affected modules and the SDD check. The whole suite runs on the PR that collects the changes.
+    """
+    from .orchestrator import baton_development_root
+    if baton_development_root(root) is False: return None
+    checks = row["result"].get("validation") or []
+    planned = [check["planner"] for check in checks if isinstance(check, dict) and isinstance(check.get("planner"), dict)]
+    passed = (len(planned) == 1 and planned[0].get("effective_tier") in {"V2", "V3"} and planned[0].get("actual_status") == "passed"
+              and planned[0].get("execution_complete") is True
+              and all(isinstance(check, dict) and check.get("exit_code") == 0 and not check.get("stop_reason") for check in checks))
+    return None if passed else "related_tests_required"
+
+
+def repeat(root, row):
+    """Which validation to ask for again: the related tests where they are enough to approve, else the full one.
+
+    Only the full one can also ask for a missing review or clean check.
+    """
+    from .orchestrator import baton_development_root
+    return "checkpoint" if baton_development_root(root) is True and direct(root, row) and not gap(row["task"], row["result"]) else "validate"
 
 
 def direct(root, row):
@@ -115,7 +132,7 @@ def direct(root, row):
 
 
 def next_step(task, result):
-    """What a person can do about `gap`: `validate`, `edit` the files first, or `new_task`."""
+    """What a person can do about `gap`: `validate` (also `checkpoint`, see `repeat`), `edit` the files first, or `new_task`."""
     reason = gap(task, result)
     if reason is None: return None
     if reason == "auto_review_not_passed":

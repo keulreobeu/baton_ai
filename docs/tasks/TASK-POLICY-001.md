@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/POLICY-001.md"]
 plan = "docs/plans/policy-dashboard.md"
 adr = "docs/adr/ADR-POLICY-001.md"
-scope = ["src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/static/dashboard.html", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "src/baton/static/common.js", "src/baton/http_helpers.py", "src/baton/credential_server.py", "src/baton/managed.py", "src/baton/inbox.py", "src/baton/orchestrator.py", "src/baton/managed_cli.py", "src/baton/observability.py", "src/baton/rd.py", "src/baton/auto_review.py", "tests/test_rd.py", "src/baton/execution.py", "src/baton/cli_providers.py", "src/baton/evidence.py", "src/baton/autocommit.py", "src/baton/isolation.py", "tests/test_assurance.py", "tests/test_provider_chain.py", "scripts/ci_plan.py", "tests/test_ci_plan.py", "docs/tasks/TASK-CI-OPT-001.md", "docs/specs/POLICY-001.md", "docs/plans/policy-dashboard.md", "docs/adr/ADR-POLICY-001.md", "docs/tasks/TASK-POLICY-001.md", "docs/validation/policy-dashboard.md", "docs/specs/RD-001.md", "docs/validation/rd-mode.md", "docs/sdd/traceability.json", "docs/tasks/current.md", "docs/HANDOFF.md", "README.md"]
+scope = ["src/baton/assurance.py", "src/baton/dashboard.py", "src/baton/static/dashboard.html", "src/baton/static/dashboard.css", "src/baton/static/dashboard.js", "src/baton/static/common.js", "src/baton/http_helpers.py", "src/baton/credential_server.py", "src/baton/managed.py", "src/baton/inbox.py", "src/baton/orchestrator.py", "src/baton/managed_cli.py", "src/baton/observability.py", "src/baton/rd.py", "src/baton/auto_review.py", "tests/test_rd.py", "src/baton/execution.py", "src/baton/cli_providers.py", "src/baton/evidence.py", "src/baton/autocommit.py", "src/baton/isolation.py", "tests/test_assurance.py", "tests/test_provider_chain.py", "scripts/ci_plan.py", "tests/test_ci_plan.py", "docs/tasks/TASK-CI-OPT-001.md", "docs/specs/POLICY-001.md", "docs/plans/policy-dashboard.md", "docs/adr/ADR-POLICY-001.md", "docs/tasks/TASK-POLICY-001.md", "docs/validation/policy-dashboard.md", "docs/specs/RD-001.md", "docs/validation/rd-mode.md", "docs/sdd/traceability.json", "docs/tasks/current.md", "docs/HANDOFF.md", "README.md", "AGENTS.md", "docs/sdd.md", "tests/test_managed_harness.py", "docs/tasks/TASK-REALWORK-001.md"]
 acs = ["POLICY-001-AC-01", "POLICY-001-AC-02", "POLICY-001-AC-03", "POLICY-001-AC-04", "POLICY-001-AC-05", "POLICY-001-AC-06", "POLICY-001-AC-07", "POLICY-001-AC-08", "POLICY-001-AC-09", "POLICY-001-AC-10", "POLICY-001-AC-11"]
 
 [[verification]]
@@ -57,6 +57,12 @@ Route A, L3. 승인 조건을 바꾸므로 Spec 개정 3과 ADR을 고치고 독
 2026-12-30 사용자 PC에서 REALWORK-1의 `validate`가 60분 18초에 중단됐다. Task의 총 시간은 4시간이었으나 `run_process`가 프로그램
 하나를 60분으로 잘랐다. 계획 검사와 전체 테스트는 Task의 남은 시간까지 돌게 했다. 다른 프로그램의 60분 상한은 그대로다. 중단된 `validate`는
 작성자를 다시 부르지 않고 되풀이할 수 있게 했고, 승인함이 이를 안내한다. 작성 중에 멈춘 실행은 지금처럼 다시 실행해야 한다.
+
+## 전체 테스트를 관련 테스트로 (AC-11 개정 4)
+
+2026-12-30 사용자가 카드에서 "관련 테스트로 줄이기"를 골랐다. Route A, L3, 시작 base는 `e602a74`다. V2나 V3를 끝까지 통과한 같은 파일만
+승인할 수 있고, 승인함과 화면은 `baton validate --task ID --stage checkpoint`를 안내한다. 검증 단계를 고르는 `ci_plan.py`는 바꾸지 않는다.
+문서만 바꿔 관련 테스트가 없으면 지금 규칙대로 전체 테스트로 올라간다.
 
 ## 남은 일
 
