@@ -22,7 +22,7 @@
 
 ## 승인함 알림
 
-[TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
+[TASK-NOTIFY-001](TASK-NOTIFY-001.md) verified. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. Windows CI와 사용자 PC 확인을 마쳤다.
 
 ## 세 공급자 직접 실행과 순차 전환
 
