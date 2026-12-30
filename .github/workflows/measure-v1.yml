@@ -1,0 +1,23 @@
+name: Measure V1 time (temporary)
+on:
+  push:
+    branches: [claude/project-thread-lue6gv]
+    paths: [measure/**]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash measure/run.sh
