@@ -99,6 +99,7 @@ def main(argv=None, *, workspace=None):
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     for name in ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate"):
         s = sub.add_parser(name); s.add_argument("--task", required=True)
+        if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
         if name == "approve": s.add_argument("--reviewer", required=True)
         if name == "provider":
             s.add_argument("--name", choices=tuple(PROVIDERS), required=True)
@@ -117,6 +118,7 @@ def main(argv=None, *, workspace=None):
     rd.add_parser("list")
     for name in ("show", "run", "pause", "resume", "stop"):
         s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+        if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
@@ -150,6 +152,7 @@ def main(argv=None, *, workspace=None):
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
     options.add_argument("--task")
     s = sub.add_parser("worker"); s.add_argument("--once", action="store_true")
+    s.add_argument("--parallel", type=int, choices=range(1, 5), default=1, help="How many independent Tasks may run at the same time (default 1). Their tests still run one after another.")
     args = p.parse_args(argv)
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
@@ -213,7 +216,11 @@ def main(argv=None, *, workspace=None):
         store = ManagedStore(directory, root)
         from .providers import create_providers
         providers = create_providers(codex_bin=args.codex_bin)
-        runner = Orchestrator(store, providers)
+        child = getattr(args, "worker_child", None)  # PARALLEL-001: started by `worker --parallel`
+        if child:
+            from .parallel import follow
+            follow(child)
+        runner = Orchestrator(store, providers, queue_checks=bool(child))
         if args.command == "wiki":
             from .wiki_cli import run_shared
             result = run_shared(args, store)
@@ -277,7 +284,7 @@ def main(argv=None, *, workspace=None):
             if args.rd_command == "start": result = rd.describe(experiments.create(read_json(args.request)))
             elif args.rd_command == "list": result = [rd.describe(experiments.get(name)) for name in experiments.names()]
             elif args.rd_command == "run":
-                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment))
+                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment, once=bool(child), queue_checks=bool(child)))
             elif args.rd_command == "resume": result = rd.describe(experiments.resume(args.experiment))
             elif args.rd_command == "show":
                 row = experiments.get(args.experiment)
@@ -298,7 +305,12 @@ def main(argv=None, *, workspace=None):
         elif args.command == "run":
             with notify.watching(store): result = runner.run(args.task)
         elif args.command == "worker":
-            with notify.watching(store): result = runner.worker(once=args.once)
+            with notify.watching(store):
+                if args.parallel == 1: result = runner.worker(once=args.once)
+                else:
+                    from .parallel import work
+                    options = ["--state-dir", args.state_dir, *(["--codex-bin", args.codex_bin] if args.codex_bin else [])]
+                    result = work(runner, args.parallel, once=args.once, options=options)
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":

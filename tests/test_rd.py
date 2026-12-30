@@ -9,6 +9,8 @@ import py_compile
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -110,6 +112,22 @@ class RDTests(unittest.TestCase):
         # Lower is better, and the third experiment started from the kept files.
         row = self.go([0.5, 0.45, 2, self.halt], body=self.body("EXP-2", metric={"name": "score", "direction": "min", "noise": 0.1}))
         self.assertEqual([(n["outcome"], n["score"]) for n in row["nodes"]], [("kept", 0.5), ("discarded", 0.45), ("discarded", 2.0)])
+
+    def test_the_evaluation_waits_for_its_turn_and_the_wait_is_not_its_time(self):
+        from baton.runtime import execution_lock
+        row = self.x.create(self.body(limits={"experiments": 1, "total_timeout_seconds": 60}))
+        providers = {"claude": Proposer(self.log, ["2.0"]), "codex": Critic(self.log)}
+        with execution_lock(self.root, "checks", "repository"):
+            thread = threading.Thread(target=rd.run, args=(self.x, providers, row["id"]), kwargs={"once": True, "queue_checks": True}); thread.start()
+            time.sleep(4)
+            self.assertIsNone(self.x.get("EXP-1")["result"].get("baseline"))
+            self.x.control("EXP-1", "pause"); thread.join(30)
+            self.assertFalse(thread.is_alive())
+        paused = self.x.get("EXP-1")
+        self.assertEqual((paused["status"], paused["result"]["reason"]), ("paused", "pause_requested"))
+        self.assertLess(paused["elapsed"], 3)
+        self.x.resume("EXP-1")
+        self.assertEqual(rd.run(self.x, providers, "EXP-1", once=True, queue_checks=True)["result"]["baseline"], 1.0)
 
     def test_only_recorded_files_reach_the_evaluation(self):
         (self.root / "bench/metric.py").write_text("def read(text): return float(text)\n", encoding="utf-8")

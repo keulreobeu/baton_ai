@@ -8,7 +8,7 @@ owner = "Claude Code"
 specs = ["docs/specs/PARALLEL-001.md"]
 ```
 
-계약은 2026-12-29에 승인됐다. PR 33이 병합된 뒤 시작한다. 한 줄이 PR 하나다. L3이며 구현 Task는 시작할 때 만든다. S, A, W 번호는 [PLAN-SWAP-001](swap-ports.md)의 단계다.
+계약은 2026-12-29에 승인됐다. PR 33이 병합된 뒤 시작한다. 한 줄이 PR 하나다. L3이며 2026-12-30 사용자 지시로 P1을 [TASK-PARALLEL-001](../tasks/TASK-PARALLEL-001.md)에서 구현했다. P2부터의 Task는 시작할 때 만든다. S, A, W 번호는 [PLAN-SWAP-001](swap-ports.md)의 단계다.
 
 | 순서 | 내용 | 완료 기준 | 먼저 끝나야 할 것 |
 |---|---|---|---|

@@ -79,6 +79,7 @@
     "docs/adr/ADR-PARALLEL-001.md",
     "docs/plans/parallel-group.md",
     "docs/tasks/TASK-PARALLEL-DESIGN-001.md",
+    "docs/tasks/TASK-PARALLEL-001.md",
     "docs/tasks/TASK-SWAP-001.md",
     "docs/specs/PROVIDER-001.md",
     "docs/plans/provider-chain.md",

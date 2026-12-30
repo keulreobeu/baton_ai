@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 동시 실행
+
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
+
 ## API 보관함 일원화
 
 [TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.

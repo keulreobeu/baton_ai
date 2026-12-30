@@ -20,7 +20,7 @@ from . import quota_wait
 from .auto_review import (COPY_ERRORS, _raw, _remove, fill, json_answer, material_problem, review_copy)
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe
 from .execution import RunRequest, redact, run_process, run_prompt
-from .isolation import check_scope, git, pack_context, process_alive, repository_lock, snapshot
+from .isolation import WORKTREE_SECONDS, check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
 from .providers import PROVIDERS, REFUSED, check_provider
 from .subscription import strip_env
@@ -58,7 +58,7 @@ def _text(value, error, limit=20_000):
 
 def _drop(store, target):
     try:
-        with repository_lock(store.root, wait_seconds=10): _remove(store, Path(target))
+        with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS): _remove(store, Path(target))
     except HarnessError:
         pass  # removed at the start of the next run
 
@@ -334,7 +334,8 @@ def _must_ask(charter, nodes, seen):
 
 
 class _Run:
-    def __init__(self, experiments, providers, row):
+    def __init__(self, experiments, providers, row, queue_checks=False):
+        self.queue_checks = queue_checks
         self.x, self.providers, self.name, self.lease = experiments, providers, row["id"], row["lease"]
         self.charter, self.result, self.nodes, self.before = row["charter"], row["result"], row["nodes"], row["elapsed"]
         self.store, self.began = experiments.store, time.monotonic()
@@ -383,7 +384,7 @@ class _Run:
         target = self.store.directory / "rd" / (digest(self.name)[:8] + "-" + uuid.uuid4().hex[:4])
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            with repository_lock(self.store.root, wait_seconds=10):
+            with repository_lock(self.store.root, wait_seconds=WORKTREE_SECONDS):
                 git(self.store.root, "worktree", "add", "--detach", str(target), self.result["base"])
             fill(target, best["workspace"] if best else target, self.result["base"], best["manifest"] if best else {})
             return target, git(target, "write-tree").strip()
@@ -409,7 +410,13 @@ class _Run:
         in its own workspace, such as compiled modules or changes hidden from Git, has no effect.
         """
         workspace, _ = self.workspace({"workspace": str(source), "manifest": manifest})
-        try: return self.score(workspace, manifest)
+        try:
+            if not self.queue_checks: return self.score(workspace, manifest)
+            from .parallel import checks_turn
+            def waited(seconds): self.began += seconds  # PARALLEL-001: not the experiment's own time
+            with checks_turn(self.store.root, self.stop, waited):
+                self.check()
+                return self.score(workspace, manifest)
         finally: self.drop(workspace)
 
     def score(self, workspace, manifest):
@@ -608,20 +615,25 @@ class _Run:
             if once and not self.result["question"]: raise _Stop("ready", None)
 
 
+def ready_names(experiments):
+    """The ready experiments, the one that waited longest first."""
+    rows = [experiments.swept(name) for name in experiments.names()]  # a locked folder may have survived its experiment
+    return [row["id"] for row in sorted((row for row in rows if row["status"] == "ready"), key=lambda row: row["started"] or 0)]
+
+
 def run_ready(experiments, providers):
     """The worker's turn: one step of the ready experiment that waited longest, then Tasks get theirs."""
     experiments.resume_due()
-    rows = [experiments.swept(name) for name in experiments.names()]  # a locked folder may have survived its experiment
-    for row in sorted((row for row in rows if row["status"] == "ready"), key=lambda row: row["started"] or 0):
-        try: return run(experiments, providers, row["id"], once=True)
+    for name in ready_names(experiments):
+        try: return run(experiments, providers, name, once=True)
         except HarnessError as exc:
             if str(exc) != "experiment_not_ready": raise
 
 
-def run(experiments, providers, name, *, once=False):
+def run(experiments, providers, name, *, once=False, queue_checks=False):
     """Run a ready experiment until a limit, a question for a person, or a request to stop."""
     row = experiments.claim(name)
-    this = _Run(experiments, providers, row)
+    this = _Run(experiments, providers, row, queue_checks)
     status, reason, extra = "paused", "runtime_error", {}
     try:
         this.go(once)

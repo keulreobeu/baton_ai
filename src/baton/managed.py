@@ -415,6 +415,44 @@ class ManagedStore:
             except HarnessError: missing.append(name)  # one unreadable commit must not stop the other Tasks
         return missing
 
+    def _admit(self, c, r, body, validation_only=False):
+        """Refuse a start that has to wait for another Task or has no try or time left."""
+        if r["lease"]:
+            raise HarnessError("worker_busy")
+        active = c.execute("SELECT id,worktree,body FROM managed_tasks WHERE lease IS NOT NULL").fetchall()
+        if r["worktree"] and any(x["worktree"] and Path(x["worktree"]).resolve() == Path(r["worktree"]).resolve() for x in active):
+            raise HarnessError("worker_busy")
+        if body["execution"].get("runtime") == "orca":
+            cap = body["execution"]["orca"].get("max_active_tasks", 2)
+            if sum(json.loads(x["body"])["execution"].get("runtime") == "orca" for x in active) >= cap:
+                raise HarnessError("orca_concurrency_limit")
+        for dep in body["depends_on"]:
+            if self.row(c, dep)["state"] != "COMPLETED":
+                raise HarnessError("dependency_not_completed")
+        if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
+            raise HarnessError("execution_budget_exhausted")
+
+    def startable(self, task):
+        """Whether a process started for this ready Task would get to claim it. Changes nothing."""
+        try:
+            with self.tx() as c:
+                r = self.row(c, task)
+                if r["state"] != "READY": return False
+                self._admit(c, r, json.loads(r["body"]))
+        except HarnessError as exc:
+            if str(exc) not in {"worker_busy", "orca_concurrency_limit", "dependency_not_completed", "execution_budget_exhausted", "unknown_task"}: raise
+            return False
+        return not self.unmerged(self.get(task))
+
+    def exclude_wait(self, task, seconds):
+        """PARALLEL-001: time spent waiting for a turn to test is recorded, and is not the Task's own time."""
+        if seconds < 0.05: return
+        with self.tx() as c:
+            r = self.row(c, task)
+            if not r["lease"] or r["pid"] != os.getpid(): return
+            c.execute("UPDATE managed_tasks SET started=started+? WHERE id=?", (seconds, task))
+            self.event(c, task, "checks_waited", {"seconds": round(seconds, 1)})
+
     def claim(self, task, *, validation_only=False):
         row = self.get(task)
         if row["state"] == "READY" and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
@@ -423,20 +461,7 @@ class ManagedStore:
             if r["state"] != "READY":
                 raise HarnessError("task_not_ready")
             body = json.loads(r["body"])
-            if r["lease"]:
-                raise HarnessError("worker_busy")
-            active = c.execute("SELECT id,worktree,body FROM managed_tasks WHERE lease IS NOT NULL").fetchall()
-            if r["worktree"] and any(x["worktree"] and Path(x["worktree"]).resolve() == Path(r["worktree"]).resolve() for x in active):
-                raise HarnessError("worker_busy")
-            if body["execution"].get("runtime") == "orca":
-                cap = body["execution"]["orca"].get("max_active_tasks", 2)
-                if sum(json.loads(x["body"])["execution"].get("runtime") == "orca" for x in active) >= cap:
-                    raise HarnessError("orca_concurrency_limit")
-            for dep in body["depends_on"]:
-                if self.row(c, dep)["state"] != "COMPLETED":
-                    raise HarnessError("dependency_not_completed")
-            if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
-                raise HarnessError("execution_budget_exhausted")
+            self._admit(c, r, body, validation_only)
             # A removed AI never starts, so finding that out must not use up a try.
             counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
