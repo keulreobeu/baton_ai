@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## V1을 1분 안으로 줄이기
+
+[TASK-V1-MINUTE-001](TASK-V1-MINUTE-001.md) in_progress. 편집 중 빠른 검사 V1을 사용자 PC에서 154초에서 57초로 줄였다. 쓸지 버릴지는 사용자가 정하며, main에는 넣지 않았다.
+
 ## 동시 실행
 
 [TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
