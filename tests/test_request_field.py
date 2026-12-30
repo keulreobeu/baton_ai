@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from baton.contracts import HarnessError
+from baton.isolation import git
 from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
 from baton.planning import request_field
@@ -85,7 +86,7 @@ class RequestFieldTests(unittest.TestCase):
         store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         (self.root / "src/data").mkdir(parents=True); (self.root / "docs").mkdir()
         (self.root / "src/small.py").write_text("x = 1\n", encoding="utf-8")
-        for name in ("one", "two"): (self.root / f"src/{name}.py").write_text("#" * 20_000, encoding="utf-8")
+        for name in ("one", "two", *"abcdef"): (self.root / f"src/{name}.py").write_text("#" * 20_000, encoding="utf-8")
         (self.root / "src/big.py").write_text("#" * 24_001, encoding="utf-8")
         for number, (values, code, field) in enumerate((
             ({"context_files": ["docs/a.md"]}, "context_outside_scope", "context_files"),
@@ -93,6 +94,7 @@ class RequestFieldTests(unittest.TestCase):
             ({"context_files": ["src/a.exe"]}, "context_not_code", "context_files"),
             ({"context_files": ["src/big.py"]}, "context_too_large", "context_files"),
             ({"context_files": ["src/missing.py", "src/one.py", "src/two.py"]}, "context_too_large", "context_files"),
+            ({"context_files": [f"src/{name}.py" for name in ("one", "two", *"abcdef")]}, "context_too_large", "context_files"),
             ({"objective": "x" * 32_001}, "context_too_large", None))):
             body = changed(task_id=f"TASK-{number}", **values)
             with self.subTest(code=code, number=number):
@@ -109,6 +111,17 @@ class RequestFieldTests(unittest.TestCase):
         # The same request again is no new registration, whatever the file has become.
         (self.root / "src/small.py").write_text("#" * 24_001, encoding="utf-8")
         store.create(changed(context_files=["src/small.py", "src/missing.py"]))
+
+    def test_the_size_counts_only_for_the_files_a_task_starts_from(self):
+        git(self.root, "init", "-b", "main"); git(self.root, "config", "user.name", "Offline fixture"); git(self.root, "config", "user.email", "fixture@example.invalid")
+        (self.root / ".gitignore").write_text(".local_runtime/\n", encoding="utf-8"); (self.root / "src").mkdir()
+        file = self.root / "src/a.py"; file.write_text("x = 1\n", encoding="utf-8")
+        git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
+        file.write_text("#" * 24_001, encoding="utf-8")
+        store.create(changed(context_files=["src/a.py"]))  # it starts from the small, committed file
+        git(self.root, "commit", "-am", "large")
+        with self.assertRaisesRegex(HarnessError, "context_too_large"): store.create(changed(task_id="TASK-TWO", context_files=["src/a.py"]))
 
     def test_the_limit_outside_its_range_is_named(self):
         for key, cap in (("max_attempts", 5), ("timeout_seconds", 7200), ("total_timeout_seconds", 14400)):

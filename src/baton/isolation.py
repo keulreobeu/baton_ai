@@ -176,10 +176,11 @@ def _context_path(task, root, name):
 
 
 def check_context(task, root):
-    """Refuse at registration what `pack_context` would refuse at every start of the Task.
+    """Refuse at registration a path or a size that `pack_context` would refuse when the Task starts.
 
-    Sizes are those of the files as they are now, so a Task that waits for others is not measured:
-    they may still change its files. A missing or unreadable file is left to the run.
+    The Task starts from the commit, so a size counts only while the files are the committed ones, and
+    not for a Task that waits for others: they may still change them. A missing or unreadable file is
+    left to the run.
     """
     root = Path(root).resolve()
     for name in task["context_files"]:
@@ -190,7 +191,10 @@ def check_context(task, root):
     present = [name for name in task["context_files"] if (root / name).is_file()]
     try: pack_context({**task, "context_files": present}, root)
     except ValueError as exc:  # also a HarnessError, or text that is not UTF-8
-        if str(exc) == "context_too_large": raise
+        if str(exc) != "context_too_large": return
+        try: uncommitted = bool(present) and bool(git(root, "status", "--porcelain", "--", *(":(literal)" + name for name in present)).strip())
+        except HarnessError: uncommitted = False
+        if not uncommitted: raise
 
 
 def pack_context(task, root, previous=None, *, keys=False):
@@ -215,9 +219,9 @@ def pack_context(task, root, previous=None, *, keys=False):
         safe(text)
         sections.append("File: " + name + "\n" + text)
     context = "\n\n".join(sections)
-    safe(context)
     fits = lambda text: len(text.encode("utf-8")) <= 32000
-    if not fits(context): raise HarnessError("context_too_large")
+    if not fits(context): raise HarnessError("context_too_large")  # before `safe`, which has another name for a very long text
+    safe(context)
     if keys:
         from .credential_registry import with_keys
         return with_keys(context, fits)

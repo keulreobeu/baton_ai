@@ -6,9 +6,9 @@
 
 ## BATON으로 해 보는 작은 작업 10건
 
-[TASK-REALWORK-001](TASK-REALWORK-001.md) in_progress. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적는다.
+[TASK-REALWORK-001](TASK-REALWORK-001.md) verified. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적었다. PR 44로 병합했다.
 
-7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고친다.
+7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고쳤다(verified).
 
 ## 실제 작업에서 나온 불편 고치기
 
@@ -20,7 +20,7 @@
 
 ## API 보관함 일원화
 
-[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
+[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀와 사용자 PC의 실제 보관함 확인을 마쳤고, 건너뛸 수 있는 시험 때문에 verified로 올리지 못했다.
 
 ## 위키 공유 메모리
 
@@ -32,7 +32,7 @@
 
 ## AI 자동 선택
 
-[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). 구현했고 독립 검토와 Windows CI, 첫 실제 실행이 남았다.
+[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). PR 41로 병합했다. 첫 실제 실행은 위의 TASK-SELECT-RUN-001에 있다.
 
 ## 승인함 알림
 
@@ -44,7 +44,7 @@
 
 ## 자동 교차 검토
 
-[TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 첫 실제 교차 검토를 통과했다.
+[TASK-REVIEW-001](TASK-REVIEW-001.md) verified. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 실제 교차 검토, 지적을 고치는 왕복을 통과했다.
 
 ## 한도 대기와 재개, 승인함
 

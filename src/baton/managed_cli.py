@@ -113,8 +113,11 @@ _STOPPED = {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}
 
 def _stopped(before, after):
     """Whether a Task that was started between two lists of `store.tasks()` ended without a result, as `run` tells by its exit code."""
-    attempts = {row["id"]: row["attempt"] for row in before}
-    return any(row["state"] in _STOPPED and row["attempt"] > attempts.get(row["id"], 0) for row in after)
+    old = {row["id"]: (row["state"], row["attempt"]) for row in before}
+    def started(row):
+        state, attempt = old.get(row["id"], ("READY", 0))
+        return state == "READY" or row["attempt"] > attempt  # a Task of a removed AI is stopped without counting a try
+    return any(row["state"] in _STOPPED and started(row) for row in after)
 
 
 def main(argv=None, *, workspace=None):

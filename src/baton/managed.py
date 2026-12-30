@@ -369,7 +369,8 @@ class ManagedStore:
             raise HarnessError("unknown_task")
         return r
 
-    def create(self, body):
+    def create(self, body, *, restored=False):
+        """`restored`: the Task goes on in a folder of its own, whose files are not those of this checkout."""
         # Compare an idempotent submission under the original row's input contract.
         # Every new insert must meet the current Orca launch contract.
         body = validate(body, self.root)
@@ -384,7 +385,7 @@ class ManagedStore:
                 from .knowledge_use import check_topic
                 check_topic(self.root, body["execution"])
                 from .isolation import check_context
-                check_context(body, self.root)
+                if not restored: check_context(body, self.root)
                 from .planning import build_plan
                 try:
                     build_plan([json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")] + [body])
