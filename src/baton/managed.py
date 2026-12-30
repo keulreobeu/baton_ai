@@ -357,6 +357,8 @@ class ManagedStore:
             if old and old[0] != digest(body) and previous != body:
                 raise HarnessError("task_id_conflict")
             if not old:
+                from .knowledge_use import check_topic
+                check_topic(self.root, body["execution"])
                 from .planning import build_plan
                 try:
                     build_plan([json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")] + [body])

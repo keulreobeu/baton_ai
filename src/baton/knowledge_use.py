@@ -5,6 +5,7 @@ context: never an instruction, an approval or a wider scope, and never part of a
 """
 from __future__ import annotations
 
+from collections import Counter
 import re
 import sqlite3
 
@@ -74,6 +75,15 @@ def topic_notes(root, topic, *, home=None):
 def _note(note): return _shown("memory", note["id"], note["revision"], f"{note['topic']} ({note['kind']}, declared author {note['author']})", note["body"])
 
 
+def check_topic(root, execution, *, home=None):
+    """A cleanup Task is registered only with every present note of its topic, however it was written."""
+    asked = execution.get("knowledge") or {}
+    if not asked.get("topic"): return
+    pins = topic_notes(root, asked["topic"], home=home)[0]
+    key = lambda pin: pin["id"]
+    if sorted(pins, key=key) != sorted(asked["memory"], key=key): raise HarnessError("knowledge_topic_changed")
+
+
 def _topic_material(root, pins, home):
     """The notes exactly as registered, also when one was changed or put away since."""
     store = MemoryStore(root, home=home, read_only=True)
@@ -85,8 +95,11 @@ def _topic_material(root, pins, home):
     return text
 
 
-def attach(task, root, packed, *, home=None):
-    """(context with the knowledge at its end, record of what was used). Missing knowledge never stops a Task,
+def fits(text) -> bool: return _size(text) <= CONTEXT_BYTES
+
+
+def attach(task, root, packed, *, extra="", home=None):
+    """`extra` is what the caller will still add to the context. Returns (context with the knowledge at its end, record of what was used). Missing knowledge never stops a Task,
     except the notes a cleanup Task is about."""
     from .adapter_settings import knowledge_sources
     from .knowledge import WikiKnowledge, rank
@@ -95,7 +108,7 @@ def attach(task, root, packed, *, home=None):
     if asked.get("topic"):
         try: text = HEADER + _topic_material(root, asked["memory"], home)
         except UNREADABLE: raise HarnessError("knowledge_material_unavailable") from None
-        if _size(packed + text) > CONTEXT_BYTES: raise HarnessError("context_too_large")
+        if not fits(packed + text + extra): raise HarnessError("context_too_large")
         return packed + text, {**record, "topic": asked["topic"], "items": [{"source": "memory", **pin} for pin in asked["memory"]]}
     try: allowed = knowledge_sources(root, home)
     except HarnessError as exc: return packed, {**record, "failed": [{"source": "settings", "error": str(exc)}]}
@@ -119,7 +132,11 @@ def attach(task, root, packed, *, home=None):
     if asked["wiki"] and "wiki" in allowed:
         wiki = WikiKnowledge(root, home=home)
         try:
-            pages = {entry["id"]: (entry, text) for entry, text in wiki.entries() if entry["insertable"]}
+            pages, left = {}, Counter()
+            for entry, text in wiki.entries():
+                if entry["insertable"]: pages[entry["id"]] = (entry, text)
+                else: left[entry["unconfirmed"]] += 1
+            record["excluded"] += [{"source": "wiki", "reason": reason, "count": count} for reason, count in sorted((left + wiki.excluded).items())]
             found = rank("\n".join([task["objective"], *task["scope"]["allowed_paths"]])[:2000], pages.values(), MAX_PAGES)
             for entry in found:
                 if entry["score"] < found[0]["score"] / 2: break  # a long goal shares some word with nearly every page
@@ -129,7 +146,7 @@ def attach(task, root, packed, *, home=None):
         except HarnessError as exc: record["failed"].append({"source": "wiki", "error": str(exc)})
         except UNREADABLE: record["failed"].append({"source": "wiki", "error": "wiki_unreadable"})
         if wiki.problem: record["failed"].append({"source": "wiki", "error": wiki.problem})
-    room, added = min(MAX_BYTES, CONTEXT_BYTES - _size(packed)) - _size(HEADER), ""
+    room, added = min(MAX_BYTES, CONTEXT_BYTES - _size(packed + extra)) - _size(HEADER), ""
     for source, name, revision, text in chosen:
         cut = _size(text) > room
         if cut and room < SMALLEST: leave(source, name, "no_room"); continue
@@ -149,7 +166,7 @@ def keep_notes(root, task_id, author, report, previous=None, *, home=None):
     record = {"topic": note_topic(task_id), "saved": list((previous or {}).get("saved", [])), "error": None}
     if report.get("status") != "received" or not report["notes"]: return previous
     try:
-        store = MemoryStore(root, home=home)
+        store = MemoryStore(root, home=home, busy_timeout=1)  # the wait counts against the Task's own time
         # A repair round often repeats its notes; the same words are kept once.
         known = {note["body"] for note in store.active() if note["topic"] == record["topic"]}
         for text in report["notes"]:

@@ -11,9 +11,10 @@ import re
 import sqlite3
 
 from .contracts import HarnessError, canonical_path, digest, identifier, overlaps
+from .isolation import git
 from .memory import MemoryStore
 from .wiki import Wiki
-from .wiki_contracts import HEADINGS, SECTIONS, knowledge_errors, now, page_link_errors, scan, source_hash, source_path
+from .wiki_contracts import HEADINGS, SECTIONS, knowledge_errors, now, page_link_errors, read_page, scan, source_hash, source_path
 from .wiki_home import DRAFTS, original_folder, wiki_folder
 
 MAX_DRAFT = 100_000
@@ -77,10 +78,10 @@ def cleanup_task(root, topic, task_id, providers, *, assurance=None, path=None, 
 
 def _draft_file(root, row, name):
     """The draft in the original folder, where a person may have edited it, or else in the Task's own workspace."""
-    if name is None:
-        if row is None: raise HarnessError("wiki_draft_required")
-        name = row["task"]["scope"]["allowed_paths"][0]
-    name = canonical_path(root, name)
+    if name is None and row is None: raise HarnessError("wiki_draft_required")
+    own = canonical_path(root, row["task"]["scope"]["allowed_paths"][0]) if row else None
+    name = canonical_path(root, name) if name is not None else own
+    if own is not None and name != own: raise HarnessError("wiki_draft_not_of_task")  # its notes went into that draft, not this one
     if not name.endswith(".md") or overlaps(name, wiki_folder(root)[0]): raise HarnessError("wiki_draft_path_not_allowed")
     places = [root / name, *([Path(row["worktree"]) / name] if row and row["worktree"] else [])]
     return name, next((path for path in places if path.is_file()), places[0])
@@ -93,6 +94,25 @@ def _notes(row):
 def _published(store, task):
     """The recorded publication of this Task's draft, if any."""
     return next((event["body"] for event in reversed(store.events(task)) if event["kind"] == "wiki_promotion"), None)
+
+
+def _approved_before(wiki, pages, knowledge, approval):
+    """The page this very approval already published, unchanged since: what a stop left to do needs no second one."""
+    for entry in pages:
+        try: page = read_page(wiki.published / f"{entry['id']}.md")
+        except (HarnessError, OSError, KeyError, ValueError, TypeError): continue
+        if page.get("approval_ref") == approval and page["revision"] == entry["revision"] and all(page.get(key) == value for key, value in knowledge.items()): return entry["id"]
+    return None
+
+
+def _keep_line_endings(wiki):
+    """Pages carry the hash of their exact text, so Git must not change their line endings on Windows."""
+    path = wiki.published / ".gitattributes"
+    if path.is_symlink(): raise HarnessError("wiki_path_escape")
+    probe = f"{wiki.folder}/pages/WIKI-X.md"
+    if path.exists() and git(wiki.root, "check-attr", "eol", "--", probe).strip().endswith(": eol: lf"): return
+    before = path.read_bytes() if path.exists() else b""
+    path.write_bytes(before + (b"\n" if before and not before.endswith(b"\n") else b"") + b"*.md text eol=lf\n")
 
 
 def _archive(root, pins, page_id, home):
@@ -130,8 +150,8 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
     knowledge, sources, conflicts, questions = read_draft(path)
     content = digest([knowledge, sources])
     done = _published(store, task) if row else None
-    usable = lambda page: any(entry["id"] == page for entry in wiki.search()["documents"])
-    if done and done["content"] == content and (done["kept"] or token is None) and usable(done["document_id"]):
+    usable = lambda page, revision=None: any(entry["id"] == page and revision in (None, entry["revision"]) for entry in wiki.search()["documents"])
+    if done and done["content"] == content and (done["kept"] or token is None) and usable(done["document_id"], done["revision"]):
         # Published before: only what is left of the notes is still to do, which needs no second approval.
         if done["kept"]:
             outcome = _archive(root, _notes(row), done["document_id"], home)
@@ -141,7 +161,7 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
     knowledge["owner"] = by or ""
     problems = ["conflicts_unresolved"] if conflicts else []
     for source in sources:
-        if any(overlaps(canonical_path(root, source), folder) for folder in (wiki.folder, DRAFTS)): problems.append("wiki_cannot_prove_itself:" + source); continue
+        if any(overlaps(canonical_path(root, source), folder) for folder in (wiki.folder, DRAFTS, name)): problems.append("wiki_cannot_prove_itself:" + source); continue
         try: source_path(root, source, wiki.roots)
         except HarnessError as exc: problems.append(str(exc) + ":" + source)
     if not problems:
@@ -151,32 +171,36 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
     same = [page for page in catalog["documents"] if all(page[key] == knowledge[key] for key in ("key", "environment", "version"))]
     expected = digest([content, knowledge.get("sources"), catalog["hash"], task])[:16]
     if token is None:
-        return {"status": "BLOCKED" if problems else "READY", "draft": name, "read_from": path.as_posix(), "title": knowledge["title"], "kind": knowledge["kind"],
-                "risk": knowledge["risk"], "sections": knowledge["sections"], "sources": sources, "conflicts": conflicts, "open_questions": questions,
+        return {"status": "BLOCKED" if problems else "READY", "draft": name, "read_from": path.as_posix(), **{key: knowledge[key] for key in FIELDS}, "sections": knowledge["sections"], "sources": sources, "conflicts": conflicts, "open_questions": questions,
                 "problems": sorted(set(problems)), "replaces": [{"id": page["id"], "revision": page["revision"], "owner": page["owner"]} for page in same],
                 "notes": _notes(row), "token": None if problems else expected, "blocking": bool(problems)}
     identifier(by)
-    if token != expected: raise HarnessError("state_changed_since_shown")
-    if problems: raise HarnessError("wiki_draft_has_problems")
-    if any(page["owner"] != by for page in same): raise HarnessError("wiki_owner_approval_required")
-    # Pages carry the hash of their exact text, so Git must not change their line endings on Windows.
-    attributes = wiki.published / ".gitattributes"
-    if not attributes.exists() and not attributes.is_symlink(): attributes.write_text("*.md text eol=lf\n", encoding="utf-8", newline="\n")
     approval = "promotion:" + token
-    event = {"event_id": "PROMOTE-" + digest([content, token, by, independent])[:32].upper(), "event_type": "explicit_request", "task_id": task, "verified": True,
-             "validation_passed": True, "reasons": ["explicit_request"], "knowledge": knowledge,
-             "review": {"reviewer": by, "evidence_checked": True, "semantic_checked": True, "catalog_hash": catalog["hash"], "independent_topic": independent,
-                        "publication_approved": True, "publication_approved_by": by, "approval_ref": approval},
-             **({"expected_revision": same[0]["revision"]} if len(same) == 1 else {})}
-    result = wiki.process(event)
-    # A connector's pending copy elsewhere is not this publication; the local page and its Markdown are.
-    page = result["documents"][0] if result["action"] in {"CREATE", "UPDATE", "LINK_EXISTING"} else None
-    if page is None or not usable(page):
-        return {"status": "NOT_PUBLISHED", "reason": result["reason"], "documents": result["documents"], "blocking": True}
+    page = None if problems else _approved_before(wiki, same, knowledge, approval)
+    if page is None: page = _publish(wiki, task, knowledge, content, catalog, same, problems, expected, token, by, independent)
+    if isinstance(page, dict): return page
+    if not usable(page): return {"status": "NOT_PUBLISHED", "reason": "page_not_usable", "documents": [page], "blocking": True}
     published = {"content": content, "document_id": page, "revision": next(entry["revision"] for entry in wiki.catalog()["documents"] if entry["id"] == page),
                  "file": f"{wiki.folder}/pages/{page}.md", "by": by, "approval_ref": approval, **_archive(root, _notes(row), page, home)}
     if row: _record(store, task, published)
     return {"status": "PUBLISHED", **published, "blocking": False}
+
+
+def _publish(wiki, task, knowledge, content, catalog, same, problems, expected, token, by, independent):
+    """The id of the page, or the answer that says why there is none."""
+    if token != expected: raise HarnessError("state_changed_since_shown")
+    if problems: raise HarnessError("wiki_draft_has_problems")
+    if any(page["owner"] != by for page in same): raise HarnessError("wiki_owner_approval_required")
+    _keep_line_endings(wiki)
+    event = {"event_id": "PROMOTE-" + digest([content, token, by, independent])[:32].upper(), "event_type": "explicit_request", "task_id": task, "verified": True,
+             "validation_passed": True, "reasons": ["explicit_request"], "knowledge": knowledge,
+             "review": {"reviewer": by, "evidence_checked": True, "semantic_checked": True, "catalog_hash": catalog["hash"], "independent_topic": independent,
+                        "publication_approved": True, "publication_approved_by": by, "approval_ref": "promotion:" + token},
+             **({"expected_revision": same[0]["revision"]} if len(same) == 1 else {})}
+    result = wiki.process(event)
+    # A connector's pending copy elsewhere is not this publication; the local page and its Markdown are.
+    if result["action"] in {"CREATE", "UPDATE", "LINK_EXISTING"}: return result["documents"][0]
+    return {"status": "NOT_PUBLISHED", "reason": result["reason"], "documents": result["documents"], "blocking": True}
 
 
 def _record(store, task, body):

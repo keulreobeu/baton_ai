@@ -436,9 +436,10 @@ class Orchestrator:
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
             packed = pack_context(task, tree, row["result"].get("validation"), keys=True)
-            from . import knowledge_use
+            from . import author_report, knowledge_use
+            plain, used, given = packed, None, False
             if task["execution"].get("knowledge"):
-                packed, used = knowledge_use.attach(task, self.store.root, packed)
+                packed, used = knowledge_use.attach(task, self.store.root, packed, extra=author_report.GUIDE if task["execution"].get("author_report") is True else "")
                 self.store.update(task_id, lease, "PLANNING", result={"knowledge": used})
             # PROVIDER-001: an automatic retry, or a workspace that already holds changes, stays on the
             # provider last reached. Only a clean operator resume starts from the first one again.
@@ -448,7 +449,7 @@ class Orchestrator:
             authors = list(row["result"].get("author_providers", []))
             history = list(row["result"].get("provider_attempts", []))
             switched = False
-            from . import author_report, quota_wait
+            from . import quota_wait
             reports = task["execution"].get("author_report") is True
             waited = row["result"].get("quota_wait")
             if chain and isinstance(waited, dict) and waited.get("status") == "resuming":
@@ -464,9 +465,9 @@ class Orchestrator:
 
             def handover():
                 """Tell a provider about unfinished files of an earlier one. Their HEAD and scope are checked."""
-                if not chain or not before or not set(authors) - {provider_name}: return packed
-                return packed + ("\n\nUnfinished changes from an earlier attempt are already in this "
-                                 "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
+                if not chain or not before or not set(authors) - {provider_name}: return ""
+                return ("\n\nUnfinished changes from an earlier attempt are already in this "
+                        "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
 
             def exhausted(blocked):
                 """No listed provider can go on: wait for the subscription window when the Task allows it."""
@@ -539,8 +540,12 @@ class Orchestrator:
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
                     values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                extra = handover() + fix_note(review) + (author_report.GUIDE if reports else "")
+                if used and used["items"] and not used.get("topic") and not knowledge_use.fits(packed + extra):
+                    packed, used = plain, {**used, "items": used["items"] if given else [], "dropped": "no_room"}  # findings or a handover need the room; the notes are only reference
+                    self.store.update(task_id, lease, "RUNNING", result={"knowledge": used})
                 invocation_started = time.monotonic()
-                outcome = checked.run(RunRequest.from_task(task, handover() + fix_note(review) + (author_report.GUIDE if reports else ""), tree, **values))
+                outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values)); given = True
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
@@ -561,7 +566,9 @@ class Orchestrator:
                     try:
                         if notes: self.store.update(task_id, lease, "RUNNING", result={"memory_notes": notes})
                     except HarnessError as exc:
-                        if str(exc) != "unsafe_payload": raise  # a full record loses this note list, not the Task
+                        if str(exc) != "unsafe_payload": raise
+                        # A full record cannot hold the list; the Task goes on and its history says so.
+                        with self.store.tx() as c: self.store.event(c, task_id, "memory_notes", {"saved": len(notes["saved"]), "error": notes["error"] or "record_full"})
                 if outcome.status != "success":
                     error = outcome.error or "unknown"
                     if chain and error in {"quota", "quota_exhausted", "auth", "not_installed"}:

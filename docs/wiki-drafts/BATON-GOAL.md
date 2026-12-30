@@ -1,7 +1,7 @@
 # BATON의 목표와 범위
 
 ```json
-{"key": "BATON-GOAL", "project": "baton_ai", "module": "goal", "environment": "all", "version": "1", "kind": "guide", "risk": "low", "sources": ["docs/specs/PROVIDER-001.md", "docs/specs/REVIEW-001.md", "docs/specs/LIMIT-001.md", "docs/specs/RD-001.md", "docs/specs/POLICY-001.md"]}
+{"key": "BATON-GOAL", "project": "baton_ai", "module": "goal", "environment": "all", "version": "1", "kind": "guide", "risk": "low", "sources": ["docs/specs/PROVIDER-001.md", "docs/specs/REVIEW-001.md", "docs/specs/LIMIT-001.md", "docs/specs/RD-001.md", "docs/specs/POLICY-001.md", "docs/specs/SELECT-001.md"]}
 ```
 
 ## 목적 및 적용 범위
@@ -22,7 +22,7 @@ AI마다 사용 한도와 로그인이 따로라 한 AI가 멈추면 작업도 �
 
 - 직접 실행: 목록에 적힌 순서로 AI를 바꿔 가며 작업한다.
 - 자동 교차 검토: 작성하지 않은 AI가 읽기 전용으로 검토한다.
-- 한도 대기와 승인함: 대기를 켠 작업은 모든 AI가 한도에 걸리면 기다리고, 실행 중인 worker가 이어서 한다. 사람이 정할 일은 승인함에 모은다.
+- 한도 대기와 승인함: 대기를 켠 작업은 목록의 모든 AI가 한도에 걸리면 기다리고, 실행 중인 worker가 이어서 한다. 단계 목록을 적은 작업은 지금 확정된 단계의 AI와 그 뒤에 남은 AI만 본다. 사람이 정할 일은 승인함에 모은다.
 - R&D 모드: 테스트로 정답이 정해지지 않는 일은 숫자 지표로 반복 실험한다.
 - 검증 강도와 관제 화면: 작업마다 빠름, 표준, 엄격 중에서 고르고 진행 상황을 본다.
 
@@ -34,7 +34,7 @@ AI마다 사용 한도와 로그인이 따로라 한 AI가 멈추면 작업도 �
 
 ## 검증 방법 및 결과
 
-승인된 다섯 계약의 본문과 대조해 요약했다. 자세한 조건은 원본이 우선한다.
+승인된 여섯 계약의 본문과 대조해 요약했다. 자세한 조건은 원본이 우선한다.
 
 ## 관련 원본
 
@@ -43,6 +43,7 @@ AI마다 사용 한도와 로그인이 따로라 한 AI가 멈추면 작업도 �
 - `docs/specs/LIMIT-001.md`
 - `docs/specs/RD-001.md`
 - `docs/specs/POLICY-001.md`
+- `docs/specs/SELECT-001.md`
 
 ## 충돌
 

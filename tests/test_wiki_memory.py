@@ -2,20 +2,23 @@
 from contextlib import redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import unittest
 from unittest.mock import patch
 
 from baton import knowledge_use, wiki_promote
 from baton.contracts import HarnessError
 from baton.isolation import git
-from baton.knowledge import DocsKnowledge, WikiKnowledge, search
+from baton.knowledge import DocsKnowledge, WikiKnowledge, rank, search
 from baton.managed import ManagedStore, validate
 from baton.managed_cli import main
 from baton.memory import MemoryStore
 from baton.wiki import Wiki
-from baton.wiki_contracts import sha, source_hash
+from baton.wiki_contracts import sha, source_hash, source_hashes
 from tests import test_adapter_contract as fixture
 
 DRAFT = """# {title}
@@ -116,7 +119,7 @@ class InTasks(Shared):
     def test_a_page_that_no_longer_holds_is_not_inserted(self):
         self.publish(); self.assertEqual(len(self.attach()[1]["items"]), 1)
         (self.root / "docs/login.md").write_text("changed", encoding="utf-8")
-        self.assertEqual(self.attach(), ("PACKED", {"items": [], "excluded": [], "failed": []}))
+        self.assertEqual(self.attach(), ("PACKED", {"items": [], "excluded": [{"source": "wiki", "reason": "source_changed", "count": 1}], "failed": []}))
 
     def test_a_note_needs_its_id_and_present_revision(self):
         kept, changed, gone, secret = (self.note(text) for text in ("고른 메모", "바뀔 메모", "보관될 메모", "평범한 메모"))
@@ -136,6 +139,19 @@ class InTasks(Shared):
         packed = "x" * 31_000; text, used = self.attach(packed)
         self.assertTrue(text.startswith(packed)); self.assertLessEqual(len(text.encode()), 32_000)
         self.assertEqual(self.attach("x" * 32_000)[0], "x" * 32_000)
+
+    def test_what_comes_after_the_knowledge_has_its_room_too(self):
+        self.publish(purpose="로그인 만료\n" + "가나다라 " * 500); execution = {"knowledge": True}; knowledge_use.settle(execution)
+        task = {"objective": "로그인 만료를 고친다", "scope": {"allowed_paths": ["src"]}, "execution": execution}
+        text, used = knowledge_use.attach(task, self.root, "x" * 27_000, extra="y" * 1_000)
+        self.assertTrue(used["items"]); self.assertLessEqual(len(text.encode()) + 1_000, 32_000)
+        # Findings that come later are not known yet; then the reference notes leave, not the findings.
+        self.plan("claude", write="tests/new.txt"); real = knowledge_use.fits
+        body = self.body("claude", knowledge=True); body["objective"] = "로그인 만료를 고친다"; self.store.create(body)
+        with patch.object(knowledge_use, "fits", side_effect=lambda text: False if "Reference notes" in text else real(text)):
+            report = fixture.Orchestrator(self.store, self.providers).run(body["task_id"])
+        state, result = report["state"], report["result"]
+        self.assertEqual((state, result["knowledge"]["items"], result["knowledge"]["dropped"]), ("REVIEW_REQUIRED", [], "no_room")); self.assertNotIn("다시 로그인한다", self.asked())
 
     def test_missing_knowledge_does_not_stop_the_task(self):
         self.publish(); pin = self.note("one"); self.plan("claude", write="tests/new.txt")
@@ -177,6 +193,7 @@ class InTasks(Shared):
             if "memory_notes" in (values.get("result") or {}): raise HarnessError("unsafe_payload")
             return original(store, *args, **values)
         with patch.object(ManagedStore, "update", full): self.assertEqual(self.go("claude", author_report=True)[0], "REVIEW_REQUIRED")
+        self.assertEqual([event["body"] for event in self.store.events() if event["kind"] == "memory_notes"], [{"saved": 1, "error": "record_full"}])
         for error, shown in ((HarnessError("memory_busy"), "memory_busy"), (sqlite3.OperationalError("disk"), "memory_unavailable")):
             with patch.object(MemoryStore, "add", side_effect=error): state, result = self.go("claude", author_report=True)
             self.assertEqual((state, result["validation_passed"], result["memory_notes"]["error"]), ("REVIEW_REQUIRED", True, shown))
@@ -219,6 +236,15 @@ class Promotion(Shared):
         for part in ("첫 메모", "둘째 메모", first["id"], "충돌", "열린 질문"): self.assertIn(part, text)
         for part in ("바뀐 메모", "다른 주제", "hunter2"): self.assertNotIn(part, text)
 
+    def test_a_cleanup_task_written_by_hand_meets_the_same_rules(self):
+        first, other = self.note("첫 메모"), self.note("다른 주제", topic="other"); self.note("둘째 메모")
+        body = wiki_promote.cleanup_task(self.root, "login", "HAND", ["claude"])[0]; pins = body["execution"]["knowledge"]["memory"]
+        for wrong in (pins[:1], [*pins, {"id": other["id"], "revision": 1}], [{**pin, "revision": 9} for pin in pins]):
+            with self.subTest(pins=wrong), self.assertRaisesRegex(HarnessError, "knowledge_topic_changed"):
+                self.store.create({**body, "execution": {**body["execution"], "knowledge": {"topic": "login", "memory": wrong}}})
+        self.store.create(body); self.memory.archive(first["id"], expected_revision=1, reason="old", author="user")
+        self.assertEqual(self.store.create(body)["id"], "HAND")  # the same registration again is no new one
+
     def test_too_many_notes_are_refused_and_never_cut(self):
         for n in range(6): self.note(f"{n}" + "가" * 1300)
         with self.assertRaisesRegex(HarnessError, "knowledge_topic_too_large"): self.cleanup()
@@ -252,9 +278,10 @@ class Promotion(Shared):
 
     def test_a_stop_between_publishing_and_putting_away_can_be_finished(self):
         note = self.note("첫 메모"); task = self.completed()
-        with patch.object(wiki_promote, "_archive", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.promote(task)
+        token = wiki_promote.promote(self.store, task=task)["token"]; again = lambda: wiki_promote.promote(self.store, task=task, token=token, by="operator")
+        with patch.object(wiki_promote, "_archive", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): again()
         self.assertEqual(self.memory.show(note["id"])["status"], "active")
-        done = self.promote(task)
+        done = again()  # the approval that published it also covers what was left
         self.assertEqual((done["archived"], done["revision"]), ([note["id"]], 1))
 
     def test_a_draft_with_open_conflicts_or_wrong_evidence_stays_a_draft(self):
@@ -291,12 +318,37 @@ class Promotion(Shared):
         page = self.publish()
         for source in ("docs/wiki-drafts/one.md", f"docs/wiki/pages/{page}.md"):
             self.assertIn("wiki_cannot_prove_itself:" + source, wiki_promote.promote(self.store, draft=self.write(draft(sources=json.dumps([source]))))["problems"])
+        name = self.write(draft(sources='["docs/mine.md"]'), "docs/mine.md"); self.assertIn("wiki_cannot_prove_itself:" + name, wiki_promote.promote(self.store, draft=name)["problems"])
 
     def test_notes_stay_when_their_page_no_longer_holds(self):
         note = self.note("첫 메모"); task = self.completed(); self.memory.claim("login", author="codex", session="s1"); page = self.promote(task)["document_id"]
         self.memory.release("login", author="codex", session="s1")
         Wiki(self.root).transition({"document_id": page, "status": "REVIEW_REQUIRED", "expected_revision": 1, "reason": "wrong", "reviewer": "operator"})
         self.assertEqual((wiki_promote.promote(self.store, task=task)["status"], self.memory.show(note["id"])["status"]), ("READY", "active"))
+
+    def test_notes_stay_when_their_page_was_changed_since(self):
+        note = self.note("첫 메모"); task = self.completed(); self.memory.claim("login", author="codex", session="s1"); page = self.promote(task)["document_id"]
+        self.memory.release("login", author="codex", session="s1"); self.assertEqual(self.publish(purpose="메모를 뺀 설명"), page)
+        self.assertEqual((wiki_promote.promote(self.store, task=task)["status"], self.memory.show(note["id"])["status"]), ("READY", "active"))
+
+    def test_a_task_puts_away_notes_only_for_its_own_draft(self):
+        note = self.note("첫 메모"); task = self.completed(); name = self.write(draft(key="OTHER"), "docs/other.md")
+        with self.assertRaisesRegex(HarnessError, "wiki_draft_not_of_task"): wiki_promote.promote(self.store, task=task, draft=name)
+        self.assertEqual(self.memory.show(note["id"])["status"], "active")
+
+    def test_naming_oneself_owner_does_not_take_a_page(self):
+        page = self.publish(); wiki = Wiki(self.root); seen = []
+        with patch.object(Wiki, "process", side_effect=lambda event: seen.append(event) or {"action": "REVIEW_REQUIRED", "reason": "x", "documents": []}):
+            name = self.write(draft(purpose="가로챈 설명")); shown = wiki_promote.promote(self.store, draft=name); wiki_promote.promote(self.store, draft=name, token=shown["token"], by="operator")
+        event = seen[0]; event["knowledge"]["owner"] = "stranger"; event["review"].update(reviewer="stranger", publication_approved_by="stranger")
+        result = wiki.process(event); self.assertEqual((result["action"], result["reason"]), ("REVIEW_REQUIRED", "owner_approval_required"))
+        self.assertEqual(wiki.catalog()["documents"][0]["owner"], "operator"); self.assertEqual(wiki.catalog()["documents"][0]["id"], page)
+
+    def test_everything_that_is_written_was_shown(self):
+        page = self.publish(); text = draft().replace('"project": "repo"', '"project": "moved"'); shown = wiki_promote.promote(self.store, draft=self.write(text))
+        self.assertEqual([shown[key] for key in wiki_promote.FIELDS], ["LOGIN", "로그인 만료 해결", "moved", "login", "all", "1", "guide", "low"])
+        done = wiki_promote.promote(self.store, draft="docs/wiki-drafts/one.md", token=shown["token"], by="operator")
+        self.assertEqual((done["document_id"], done["revision"]), (page, 2)); self.assertIn('"project":"moved"', (self.root / done["file"]).read_text(encoding="utf-8"))
 
     def test_an_older_draft_file_is_not_taken_for_the_new_one(self):
         self.note("one"); self.write(draft(), "docs/wiki-drafts/CLEAN.md")
@@ -323,6 +375,10 @@ class Promotion(Shared):
 class Documents(Shared):
     # -- AC-11
 
+    def link(self, path, target):
+        if os.name == "nt": subprocess.run(["cmd", "/c", "mklink", "/J", str(path), str(target)], check=True, capture_output=True)  # a junction needs no special right
+        else: os.symlink(target, path, target_is_directory=True)
+
     def commit(self, name, text):
         self.write(text, name); git(self.root, "add", "."); git(self.root, "commit", "-q", "-m", "doc")
 
@@ -346,7 +402,31 @@ class Documents(Shared):
         self.commit("docs/mail.md", "# 연락 person@example.com\n\n글\n\n## 절차\n\n로그인")
         entry = DocsKnowledge(self.root).get("docs/mail.md#절차"); self.assertEqual(entry["title"], "docs/mail.md > 절차")
 
+    def test_a_private_file_name_is_left_out(self):
+        self.commit("docs/person@example.com.md", "# 연락\n\n로그인"); source = DocsKnowledge(self.root)
+        self.assertEqual(({entry["path"] for entry, _ in source.entries()}, dict(source.excluded)), ({"docs/login.md"}, {"sensitive": 1}))
+
+    def test_a_folder_that_became_a_link_is_not_followed(self):
+        self.commit("docs/public/a.md", "# 공개\n\n로그인"); self.write("# 원본\n\n로그인", "docs/raw/a.md")
+        shutil.rmtree(self.root / "docs/public"); self.link(self.root / "docs/public", self.root / "docs/raw"); source = DocsKnowledge(self.root)
+        self.assertEqual(({entry["path"] for entry, _ in source.entries()}, dict(source.excluded)), ({"docs/login.md"}, {"unreadable": 1}))
+
+    def test_a_word_counts_the_same_in_every_source(self):
+        self.publish(purpose="로그인 만료 알림"); self.commit("docs/same.md", "# 로그인 만료 해결\n\n로그인 만료 알림")
+        for n in range(5): self.commit(f"docs/more{n}.md", f"# 만료 {n}\n\n만료")
+        together = {entry["id"]: entry["score"] for entry in search(self.root, "로그인 만료", limit=20)["results"]}
+        every = [item for source in (WikiKnowledge(self.root), DocsKnowledge(self.root)) for item in source.entries()]
+        self.assertEqual(together, {entry["id"]: entry["score"] for entry in rank("로그인 만료", every, 20)})
+
     # -- AC-12
+
+    def test_an_older_page_with_a_windows_hash_holds_on_linux(self):
+        path = self.root / "docs/login.md"; text = path.read_bytes().replace(b"\r\n", b"\n"); path.write_bytes(text.replace(b"\n", b"\r\n")); old = sha(path)
+        path.write_bytes(text); self.assertIn(old, source_hashes(path)); path.write_bytes(text + b"more"); self.assertNotIn(old, source_hashes(path))
+
+    def test_an_existing_attributes_file_still_keeps_pages_as_they_are(self):
+        path = self.root / "docs/wiki/pages/.gitattributes"; path.parent.mkdir(parents=True); path.write_bytes(b"*.png binary")
+        self.publish(); self.assertEqual(path.read_bytes(), b"*.png binary\n*.md text eol=lf\n"); self.publish(purpose="다시"); self.assertEqual(path.read_bytes().count(b"eol=lf"), 1)
 
     def test_a_page_holds_on_a_checkout_with_other_line_endings(self):
         page = self.publish(); path = self.root / "docs/login.md"

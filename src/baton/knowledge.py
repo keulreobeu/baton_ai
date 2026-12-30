@@ -253,9 +253,11 @@ class DocsKnowledge(_Source):
         for name in names:
             path = root / name
             try:
-                if path.is_symlink() or not path.resolve().is_relative_to(root) or path.stat().st_size > MAX_DOCUMENT: raise ValueError
+                # A folder that is now a link would lead past the rules above, which saw only the name.
+                if path.is_symlink() or path.resolve().relative_to(root).as_posix().casefold() != name.casefold() or path.stat().st_size > MAX_DOCUMENT: raise ValueError
                 text = path.read_text(encoding="utf-8-sig")
             except (OSError, ValueError): self.excluded["unreadable"] += 1; continue
+            if not clean(name): self.excluded["sensitive"] += 1; continue  # the name is part of every result
             status = re.search(r'^```toml\n[^`]*?^status = "([a-z_]+)"', text, re.M)
             parts, seen = self._parts(text), Counter()
             title = parts[0][0] if parts and parts[0][0] and clean(parts[0][0]) else name  # it stands over every part
@@ -275,16 +277,19 @@ def search(root, query, *, limit=10, sources=None, home=None, directory=None):
     """Results of all sources together; one that fails is named and does not hide the others."""
     rank(query, [], limit)  # a wrong question is the caller's error, not a failure of every source
     from .adapter_settings import knowledge_sources
-    results, failed, excluded = [], [], {}
+    results, entries, failed, excluded = [], [], [], {}
     if sources is None: sources = knowledge_sources(root, home)
     for name in dict.fromkeys(sources):
         if name not in KNOWLEDGE: raise HarnessError("unknown_knowledge_source")
         source = KNOWLEDGE[name](Path(root), home=home, directory=directory)
-        try: results += source.search(query, limit)
+        try:
+            if hasattr(source, "entries"): entries += source.entries()
+            else: results += source.search(query, limit)
         except HarnessError as exc: failed.append({"source": name, "error": str(exc)})
         except (OSError, *BAD_DATA): failed.append({"source": name, "error": name + "_unreadable"})
         if source.problem: failed.append({"source": name, "error": source.problem})
         if source.excluded: excluded[name] = dict(sorted(source.excluded.items()))
+    results += rank(query, entries, limit)  # together: how rare a word is must mean the same for every source
     results.sort(key=lambda entry: (-entry["score"], not entry["insertable"]))
     return {"status": "partial" if failed else "ok", "results": results[:limit], "failed": failed, "excluded": excluded,
             "notice": NOTICE, "model_calls": 0}
