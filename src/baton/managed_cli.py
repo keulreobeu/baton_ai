@@ -55,6 +55,46 @@ def _memory_argv(raw):
     return raw[index + 1:] if index < len(raw) and raw[index] == "memory" else None
 
 
+# What `--help` says about the commands registered in main; the key is the command as it is typed.
+_HELP = {
+    "knowledge search": "Print what the chosen sources hold about --query; changes nothing.",
+    "status": "List the Tasks, or show one with --task.",
+    "tasks": "List the Tasks, or show one with --task; the same as status.",
+    "new-task": "Register one Task from a request file; starts nothing.",
+    "create": "Register one Task from a request file; the same as new-task.",
+    "plan": "Check the Tasks in a request file and print their order; registers nothing.",
+    "routing show": "Show the model proposed for each role; changes nothing.",
+    "routing preview": "Show which models a Task request would use; registers and starts nothing.",
+    "run": "Start the AI on one ready Task.",
+    "report": "Print one Task with its measurements and save it as a JSON report.",
+    "pause": "Pause a Task; a running one is asked to stop.",
+    "cancel": "Cancel a Task for good; a running one is asked to stop.",
+    "resume": "Queue a stopped Task again; `run` or a worker carries it out.",
+    "retry": "Queue a failed Task again; `run` or a worker carries it out.",
+    "approve": "Accept a validated Task as completed; may commit locally, but never merges or pushes.",
+    "provider": "Change which AI provider writes a Task that is not running.",
+    "priority": "Set how early a Task is taken from the queue.",
+    "validate": "Run the checks on a Task's finished files; the final stage may start an AI reviewer.",
+    "providers": "List the AI providers and whether each can be started here; sign-in is not checked.",
+    "rd list": "List all experiments with their status and best score.",
+    "rd show": "Show one experiment with every try made so far.",
+    "rd run": "Start the AI on one ready experiment until a limit, a question or a stop request.",
+    "rd pause": "Pause an experiment; a running one stops at its next check.",
+    "rd resume": "Queue a paused or waiting experiment again; `rd run` or a worker carries it out.",
+    "rd stop": "Close an experiment for good; a running one stops at its next check.",
+    "runtime": "Check Orca and handle the work of Tasks that run in it.",
+    "runtime doctor": "Check whether the Orca command is installed and supported; starts no AI.",
+    "runtime ingest": "Take over the result of a finished Orca worker after reading it back from Orca.",
+    "runtime review": "Start the AI reviewer in Orca for a Task's recorded candidate.",
+    "runtime reconcile": "Settle an Orca start whose outcome is unknown; never starts a worker.",
+    "evidence": "Record the evidence that a Task needs before approval.",
+    "evidence record": "Check and store a candidate, review or integration record from a request file.",
+    "autocommit": "Show or change automatic local commits, or commit one completed Task; never pushes.",
+    "worker": "Keep starting the AI on ready Tasks outside Orca and on ready experiments; --once makes one pass "
+              "over all ready Tasks, Orca included, and at most one step of one experiment.",
+}
+
+
 def main(argv=None, *, workspace=None):
     root = Path(workspace or Path.cwd()).resolve()
     memory_argv = _memory_argv(sys.argv[1:] if argv is None else list(argv))
@@ -80,29 +120,29 @@ def main(argv=None, *, workspace=None):
     memory_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
-    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
+    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
     s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
     s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
     for name in ("status", "tasks"):
-        s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
+        s = sub.add_parser(name, help=_HELP[name]); s.add_argument("--task"); s.add_argument("--state")
         s.add_argument("--table", action="store_true", help="Print an aligned text table instead of JSON.")
         # Abbreviations of --task that --table would otherwise make ambiguous.
         s.add_argument("--t", "--ta", dest="task", help=argparse.SUPPRESS)
     for name in ("new-task", "create"):
-        s = sub.add_parser(name); s.add_argument("--request", required=True)
-    s = sub.add_parser("plan"); s.add_argument("--request", required=True)
+        s = sub.add_parser(name, help=_HELP[name]); s.add_argument("--request", required=True)
+    s = sub.add_parser("plan", help=_HELP["plan"]); s.add_argument("--request", required=True)
     routing = sub.add_parser("routing", help="Inspect model profiles and preview the routing of one Task.")
     routes = routing.add_subparsers(dest="routing_command", required=True)
-    s = routes.add_parser("show")
+    s = routes.add_parser("show", help=_HELP["routing show"])
     from .routing import PLANS, PRESETS
     s.add_argument("--provider", choices=tuple(PLANS))
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
-    s = routes.add_parser("preview"); s.add_argument("--request", required=True)
+    s = routes.add_parser("preview", help=_HELP["routing preview"]); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     task_commands = ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate")
     for name in task_commands:
-        s = sub.add_parser(name)
+        s = sub.add_parser(name, help=_HELP[name])
         s.add_argument("task_name", nargs="?", metavar="TASK", help="Name of the Task; the same as --task TASK.")
         s.add_argument("--task", action="append", help="Name of the Task, if it is not given alone.")
         if name == "approve": s.add_argument("--reviewer", required=True)
@@ -118,12 +158,12 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task. In BATON's own repository "
                                 "a passed checkpoint is enough to approve a small change.")
-    sub.add_parser("providers")
+    sub.add_parser("providers", help=_HELP["providers"])
     rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
     s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
-    rd.add_parser("list")
+    rd.add_parser("list", help=_HELP["rd list"])
     for name in ("show", "run", "pause", "resume", "stop"):
-        s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+        s = rd.add_parser(name, help=_HELP["rd " + name]); s.add_argument("--experiment", required=True)
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
@@ -139,24 +179,24 @@ def main(argv=None, *, workspace=None):
     options = s.add_mutually_exclusive_group()
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
     options.add_argument("--test", action="store_true", help="Send one test notification now.")
-    runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
-    runtime.add_parser("doctor")
+    runtime = sub.add_parser("runtime", help=_HELP["runtime"]).add_subparsers(dest="runtime_command", required=True)
+    runtime.add_parser("doctor", help=_HELP["runtime doctor"])
     for name in ("ingest", "review", "reconcile"):
-        s = runtime.add_parser(name); s.add_argument("--task", required=True)
+        s = runtime.add_parser(name, help=_HELP["runtime " + name]); s.add_argument("--task", required=True)
         if name in {"ingest", "reconcile"}: s.add_argument("--request", required=True)
         if name == "review":
             s.add_argument("--request", help="Exact candidate and reviewer approval for a stored author-only route.")
-    evidence = sub.add_parser("evidence").add_subparsers(dest="evidence_command", required=True)
-    s = evidence.add_parser("record"); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
+    evidence = sub.add_parser("evidence", help=_HELP["evidence"]).add_subparsers(dest="evidence_command", required=True)
+    s = evidence.add_parser("record", help=_HELP["evidence record"]); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
     s = sub.add_parser("credentials", help="Open the local API key page")
     s.add_argument("--port", type=int, default=8786); s.add_argument("--no-browser", action="store_true")
     sub.add_parser("credentials-list", help="List the names of registered API keys; never their values")
     sub.add_parser("credentials-import", help="Copy the existing Jipdam vault into BATON once; the original is kept")
-    s = sub.add_parser("autocommit")
+    s = sub.add_parser("autocommit", help=_HELP["autocommit"])
     options = s.add_mutually_exclusive_group()
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
     options.add_argument("--task")
-    s = sub.add_parser("worker"); s.add_argument("--once", action="store_true")
+    s = sub.add_parser("worker", help=_HELP["worker"]); s.add_argument("--once", action="store_true")
     args = p.parse_args(argv)
     submitted = None  # the request of create/new-task, to name the refused field
     if args.command in task_commands:
