@@ -413,6 +413,7 @@ class Orchestrator:
         started = time.monotonic()
         metrics = None
         closed = False
+        kept = {}  # SELECT-001: what this run already settled; a pause or an error on the way to storing it must not lose it
         def close_metrics():
             nonlocal closed
             if metrics and not closed:
@@ -560,19 +561,32 @@ class Orchestrator:
                 outcome = checked.run(RunRequest.from_task(task, handover() + fix_note(review) + steps.answers_note(row["result"]) + (author_report.GUIDE if reports else ""), tree, **values))
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
+                if ladder and outcome.status == "success":
+                    # This step's model ran to its end, so a later start or search begins here.
+                    stored = self.store.get(task_id)["result"]; confirmed = stored.get("ladder_index", 0)
+                    if position != confirmed:
+                        kept.update(ladder_index=position, session_id=outcome.session_id, ladder_history=[
+                            *stored.get("ladder_history", []), steps.moved(confirmed, position, history[-1]["outcome"], row["attempt"], quota_wait.now())])
+                    searched = len(history)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
-                reason = stop()
-                if reason:
-                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", changed_files=after, reason=reason)
                 # Provider output is sanitized a second time at the persistence boundary.
                 # The report is read before the summary is cut: it stands at the end of the answer.
                 report = author_report.read(outcome.summary) if reports else None
                 summary = persisted_text(author_report.without_dropped(outcome.summary, report) if report else outcome.summary)[:12000]
-                self.store.update(task_id, lease, "RUNNING", result={"session_id": outcome.session_id,
-                                  "usage": outcome.usage, "summary": summary, "changed_files": after,
-                                  "provider_events": outcome.events[-100:],
-                                  **({"author_report": {**report, "provider": provider_name}} if report else {})})
+                ran = {"session_id": outcome.session_id, "usage": outcome.usage, "summary": summary, "changed_files": after,
+                       "provider_events": outcome.events[-100:], **({"author_report": {**report, "provider": provider_name}} if report else {})}
+                asked = outcome.status == "success" and report and report.get("question")
+                if asked: kept["author_question"] = {"text": asked, "provider": provider_name, "files_hash": digest(after)}
+                if kept: kept.update(ran)
+                reason = stop()
+                if reason:
+                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED",
+                                       reason=reason, **{"changed_files": after, **kept})
+                if asked:
+                    return self.finish(task_id, lease, "BLOCKED", reason="author_question", **kept)
+                self.store.update(task_id, lease, "RUNNING", result={**ran, **kept})
+                kept.clear()
                 if outcome.status != "success":
                     error = outcome.error or "unknown"
                     if chain and error in {"quota", "quota_exhausted", "auth", "not_installed"}:
@@ -606,16 +620,6 @@ class Orchestrator:
                             self.store.ready(task_id, automatic=True)
                             return self._run(task_id)
                     return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
-                if ladder:
-                    # This step's model ran to its end, so a later start or search begins here.
-                    stored = self.store.get(task_id)["result"]; confirmed = stored.get("ladder_index", 0)
-                    if position != confirmed:
-                        self.store.update(task_id, lease, "RUNNING", result={"ladder_index": position, "ladder_history": [
-                            *stored.get("ladder_history", []), steps.moved(confirmed, position, history[-1]["outcome"], row["attempt"], quota_wait.now())]})
-                    searched = len(history)
-                if report and report.get("question"):
-                    return self.finish(task_id, lease, "BLOCKED", reason="author_question", changed_files=after,
-                                       author_question={"text": report["question"], "provider": provider_name, "files_hash": digest(after)})
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
@@ -625,7 +629,7 @@ class Orchestrator:
                 if reason:
                     # 3rd review R02/R03: a stopped validation is no result; stale status is cleared.
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
-                                       **settled_validation(validation, stopped=True))
+                                       **settled_validation(validation, stopped=True), **self._confirmed_failure(task, validation, tree, base, after))
                 final_changes = snapshot(tree); check_scope(task, final_changes)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 if final_changes != after:
@@ -640,7 +644,8 @@ class Orchestrator:
                                                    review, stop, metrics, lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
                         reason = stop()
                         if reason in {"pause", "cancel"}:
-                            return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION)
+                            return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION,
+                                               **self._open_findings(task, review, tree, base, final_changes))
                         if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                         if snapshot(tree) != final_changes: raise HarnessError("validation_state_changed")
                         if review["status"] == "changes_requested" and not reason:
@@ -662,6 +667,7 @@ class Orchestrator:
                                            validation_passed=False, changed_files=final_changes,
                                            **({"last_failure": failure} if failure else {}), **settled_validation(validation))
                     due = {"ladder_due": failure}
+                    kept.update(due)
                 if row["attempt"] < limit:
                     self.store.update(task_id, lease, "RETRYING", result={"validation": validation, "validation_passed": False, **due,
                                                                       "retry_cause": "validation_failed",
@@ -676,17 +682,32 @@ class Orchestrator:
                 return self.store.export(task_id)
             reason = self.control(task_id, lease)
             return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "BLOCKED", reason=str(exc),
-                               **CLEARED_VALIDATION)
+                               **CLEARED_VALIDATION, **kept)
         except BaseException as exc:
             # No reflected exception text or provider diagnostics in state.
             try:
                 self.finish(task_id, lease, "INTERRUPTED" if isinstance(exc, (KeyboardInterrupt, SystemExit)) else "BLOCKED", reason="runtime_error",
-                            **CLEARED_VALIDATION)
+                            **CLEARED_VALIDATION, **kept)
             finally:
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)): raise
             return self.store.export(task_id)
         finally:
             close_metrics()
+
+    def _same_files(self, tree, base, files):
+        try: return snapshot(tree) == files and git(tree, "rev-parse", "HEAD").strip() == base
+        except (HarnessError, OSError): return False
+
+    def _confirmed_failure(self, task, checks, tree, base, files):
+        """SELECT-001: a stop that comes after the checks ended does not undo the failure they confirmed."""
+        if "ladder" not in task["execution"] or validation_stop_reason(checks) or not self._same_files(tree, base, files): return {}
+        failure = steps.verdict(checks)[0]
+        return {"ladder_due": failure} if failure else {}
+
+    def _open_findings(self, task, review, tree, base, files):
+        """The same for a review that ended with findings."""
+        if "ladder" not in task["execution"] or review["status"] != "changes_requested" or not self._same_files(tree, base, files): return {}
+        return {"auto_review": review, "ladder_due": steps.review_failure(review["findings"])}
 
     def _auto_review(self, task_id, lease, task, tree, base, manifest, checks, authors, previous, stop, metrics, remaining):
         """REVIEW-001: the stored `auto_review` record of one review round.
@@ -705,9 +726,12 @@ class Orchestrator:
                       "reviewer_provider": entry and entry["provider"], "reviewer_model": entry and entry.get("model"),
                       "author_providers": list(authors), "findings": list(findings), "history": history[-20:]}
             if stop() not in {"pause", "cancel"}:
-                due = {"ladder_due": {"kind": "review", "names": sorted({item["file"] for item in findings})}}
-                self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
-                    due if status == "changes_requested" and "ladder" in task["execution"] else {})})
+                due = {"ladder_due": steps.review_failure(findings)}
+                try:
+                    self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
+                        due if status == "changes_requested" and "ladder" in task["execution"] else {})})
+                except HarnessError as exc:
+                    if str(exc) != "control_requested": raise  # a pause or cancel just now: the caller stops next
             return record
 
         if previous.get("status") == "changes_requested" and previous.get("manifest_hash") == identity:
@@ -726,11 +750,14 @@ class Orchestrator:
                 note("reviewer_not_independent"); continue
             if provider is None:
                 note("not_installed"); continue
-            if "ladder" in task["execution"]:
+            def unsupported():
+                """Why this registered reviewer may no longer run, or None."""
+                if "ladder" not in task["execution"]: return None
                 from .routing import check_local
                 try: check_local(self.store.root, task["execution"], "reviewer", task["execution"]["review_providers"].index(entry))
-                except HarnessError as exc:
-                    note(str(exc)); return settle("stopped", str(exc), entry)
+                except HarnessError as exc: return str(exc)
+            if reason := unsupported():
+                note(reason); return settle("stopped", reason, entry)
             ended, runs, touched, shown = None, 0, False, False
 
             def ask(objective, context):
@@ -743,6 +770,8 @@ class Orchestrator:
                 if checked.refused:
                     ended = (checked.refused, REFUSED[checked.refused] + ":" + persisted_text(checked.detail)[:300], checked.refused in {"not_installed", "auth"})
                     return None
+                if problem := unsupported():  # the copy and the checks above took time
+                    ended = (problem, problem, False); return None
                 invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
                 record_usage = (lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)) if invocation else None
                 request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
@@ -849,7 +878,8 @@ class Orchestrator:
                 if metrics: self.store.observe(task_id, "end_attempt", metrics, self.store.get(task_id), time.monotonic() - began)
             reason = stop()
             if reason in {"pause", "cancel"}:
-                return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION)
+                return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION,
+                                   **self._open_findings(task, review, tree, base, manifest))
             if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
         if level == "strict" and review["status"] == "passed":
             return self._clean_check(task_id, lease, task, tree, base, manifest, stop, stage)
@@ -1058,12 +1088,16 @@ class Orchestrator:
                             "output": persisted_text(output)[-6000:], "stop_reason": reason,
                             **({"record_unreadable": True} if check.get("recorded") and record is None and not reason else {})})
             if "ladder" in task["execution"]:
-                shown = steps.failed_checks(check["argv"], rc, output, record)
+                if check.get("official"):
+                    counted = summary if summary and suite and all(type(summary.get(key)) is int for key in ("tests_run", "failures", "errors")) else None
+                    if counted is None and not reason: results[-1]["record_unreadable"] = True
+                    # The verifier prints unittest's own output; its summary gives the counts.
+                    shown = steps.failed_checks(["python", "-m", "unittest"], rc, output, counted) if counted else {"failures": 0, "failed_tests": []}
+                else: shown = steps.failed_checks(check["argv"], rc, output, record)
                 room -= len(encode(shown["failed_tests"]).encode())
                 results[-1].update(shown if room >= 0 else {**shown, "failed_tests": steps.storable(shown["failed_tests"], 0)})
             if check.get("official"):
                 results[-1]["suite"] = suite
-                if "ladder" in task["execution"]: results[-1]["failures"] = sum(summary[key] for key in ("failures", "errors") if type(summary.get(key)) is int) if summary else 0
             if local_plan is not None:
                 results[-1]["_planner_internal"] = id(check) in internal_ids
                 if id(check) in internal_ids and record is not None:
@@ -1302,7 +1336,8 @@ class Orchestrator:
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
-                                   **settled_validation(checks, stopped=True))
+                                   **settled_validation(checks, stopped=True),
+                                   **self._confirmed_failure(task, checks, tree, row["result"].get("base_commit"), before))
             changes = snapshot(tree)
             if mark(changes): self.store.update(task_id, lease, "VALIDATING", result=mark(changes))
             check_scope(task, changes)

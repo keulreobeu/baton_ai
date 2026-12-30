@@ -50,7 +50,7 @@ def _entries(entries, error):
 
 def _pending_route(execution):
     """SELECT-001: a direct run that only names its role. Registration fills in everything that is refused here."""
-    if (any(key in execution for key in ("providers", "review_providers", "ladder", "model", "effort", "preferred_provider", "fallback_provider"))
+    if (any(key in execution for key in ("providers", "review_providers", "ladder", "model", "effort", "preferred_provider", "fallback_provider", "session_id"))
             or execution.get("allow_fallback", False) is not False):
         raise HarnessError("routing_conflicts_with_explicit_execution")
     from .assurance import LEVELS
@@ -578,10 +578,6 @@ class ManagedStore:
             if question is None or not row["worktree"]: raise HarnessError("no_open_question")
             tree = Path(row["worktree"])
             with execution_lock(self.root, "worktree", tree.resolve()):
-                try: same = (git(tree, "rev-parse", "HEAD").strip() == row["result"].get("base_commit")
-                             and digest(snapshot(tree)) == question["files_hash"])
-                except (HarnessError, OSError): same = False
-                if not same: raise HarnessError("question_workspace_changed")
                 with self.tx() as c:
                     r = self.row(c, task); values = json.loads(r["result"]); execution = json.loads(r["body"])["execution"]
                     self._decide(c, r, decision)
@@ -589,6 +585,10 @@ class ManagedStore:
                     answered = values.get("answered_questions", [])
                     if len(answered) >= MAX_QUESTIONS: raise HarnessError("question_limit_reached")
                     if r["elapsed"] >= execution["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
+                    try: same = (git(tree, "rev-parse", "HEAD").strip() == values.get("base_commit")
+                                 and digest(snapshot(tree)) == question["files_hash"])
+                    except (HarnessError, OSError): same = False
+                    if not same: raise HarnessError("question_workspace_changed")
                     values.update(author_question=None, extra_attempts=values.get("extra_attempts", 0) + 1, retry_cause="answered", reason=None,
                                   answered_questions=[*answered, {"question": question["text"], "answer": text, "by": by,
                                                                   "provider": question["provider"], "at": time.time()}])

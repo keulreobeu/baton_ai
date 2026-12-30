@@ -6,6 +6,8 @@ finding moves up. Nothing here judges how strong a model is, starts one or write
 from __future__ import annotations
 
 import json
+import os
+import posixpath
 import re
 
 from .contracts import HarnessError, digest, encode
@@ -53,6 +55,7 @@ def storable(names, room=MAX_NAMES_BYTES):
     """The names in order, or one fingerprint of them when they are too long or look like a secret."""
     from .orchestrator import persisted_text
     names = sorted(set(names)); text = "\n".join(names)
+    if not names: return []  # nothing could be read, so there is nothing to recognise again
     if len(encode(names).encode()) <= room and all(persisted_text(name) == name for name in names) and persisted_text(text) == text: return names
     return [f"{len(names)} tests {digest(names)[:16]}"]
 
@@ -76,6 +79,11 @@ def verdict(checks):
     tests = [item for item in items if item.get("argv", [])[1:3] in (["-m", "unittest"], ["-m", "pytest"])]
     if any(not item.get("test_count") for item in tests): return None, "validation_tests_not_run"
     return None, "validation_failure_unclear"
+
+
+def review_failure(findings):
+    """The files a review complained about, spelled as the harness spells changed files: a reviewer may write src/Foo.py on Windows."""
+    return {"kind": "review", "names": sorted({posixpath.normpath(os.path.normcase(item["file"]).replace("\\", "/")) for item in findings})}
 
 
 # -- moving up ----------------------------------------------------------------
@@ -156,7 +164,7 @@ def _record(row, usage, smooth):
     steps, result = row["task"]["execution"]["ladder"], row["result"]
     history = result.get("ladder_history", [])
     passed = result.get("validation_passed") is True
-    first = (smooth and passed and row["attempt"] == 1 + len(result.get("answered_questions", [])) and not result.get("ladder_index")
+    first = (smooth and passed and row["attempt"] == 1 and not result.get("ladder_index")
              and not result.get("last_failure") and not result.get("ladder_due"))
     tokens = "unknown"
     if usage and not any(item["unclear"] for item in usage.values()):
@@ -183,7 +191,8 @@ def report(store):
     shown = {}
     for role, items in sorted(roles.items()):
         start = items[0][0]["start"]
-        recent = [item for item in items if item[0]["start"] == start][:RECENT]
+        # The role's latest runs; those from before the table's first step changed say nothing about the new one.
+        recent = [item for item in items[:RECENT] if item[0]["start"] == start]
         climbed = [record["task"] for record, _ in recent if record["climbs"]]
         suggestion = None
         if len(climbed) >= MANY_CLIMBS:

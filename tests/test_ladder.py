@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import date, datetime
 import io
 import json
+import ntpath
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -80,7 +81,7 @@ class LadderTests(chain_tests.ProviderChainTests):
         return body
 
     def go(self, body, codex=(), claude=(), reviews=(), **others):
-        self.ais = {"codex": Scripted("codex", self.log, codex), "claude": claude if isinstance(claude, Scripted) else Scripted("claude", self.log, claude),
+        self.ais = {"codex": codex if isinstance(codex, Scripted) else Scripted("codex", self.log, codex), "claude": claude if isinstance(claude, Scripted) else Scripted("claude", self.log, claude),
                     "antigravity": Scripted("antigravity", self.log, (), reviews), **others}
         return self.run_chain(body, self.ais)
 
@@ -113,7 +114,7 @@ class LadderTests(chain_tests.ProviderChainTests):
 
     def test_registration_refuses_what_it_cannot_fix(self):
         for extra in ({"providers": [{"provider": "codex"}]}, {"ladder": []}, {"model": "x"}, {"review_providers": [{"provider": "claude"}]}, {"preferred_provider": "codex"},
-                      {"fallback_provider": "gms"}, {"allow_fallback": True}):
+                      {"fallback_provider": "gms"}, {"allow_fallback": True}, {"session_id": "older"}):
             with self.subTest(extra=extra): self.refused(self.routed(**extra), "routing_conflicts_with_explicit_execution")
         own = self.body(("codex",)); own["execution"]["ladder"] = [{"provider": "codex"}]; self.refused(own, "ladder_is_read_only")
         copy = self.store.create(self.routed())["task"]; copy["task_id"] = "COPY"; self.refused(copy, "routing_selection_is_read_only")
@@ -348,7 +349,10 @@ class LadderTests(chain_tests.ProviderChainTests):
         with self.assertRaisesRegex(HarnessError, "answer_text_not_expected"): self.reply(task, "x", "cancel")
         path.write_text(GOOD, encoding="utf-8")
         with self.assertRaisesRegex(HarnessError, "question_workspace_changed"): self.reply(task)
-        path.write_text(kept, encoding="utf-8")
+        path.write_text(kept, encoding="utf-8"); real = self.store._decide
+        def decide(*args): real(*args); path.write_text(GOOD, encoding="utf-8")  # changed after the answer was taken up
+        with patch.object(self.store, "_decide", decide), self.assertRaisesRegex(HarnessError, "question_workspace_changed"): self.reply(task)
+        self.assertEqual(self.store.get(task)["state"], "BLOCKED"); path.write_text(kept, encoding="utf-8")
         with self.store.tx() as c: c.execute("UPDATE managed_tasks SET elapsed=9999 WHERE id=?", (task,))
         self.assertEqual(inbox.pending(self.store)[0]["unavailable"], {"answer": "execution_budget_exhausted"})
         with self.assertRaisesRegex(HarnessError, "execution_budget_exhausted"): self.store.answer_question(task, "x", by="person")
@@ -369,6 +373,78 @@ class LadderTests(chain_tests.ProviderChainTests):
         with patch.object(self.store, "update", update): state, _, task = self.go(body, codex=[asks(), GOOD])
         self.assertEqual((state, inbox.pending(self.store)[0]["question"]), ("PAUSED", "Which one?"))
         self.reply(task); self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
+
+    def pausing(self, name, *runs, reviews=(), on="author"):
+        """A scripted AI that is asked to pause while it still runs, so the run itself ends well."""
+        ai = Scripted(name, self.log, runs, reviews); real, store = ai.execute, self.store
+        def execute(request, stop):
+            result = real(request, stop)
+            if ("review" if request.review else "author") == on and not store.get(self.task_now)["control"]: store.control(self.task_now, "pause")
+            ai.execute = real; return result
+        ai.execute = execute; return ai
+
+    def test_a_pause_while_the_ai_runs_keeps_its_question(self):
+        body = self.routed(author_report=True); self.task_now = body["task_id"]
+        state, result, task = self.go(body, codex=self.pausing("codex", asks(), GOOD))
+        self.assertEqual((state, result["author_question"]["text"], result["author_report"]["status"]), ("PAUSED", "Which one?", "received"))
+        with self.assertRaisesRegex(HarnessError, "author_question"): self.store.ready(task)
+        self.reply(task); self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
+
+    def test_a_pause_does_not_undo_the_step_a_search_reached(self):
+        body = self.routed(); self.task_now = body["task_id"]
+        state, result, task = self.go(body, codex=[LIMIT], claude=self.pausing("claude", GOOD, GOOD))
+        self.assertEqual((state, result["ladder_index"], [(m["from"], m["to"], m["cause"]) for m in result["ladder_history"]], result["session_id"]), ("PAUSED", 2, [(0, 2, "quota")], "claude-session"))
+        self.store.ready(task); state, result = self.again(task)
+        self.assertEqual((state, [step[0] for step in self.steps()], len(result["ladder_history"])), ("REVIEW_REQUIRED", ["codex", "claude", "claude"], 1))
+
+    def pause_when(self, found):
+        """Ask for a pause just before the first stored change that `found` picks."""
+        real, done = self.store.update, []
+        def update(task, lease, state, **options):
+            if not done and found(state, options.get("result") or {}): done.append(1); self.store.control(task, "pause")
+            return real(task, lease, state, **options)
+        return patch.object(self.store, "update", update)
+
+    def test_a_pause_at_any_store_loses_no_decision(self):
+        with self.pause_when(lambda state, result: state == "RUNNING" and "ladder_index" in result): state, result, _ = self.go(self.routed(), codex=[LIMIT], claude=[GOOD])
+        self.assertEqual((state, result["ladder_index"], len(result["ladder_history"])), ("PAUSED", 2, 1))
+        self.log.clear()
+        with self.pause_when(lambda state, result: state == "RETRYING"): state, result, task = self.go(self.routed(), codex=[failing("a"), GOOD])
+        self.assertEqual((state, result["ladder_due"]), ("PAUSED", {"kind": "tests", "names": ["test_new.N.test_a"]}))
+        self.store.ready(task); state, result = self.again(task)
+        self.assertEqual((state, self.steps()[-1], result["climbs"], result["ladder_due"]), ("REVIEW_REQUIRED", ("codex", "sol-1", "high"), 1, None))
+        self.log.clear()
+        with self.pause_when(lambda state, result: (result.get("auto_review") or {}).get("status") == "changes_requested"):
+            state, result, task = self.go(self.routed(assurance="standard"), codex=[GOOD, GOOD + "# 2\n"], reviews=[CHANGES, PASS])
+        self.assertEqual((state, result["ladder_due"]["kind"], result["auto_review"]["status"], result["validation_passed"]), ("PAUSED", "review", "changes_requested", False))
+        self.store.ready(task); state, result = self.again(task)
+        self.assertEqual((state, self.steps()[-1], result["climbs"], result["auto_review"]["status"], result["auto_review"]["fixes"]), ("REVIEW_REQUIRED", ("codex", "sol-1", "high"), 1, "passed", 1))
+
+    def test_a_pause_after_the_checks_or_the_review_keeps_what_they_found(self):
+        real = Orchestrator.validate
+        def validate(runner, task, *args, **options):
+            checks = real(runner, task, *args, **options); self.store.control(task["task_id"], "pause"); return checks
+        with patch.object(Orchestrator, "validate", validate): state, result, task = self.go(self.routed(), codex=[failing("a")])
+        self.assertEqual((state, result["ladder_due"], result["validation_passed"]), ("PAUSED", {"kind": "tests", "names": ["test_new.N.test_a"]}, False))
+        state, _, task = self.go(self.routed(), codex=[SKIPPED]); (Path(self.store.get(task)["worktree"]) / "tests/test_new.py").write_text(failing("b"), encoding="utf-8")
+        with patch.object(Orchestrator, "validate", validate): row = Orchestrator(self.store, self.ais).verify(task)
+        self.assertEqual((row["state"], row["result"]["ladder_due"]["names"]), ("PAUSED", ["test_new.N.test_b"]))
+        with patch.object(Orchestrator, "validate", validate): state, result, _ = self.go(self.routed(), codex=[GOOD])
+        self.assertEqual((state, result.get("ladder_due")), ("PAUSED", None))
+        body = self.routed(assurance="standard"); self.task_now = body["task_id"]
+        state, result, _ = self.go(body, codex=[GOOD], antigravity=self.pausing("antigravity", reviews=[CHANGES], on="review"))
+        self.assertEqual((state, result["ladder_due"]["kind"], result["auto_review"]["status"]), ("PAUSED", "review", "changes_requested"))
+
+    def test_a_reviewer_withdrawn_during_the_preparation_does_not_run(self):
+        reviewer = Scripted("antigravity", self.log, (), [PASS]); body = self.routed(assurance="standard"); self.store.create(body)
+        def preflight(cwd, stop): self.support(off=("carbon-1",)); return None, ""
+        reviewer.preflight = preflight; _, result, _ = self.go(body, codex=[GOOD], antigravity=reviewer)
+        self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"], len(self.log)), ("stopped", "routing_dispatch_blocked:withdrawn", 1))
+
+    def test_unread_names_and_file_spellings(self):
+        self.assertEqual((ladder.storable([], 0), len(ladder.storable(["a"], 0))), ([], 1))
+        with patch("os.path.normcase", ntpath.normcase): found = [ladder.review_failure([{"file": name}]) for name in ("src/Foo.py", "src\\foo.py", "./src/foo.py")]
+        self.assertEqual(found, [{"kind": "review", "names": ["src/foo.py"]}] * 3)
 
     def test_the_command_takes_the_text(self):
         task = self.ask(); item, = inbox.pending(self.store); base = ["--state-dir", ".local_runtime/harness-managed", "inbox", "--task", task, "--token", item["token"], "--by", "person"]
@@ -392,8 +468,15 @@ class LadderTests(chain_tests.ProviderChainTests):
         self.assertEqual((found["runs"][0]["first_try"], found["runs"][0]["end"], found["runs"][0]["moves"][0]["cause"]), (False, "codex sol-1 high", "tests"))
         self.assertEqual((self.root / "baton-routing.md").read_bytes(), table)
 
-    def test_a_pass_after_a_question_is_a_first_try_and_one_after_a_failure_is_not(self):
-        task = self.ask(GOOD); self.reply(task); self.again(task); self.assertTrue(ladder.report(self.store)["roles"]["implement-local"]["runs"][0]["first_try"])
+    def test_only_the_roles_latest_runs_count(self):
+        def suggestion(): return ladder.report(self.store)["roles"]["implement-local"]["suggestion"]
+        for _ in range(4): self.go(self.routed(), codex=[GOOD])
+        self.table(STEPS[1:]); self.go(self.routed(), codex=[GOOD]); self.table(STEPS); self.go(self.routed(), codex=[GOOD]); self.assertIsNone(suggestion())
+        for _ in range(4): self.go(self.routed(), codex=[GOOD])
+        self.assertEqual(suggestion()["change"], "start_lower")
+
+    def test_a_pass_after_a_question_or_a_failure_is_no_first_try(self):
+        task = self.ask(GOOD); self.reply(task); self.again(task); self.assertFalse(ladder.report(self.store)["roles"]["implement-local"]["runs"][0]["first_try"])
         _, _, task = self.go(self.routed(), codex=[SKIPPED]); (Path(self.store.get(task)["worktree"]) / "tests/test_new.py").write_text(GOOD, encoding="utf-8")
         Orchestrator(self.store, self.ais).verify(task); self.assertFalse(ladder.report(self.store)["roles"]["implement-local"]["runs"][0]["first_try"])
 

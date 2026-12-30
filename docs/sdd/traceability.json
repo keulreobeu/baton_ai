@@ -3720,6 +3720,10 @@
           "tests": [
             {
               "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pause_does_not_undo_the_step_a_search_reached"
+            },
+            {
+              "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_registration_refuses_what_it_cannot_fix"
             },
             {
@@ -3735,6 +3739,10 @@
         {
           "id": "SELECT-001-AC-03",
           "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_reviewer_withdrawn_during_the_preparation_does_not_run"
+            },
             {
               "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_a_role_becomes_fixed_steps_providers_and_reviewers"
@@ -3754,6 +3762,18 @@
           "tests": [
             {
               "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pause_after_the_checks_or_the_review_keeps_what_they_found"
+            },
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_unread_names_and_file_spellings"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_an_official_run_shows_which_tests_failed_or_that_its_record_is_missing"
+            },
+            {
+              "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_a_failed_test_moves_up_and_the_same_failure_changes_the_model"
             },
             {
@@ -3769,6 +3789,10 @@
         {
           "id": "SELECT-001-AC-05",
           "tests": [
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_an_official_run_shows_which_tests_failed_or_that_its_record_is_missing"
+            },
             {
               "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_a_limit_goes_to_the_next_ai_and_is_no_climb"
@@ -3796,6 +3820,10 @@
           "tests": [
             {
               "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pause_while_the_ai_runs_keeps_its_question"
+            },
+            {
+              "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_a_question_waits_for_an_answer_that_every_later_run_sees"
             },
             {
@@ -3821,6 +3849,10 @@
           "tests": [
             {
               "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_a_pause_at_any_store_loses_no_decision"
+            },
+            {
+              "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_findings_move_up_inside_the_same_attempt"
             },
             {
@@ -3838,11 +3870,15 @@
           "tests": [
             {
               "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_only_the_roles_latest_runs_count"
+            },
+            {
+              "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_the_report_suggests_with_its_tasks_and_changes_nothing"
             },
             {
               "file": "tests/test_ladder.py",
-              "symbol": "LadderTests.test_a_pass_after_a_question_is_a_first_try_and_one_after_a_failure_is_not"
+              "symbol": "LadderTests.test_a_pass_after_a_question_or_a_failure_is_no_first_try"
             }
           ]
         },
