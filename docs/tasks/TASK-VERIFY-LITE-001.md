@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-VERIFY-LITE-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
@@ -13,8 +13,13 @@ scope = ["src/baton/orchestrator.py", "src/baton/assurance.py", "tests/git_sites
 acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52752917455 (pull_request, headSha 60a215f): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1211
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-VERIFY-LITE-001.md"
 acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05", "VERIFY-LITE-001-AC-06"]
 
@@ -145,6 +150,8 @@ Windows CI(run 52746750573, `e098ceb`)에서 1,211개는 통과했지만 대표 
 테스트가 그 변수가 없다고 본 것이어서, 테스트가 그런 변수를 지우고 시작하게 고쳤다. 둘째 실행은 그 변수를 빼고 쟀다.
 대표 하나를 바꾼 뒤의 PC 시간은 다시 재지 않았다. 바꾼 테스트의 시간 차이는 Linux에서 3초쯤이다.
 
-## 남은 일
+## 완료
 
-이 변경의 Windows CI 통과를 확인하고 verified로 올린다.
+PR 45의 `60a215f`가 Windows CI(run 52752917455)에서 Python 3.11과 3.12 각 1,211개를 실패와 건너뜀 없이 통과했다.
+사용자의 지시로 2026-12-31(KST)에 main에 병합했다(`e4c5059`). 병합한 내용은 통과한 커밋과 같다.
+독립 검토 뒤에 바뀐 것은 검토자가 마지막에 짚은 한 줄 수정, 테스트, 대표 목록 하나, main과의 병합이다. 이것들은 다시 검토받지 않았다.

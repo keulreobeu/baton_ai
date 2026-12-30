@@ -14,6 +14,10 @@
 
 [TASK-REALWORK-003](TASK-REALWORK-003.md) in_progress. 실행할 수 없는 요청을 등록할 때 거절하고, 관련 테스트만으로 교차 검토를 다시 받고, worker가 막힌 작업을 종료 코드로 알린다. Windows CI가 남았다.
 
+## AI 자동 선택의 첫 실제 작업
+
+[TASK-SELECT-RUN-001](TASK-SELECT-RUN-001.md) in_progress. 배정표의 단계로 고른 AI에게 작은 단위 테스트 하나를 맡긴다.
+
 ## API 보관함 일원화
 
 [TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
@@ -56,7 +60,7 @@
 
 ## 구현 전 문서 검토 상한과 V1 나눠 돌리기
 
-[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고 느린 git 테스트는 검토 전에 대표 14개만 돌린다(나머지는 승인 전). PC에서 V1이 2분 29초~3분 28초로 5분 안에 들어왔고 Windows CI 확인이 남았다.
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) verified. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고 느린 git 테스트는 검토 전에 대표 14개만 돌린다(나머지는 승인 전). PC에서 V1이 2분 29초~3분 28초로 5분 안에 들어왔고 Windows CI를 통과해 main에 병합했다.
 
 ## 다음 Task 모델 라우팅
 
