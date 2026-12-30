@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/PARALLEL-001.md"]
 plan = "docs/plans/parallel-group.md"
 adr = "docs/adr/ADR-PARALLEL-001.md"
-scope = ["README.md", "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/tasks/current.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/rd.py", "src/baton/runtime.py", "tests/test_parallel.py", "tests/test_rd.py"]
+scope = ["README.md", "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/tasks/current.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/rd.py", "src/baton/runtime.py", "tests/test_notify.py", "tests/test_parallel.py", "tests/test_rd.py"]
 acs = ["SDD-001-AC-01"]
 ```
 

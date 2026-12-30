@@ -315,7 +315,7 @@ class Orchestrator:
     def __init__(self, store: ManagedStore, providers=None, runtime_client=None, *, queue_checks=False):
         self.store = store
         self.queue_checks, self.queued = queue_checks, 0.0  # PARALLEL-001: test in turn; the wait is not the Task's time
-        self._maintained = None
+        self._maintained = 0
         if providers is None:
             from .providers import create_providers
             providers = create_providers()
@@ -1411,7 +1411,7 @@ class Orchestrator:
 
     def maintain(self):
         """The hourly upkeep of a worker."""
-        if self._maintained is not None and time.monotonic() - self._maintained < 3600: return
+        if time.monotonic() - self._maintained < 3600: return
         self._maintained = time.monotonic()
         from .wiki import Wiki
         try:

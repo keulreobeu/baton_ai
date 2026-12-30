@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import threading
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from xml.etree import ElementTree
 
 from baton import dashboard, inbox, notify, rd
@@ -181,7 +181,7 @@ class NotifyTests(chain_tests.ProviderChainTests):
         with patch.object(rd, "run", side_effect=HarnessError("unknown_experiment")): code, _, _ = self.cli("rd", "run", "--experiment", "EXP-1")
         self.assertEqual((code, len(self.sent)), (2, 4))
         self.decision()
-        with patch.object(notify.Watch, "check", side_effect=KeyboardInterrupt), patch.object(notify.threading.Thread, "start", side_effect=RuntimeError):
+        with patch.object(notify.Watch, "check", side_effect=KeyboardInterrupt), patch.object(notify, "threading", SimpleNamespace(Event=threading.Event, Thread=Mock(return_value=Mock(start=Mock(side_effect=RuntimeError))))):  # only its own thread: the worker starts others
             code, out, _ = self.cli("worker", "--once")
         self.assertEqual((code, len(json.loads(out))), (0, 4))
         self.decision(); told = threading.Event()

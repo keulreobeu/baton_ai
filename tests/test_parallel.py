@@ -4,7 +4,6 @@ import io
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -203,7 +202,8 @@ class WorkerTests(ParallelFixture):
 class WorkerProcessTests(ParallelFixture):
     def worker(self):
         code = (f"import sys; sys.path.insert(0, {str(Path(parallel.__file__).parents[1])!r}); from baton import managed_cli, parallel; "
-                f"parallel._START = {parallel._START!r}; sys.exit(managed_cli.main(['worker', '--parallel', '2']))")
+                f"parallel._START = {parallel._START!r}; parallel.follow({str(self.home / 'press')!r}); "  # stands in for Ctrl+C, also on Windows
+                f"sys.exit(managed_cli.main(['worker', '--parallel', '2']))")
         process = subprocess.Popen([sys.executable, "-X", "utf8", "-c", code], cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}))
         self.addCleanup(lambda: process.poll() is None and (process.kill(), process.wait()))
@@ -243,12 +243,11 @@ class WorkerProcessTests(ParallelFixture):
         self.started[0].wait(30)
         self.assertIn(self.state("A"), {"READY", "INTERRUPTED"})  # it may see the file before or after it takes the Task
 
-    @unittest.skipIf(os.name == "nt", "a console Ctrl+C cannot be sent to one process; the same path runs in the next test")
     def test_ctrl_c_ends_the_runs(self):
         for name in "ABC": self.task(name)
         self.hold(); worker = self.worker()
         eventually(lambda: len(self.notes("author")) == 2)
-        worker.send_signal(signal.SIGINT); worker.wait(40)
+        (self.home / "press").touch(); worker.wait(60)
         self.assertEqual(sorted(self.state(name) for name in "ABC"), ["INTERRUPTED", "INTERRUPTED", "READY"])
 
     def test_the_stop_file_ends_a_run_and_ctrl_c_writes_it(self):
