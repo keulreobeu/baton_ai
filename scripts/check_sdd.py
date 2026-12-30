@@ -213,7 +213,7 @@ def test_reference(root, reference):
 
 def required_level(name):
     lowered = name.lower()
-    if name.startswith(".github/workflows/") or name == "scripts/verify_environment.py":
+    if name.startswith(".github/workflows/") or name in {"scripts/verify_environment.py", "scripts/suite_groups.py"}:
         return 3
     if any(s in lowered for s in ("shutdown", "power", "credential", "auth", "provider", "quota_window", "git_lifecycle", "check_sdd.py")):
         return 3

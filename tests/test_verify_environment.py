@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import verify_environment as verify
+from scripts import suite_groups as split, verify_environment as verify
 
 
 # CI-OPT-001 2026-11-19: run in a fresh interpreter. An audit hook or a patched
@@ -79,7 +79,7 @@ codes, summaries = [], []
 for poisoned in (False, True):
     out = io.StringIO()
     with patch.object(verify, "prepare_git_path"), patch.object(subprocess, "run", fake_run), \
-            patch.object(verify, "_run_suite", fake_suite), patch("sys.stdout", out):
+            patch.object(verify, "_run_split", lambda group, workers: (fake_suite(), {})), patch("sys.stdout", out):
         if poisoned:
             # Every fingerprint/recorder entry point would raise if it were reached.
             import scripts
@@ -246,6 +246,96 @@ class OfficialRunnerTests(unittest.TestCase):
             self.assertEqual(payload["schema"], "readset/1")
             self.assertTrue(payload["root"].endswith(folder.replace("\\", "/").split("/")[-1]))
             self.assertEqual(stdout.getvalue().count("\n"), 1)
+
+
+class SplitTests(unittest.TestCase):
+    """V3-SPLIT-001: machines and processes share the suite and no test is lost or run twice."""
+
+    def synthetic(self, sizes):
+        return [case(name, "pass") for name, count in sizes.items() for _ in range(count)]
+
+    def test_machine_groups_hold_every_test_once_and_keep_the_git_place_modules_together(self):
+        tests = self.synthetic({**{name: 9 for name in split.TOGETHER}, "tests.test_verification_shadow": 29, "tests.test_new": 3, "other": 1})
+        for count in (1, 2, 3, 5, 9):
+            groups = [split.machine_group(tests, index, count) for index in range(1, count + 1)]
+            with self.subTest(count=count):
+                self.assertEqual(sorted(id(test) for group in groups for test in group), sorted(map(id, tests)))
+                self.assertEqual(groups, [split.machine_group(tests, index, count) for index in range(1, count + 1)])
+                self.assertEqual(sum(any(type(test).__module__ in split.TOGETHER for test in group) for group in groups), 1)
+        for index, count in ((0, 2), (3, 2)):
+            with self.assertRaises(ValueError): split.machine_group(tests, index, count)
+
+    def test_each_part_is_taken_by_one_process(self):
+        tests = self.synthetic({"tests.test_verification_shadow": 29, "a": 2, "b": 1})
+        units = split.parts(tests)
+        self.assertGreater(len(units), 3)
+        with tempfile.TemporaryDirectory() as folder:
+            results = [unittest.TestResult(), unittest.TestResult()]
+            for result in results: split.Claims(units, Path(folder))(result)
+        self.assertEqual([result.testsRun for result in results], [len(tests), 0])
+
+    def report(self, tests, **changes):
+        return {"ran": [test.id() for test in tests], "tests_run": len(tests), "failures": 0, "errors": 0, "skipped": 0,
+                "expected_failures": 0, "unexpected_successes": 0, "git_places": [], **changes}
+
+    def test_a_lost_repeated_or_failed_test_or_process_fails_the_whole(self):
+        a, b = self.synthetic({"a": 1, "b": 1})
+        self.assertTrue(split.Total([a, b], [self.report([a]), self.report([b])], [0, 0]).wasSuccessful())
+        for name, reports, codes in (
+                ("lost", [self.report([a]), self.report([])], [0, 0]),
+                ("twice", [self.report([a]), self.report([a])], [0, 0]),
+                ("extra", [self.report([a, b]), self.report([b])], [0, 0]),
+                ("no report", [self.report([a, b]), None], [0, 0]),
+                ("exit code", [self.report([a]), self.report([b])], [0, 1]),
+                ("failure", [self.report([a], failures=1), self.report([b])], [0, 0]),
+                ("error", [self.report([a], errors=1), self.report([b])], [0, 0]),
+                ("unexpected success", [self.report([a], unexpected_successes=1), self.report([b])], [0, 0])):
+            with self.subTest(name):
+                self.assertFalse(split.Total([a, b], reports, codes).wasSuccessful())
+        skipped = split.Total([a, b], [self.report([a], skipped=1), self.report([b])], [0, 0])
+        self.assertIs(verify._summary(skipped)["verified_evidence_eligible"], False)
+
+    def test_git_places_are_compared_over_all_processes(self):
+        from baton.orchestrator import SAMPLE_TESTS
+        tests = self.synthetic({"tests.test_rd": 1})
+        samples = sorted(SAMPLE_TESTS)
+        half = [[name, ["place"]] for name in samples[:7]], [[name, []] for name in samples[7:]]
+        check = lambda *places: split.unreached(tests, [self.report([], git_places=list(part)) for part in places])
+        self.assertEqual(check(*half), [])
+        self.assertEqual(len(check(half[0], half[1] + [["other", ["place", "new"]]])), 1)
+        self.assertEqual(check(half[0]), ["SAMPLE_TESTS did not all run"])
+        self.assertEqual(split.unreached(self.synthetic({"a": 1}), []), [])
+
+    def test_real_processes_run_all_and_report_a_failure(self):
+        """The real entry point on a small checkout: two processes, then a failing test, then one machine group."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("scripts", "tests", "src"): (root / name).mkdir()
+            for name in ("verify_environment.py", "suite_groups.py"):
+                (root / "scripts" / name).write_bytes((verify.ROOT / "scripts" / name).read_bytes())
+            (root / "scripts/check_sdd.py").write_text("", encoding="utf-8")
+            (root / "tests/__init__.py").write_text("", encoding="utf-8")
+            for name in "abc":
+                (root / f"tests/test_{name}.py").write_text(
+                    "import os, unittest\nclass T(unittest.TestCase):\n def test_1(self): pass\n"
+                    f" def test_2(self): self.assertNotEqual(os.environ.get('BREAK'), '{name}')\n", encoding="utf-8")
+
+            def run(*args, **env):
+                done = subprocess.run([sys.executable, "-X", "utf8", str(root / "scripts/verify_environment.py"), *args], cwd=root,
+                                      env={**os.environ, "PYTHONPATH": str(root / "src"), **env}, capture_output=True, text=True,
+                                      encoding="utf-8", timeout=120)
+                return done.returncode, json.loads(done.stdout.splitlines()[-1]), done.stderr
+            code, summary, log = run("--workers", "2")
+            self.assertEqual((code, summary["status"], summary["tests_run"], summary["verified_evidence_eligible"]), (0, "PASS", 6, True), log)
+            self.assertIn("process 2/2 ended with 0", log)
+            code, summary, log = run("--workers", "2", BREAK="b")
+            self.assertEqual((code, summary["status"], summary["failures"]), (1, "FAIL", 1))
+            self.assertIn("test_2 (tests.test_b.T", log)
+            seen = [run("--group", f"{index}/2", "--workers", "1")[1] for index in (1, 2)]
+            self.assertEqual(sum(part["tests_run"] for part in seen), 6)
+            self.assertEqual({(part["scope"], part["verified_evidence_eligible"], part["suite_tests"]) for part in seen},
+                             {("offline_tests_group", False, 6)})
+            self.assertEqual(len({part["suite_ids"] for part in seen}), 1)
 
 
 class EvidenceReuseTests(unittest.TestCase):
