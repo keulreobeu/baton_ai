@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 로컬 웹 라운지
+
+[TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 예전 설계가 독립 검토를 통과하지 못해 다시 설계한다. Windows 회귀와 사용자 승인이 남았다.
+
 ## 동시 실행
 
 [TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.

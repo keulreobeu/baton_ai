@@ -1,0 +1,55 @@
+# TASK-LOUNGE-WEB-PORT-001 · 라운지 단위 1·2를 현재 main 위로 옮기고 단위 3을 다시 설계
+
+```toml
+kind = "task"
+id = "TASK-LOUNGE-WEB-PORT-001"
+status = "in_progress"
+owner = "Claude Code"
+level = 3
+specs = ["docs/specs/lounge-web-001.md", "docs/specs/SETUP-001.md"]
+plan = "docs/plans/lounge-web-mvp.md"
+adr = "docs/adr/adr-lounge-web-001.md"
+base = "e4c5059"
+source = "5fa818ee21f9f8d9057896f51bd617b6d77d7762"
+scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+acs = ["SETUP-001-AC-01"]
+implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13"]
+```
+
+## Route
+
+Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락한 단위 1·2를 옮긴다. 단위 3은 구현하지 않는다.
+2026-12-31(KST) 사용자는 라운지 작업을 이어 가라고 했다. main 병합은 사용자가 정한다.
+
+## 한 일
+
+- 한 번도 원격에 올리지 않은 로컬 브랜치의 최종 상태를 한 커밋으로 가져왔다. 커밋 이력은 PC의 원본 브랜치에 그대로 있다.
+- 결제 설정과 로그인 검사는 라운지가 따로 만든 함수 대신 main의 `subscription.py`를 쓴다. `quota_window.py`와 그 시험은 main 그대로다. main의 규칙이 막는 환경 변수와 설정이 더 많다.
+- `SETUP.md`의 라운지 절은 현재 문서의 A/B/C 구성에 맞췄다.
+- Linux의 Chromium에서 옮긴 화면을 열어 프로젝트 등록, 선택, 설정 표시가 동작하는 것을 확인했다. 화면 오류는 없었다.
+- 단위 3의 예전 설계(단위 3 설계 Task, ADR A15)는 독립 검토 FAIL 기록으로 남긴다. 새 초안은 [LOUNGE-WORK-001](../specs/LOUNGE-WORK-001.md)이다.
+
+## 확인
+
+2026-12-31(KST) Linux, Python 3.11에서 실행했다. 모델 호출은 0이다.
+
+| 시험 | 옮긴 뒤 | 옮기기 전 `5fa818e` |
+| --- | --- | --- |
+| `test_lounge_setup` | 50건 통과 | 50건 통과 |
+| `test_lounge_session` | 22건 통과 | 22건 통과 |
+| `test_lounge_projects`, `_server`, `_notify`, `_launcher` | 118건 가운데 일부 실패 | 같은 시험이 똑같이 실패 |
+| `test_quota_window` | 30건 통과 | 해당 없음 |
+
+실패는 Windows 전용 실행기와 알림을 Linux에서 돌려서 난다. 처음 비교에서 `test_p11`과 `test_p13`이 옮긴 쪽에서만 한 번 더 실패했고, 두 번 다시 돌리자 양쪽이 같았다.
+그래서 옮기면서 새로 깨진 것은 이 범위에서 찾지 못했다. Windows에서 통과한다는 증거는 아직 없다.
+
+## 남은 일
+
+- Windows 전체 회귀(원격 CI)와 옮긴 후보의 독립 검토
+- 사용자 PC에서 바로가기와 화면 확인
+- LOUNGE-WORK-001 사용자 승인
+
+## 원격에 올리기 전 점검
+
+- 올리는 커밋은 이 Task의 커밋 하나다. 비밀값, 이메일, 개인 폴더 경로가 없음을 확인했다. `sk-ant-synthetic` 문구는 시험용 가짜 값이다.
+- PC에만 있는 다른 라운지 브랜치와 정산 설계 초안은 올리지 않는다.
