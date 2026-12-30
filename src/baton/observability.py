@@ -93,6 +93,20 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def task_table(rows):
+    """Aligned ASCII table of managed Task rows; `elapsed` is stored in seconds and shown in minutes."""
+    from .managed import PRIORITIES
+    if not rows:
+        return "No Tasks."
+    names = {number: name for name, number in PRIORITIES.items()}
+    lines = [("ID", "STATE", "PRIORITY", "TRIES", "MINUTES")]
+    lines += [(row["id"], row["state"], names[row["priority"]], str(row["attempt"]), f"{row['elapsed'] / 60:.1f}") for row in rows]
+    widths = [max(map(len, column)) for column in zip(*lines)]
+    # Text columns are padded on the right, the two number columns on the left.
+    return "\n".join("  ".join(cell.ljust(width) if index < 3 else cell.rjust(width)
+                               for index, (cell, width) in enumerate(zip(line, widths))) for line in lines)
+
+
 def hashed(value):
     return hashlib.sha256(encoded(value).encode("utf-8")).hexdigest()
 

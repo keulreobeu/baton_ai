@@ -85,6 +85,9 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
     for name in ("status", "tasks"):
         s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
+        s.add_argument("--table", action="store_true", help="Print an aligned text table instead of JSON.")
+        # Abbreviations of --task that --table would otherwise make ambiguous.
+        s.add_argument("--t", "--ta", dest="task", help=argparse.SUPPRESS)
     for name in ("new-task", "create"):
         s = sub.add_parser(name); s.add_argument("--request", required=True)
     s = sub.add_parser("plan"); s.add_argument("--request", required=True)
@@ -322,7 +325,10 @@ def main(argv=None, *, workspace=None):
             return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
-        print(encode(result))
+        if getattr(args, "table", False):
+            from .observability import task_table
+            print(task_table([result] if args.task else result))
+        else: print(encode(result))
         if isinstance(result, dict) and result.get("state") in {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}: return 3
         return 0
     except HarnessError as exc:
