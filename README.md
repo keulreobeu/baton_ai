@@ -50,6 +50,7 @@ baton routing show
 ```
 
 설치 없이 실행하려면 `$env:PYTHONPATH`에 BATON 저장소의 `src` 절대 경로를 지정한다.
+처음이라면 [첫 작업 따라 하기](docs/guides/first-task.md)를 보고 작은 Task 하나를 등록부터 승인까지 해 본다.
 
 ## 멀티에이전트 흐름 (FLOW-001)
 
