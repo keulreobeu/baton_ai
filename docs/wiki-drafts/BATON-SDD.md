@@ -22,8 +22,9 @@ BATON 저장소에서 작업을 시작할 때 읽는다.
 2. 등급을 정한다. L0는 계약과 무관한 README 설명, L1은 기존 계약 안의 수정, L2는 새 기능이나 개발 정책, L3는 인증, 권한, 과금, 전원, 복구, 중요한 구조다.
 3. 문서를 준비한다. L1은 기존 Spec과 Task, L2는 Spec과 Task, L3는 Spec, Plan, ADR, Task다. L2와 L3는 승인된 Spec이 있어야 시작한다. 구현 전 문서 검토는 Task마다 최대 2회이고, 두 번째는 첫 검토 뒤 실패하는 시험이나 시제품을 실제로 실행했을 때만 한다.
 4. Task에 적은 파일 범위 안에서만 바꾸고 `docs/sdd/traceability.json`에 요구, 완료 기준, 시험을 연결한다.
-5. 고치는 동안은 관련 시험(V1), 작업 단위가 끝나면 영향받는 모듈 전체와 `scripts/check_sdd.py --base`(V2), 마지막 후보는 `scripts/verify_environment.py` 전체(V3)를 실행한다.
+5. 고치는 동안은 관련 시험(V1, 느린 git 시험은 대표만), 작업 단위가 끝나면 영향받는 모듈 전체와 `scripts/check_sdd.py --base`(V2), 마지막 후보는 `scripts/verify_environment.py` 전체(V3)를 실행한다.
 6. L3는 독립 검토를 받는다. 완료하려면 마지막 후보가 V3 전체 검증, 필요한 독립 검토, Windows CI를 모두 통과해야 한다.
+7. 허용 목록 안의 작은 변경은 V2를 통과하면 사람이 승인 한 번으로 완료할 수 있다. 전체 테스트는 여러 변경을 모은 PR의 Windows CI가 맡는다.
 
 ## 주의사항 및 예외
 

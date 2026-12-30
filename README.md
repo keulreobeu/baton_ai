@@ -301,7 +301,7 @@ baton wiki promote --task CLEAN-LOGIN                                    # 초�
 baton wiki promote --task CLEAN-LOGIN --token <token> --by <이름>         # 읽고 승인하면 위키에 올린다
 ```
 
-`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 승인 한 번이 아니라 기존 증거 규칙으로 완료한다. 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
+`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 다른 AI의 검토와 관련 테스트(V2)를 통과하면 승인 한 번으로 완료한다(POLICY-001 AC-11). 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
 관련 있는 것을 작성 AI에게 최대 6KB까지 참고 자료로 준다. 메모는 `"knowledge": {"memory": [{"id": "mem_...", "revision": 1}]}`처럼 직접 고른 것만 들어간다.
 `"author_report": true`이면 작성 AI가 남긴 메모가 공유 메모리의 `task/<Task 이름>` 주제에 미확정 메모로 저장된다.
 
