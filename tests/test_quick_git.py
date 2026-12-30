@@ -202,7 +202,7 @@ class QuickGitTests(unittest.TestCase):
                 commit = git(root, "rev-parse", "HEAD").decode().strip(); add = lambda place: quick_git.run(["git", "-C", str(root), "worktree", "add", "--detach", str(place), commit], capture_output=True, check=True)
                 self.assertRaises(quick_git.AskGit, quick_git.write, root, ("worktree", "add", "--detach", str(first), commit))  # the name `n` is in use
                 git(root, "worktree", "remove", "--force", "--force", str(made)); add(first); git(root, "worktree", "remove", "--force", "--force", str(first))
-                files, calls = [], []; quick_git._outside_values(root)
+                files, calls = [], []; quick_git._outside_values()
                 for place in (made, here):
                     with patch.object(quick_git, "real_run", side_effect=AssertionError) if place is here else patch.dict(quick_git._checkouts, clear=True): out = add(place).stdout
                     index, _ = quick_git._index(common / "n")  # its own times, not those of the worktree that was copied
@@ -239,9 +239,9 @@ class QuickGitTests(unittest.TestCase):
     def test_two_callers_with_one_name_do_not_touch_each_other(self):
         root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made)); add = lambda place: quick_git.write(root, ("worktree", "add", "--detach", str(place), "HEAD"))
         add(first); quick_git.write(root, ("worktree", "remove", "--force", "--force", str(first))); real = quick_git._outside_values
-        def meanwhile(_root):
+        def meanwhile():
             with patch.object(quick_git, "_outside_values", real): add(here); (here / "work.txt").write_bytes(b"1")
-            return real(_root)
+            return real()
         with patch.object(quick_git, "_outside_values", meanwhile), self.assertRaises(FileExistsError): add(first)
         self.assertTrue((here / "work.txt").is_file()); self.assertFalse(first.exists()); self.assertEqual(git(here, "status", "--porcelain"), b"?? work.txt\n")
         moved = self.temp / "moved"; here.rename(moved); self.assertRaises(quick_git.AskGit, quick_git.write, root, ("worktree", "remove", "--force", "--force", str(moved))); self.assertTrue((moved / "work.txt").is_file())
@@ -269,6 +269,15 @@ class QuickGitTests(unittest.TestCase):
         quick_git.write(root, (*words, str(first), "HEAD")); git(root, "worktree", "remove", "--force", str(first))
         with patch.object(quick_git, "restat", side_effect=OSError), self.assertRaises(OSError): quick_git.write(root, (*words, str(here), "HEAD"))
         self.assertFalse(here.exists() or (root / ".git/worktrees/n").exists())
+
+    def test_settings_of_the_checkout_itself_do_not_count(self):
+        root = self.repository("r", nothing, "true"); git(root, "config", "extensions.worktreeConfig", "true"); git(root, "config", "--worktree", "core.autocrlf", "true"); home = self.temp / "home"; home.mkdir(); before = os.getcwd()
+        with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), quick_git.FLAG: "1"}), patch.dict(quick_git._outside, clear=True), patch.object(subprocess, "run", quick_git.real_run):
+            for name in ("XDG_CONFIG_HOME", quick_git.OUTSIDE): os.environ.pop(name, None)
+            known = quick_git.real_run(["git", "config", "--system", "--get-all", "core.autocrlf"], capture_output=True, text=True).stdout.split()
+            try: os.chdir(root); quick_git.install()
+            finally: os.chdir(before)
+            self.assertEqual(list(json.loads(os.environ[quick_git.OUTSIDE]).values()), [known])
 
     def test_the_call_itself_must_be_plain(self):
         root = self.repository("r", nothing); words = ["-C", str(root), "rev-parse", "HEAD"]; head = git(root, "rev-parse", "HEAD")

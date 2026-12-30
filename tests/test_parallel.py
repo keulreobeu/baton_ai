@@ -27,7 +27,8 @@ from tests.repository import commit_fixture
 # Stands in for the start line of one run: the same command line, with an author that only waits and writes a file.
 FAKE = r'''
 import json, os, sys, time
-sys.argv.pop(1); sys.path[:0] = [%(code)r + "/src", %(code)r]; sys.dont_write_bytecode = False  # the same code as in this checkout, compiled once
+if sys.argv.pop(1) != %(source)r: sys.exit("not the source folder of BATON")
+sys.path[:0] = [%(code)r + "/src", %(code)r]; sys.dont_write_bytecode = False  # the same code as in this checkout, compiled once
 from pathlib import Path
 import tests  # these processes too skip what no test is about
 from baton import managed_cli, providers
@@ -94,7 +95,7 @@ class ParallelFixture(unittest.TestCase):
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
         commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
-        start = patch.object(parallel, "_START", FAKE % {"code": code(), "log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
+        start = patch.object(parallel, "_START", FAKE % {"code": code(), "source": str(Path(rd.__file__).resolve().parents[1]), "log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
         self.started = []
         (self.store.directory / "workers").mkdir()
         self.addCleanup(self.reap)

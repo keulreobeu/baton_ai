@@ -14,6 +14,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 FLAG = "BATON_V1_QUICK_GIT"
 OUTSIDE = FLAG + "_OUTSIDE"  # what the first process of a V1 learned about the settings outside, for those that it starts
@@ -155,13 +156,13 @@ def _user_files():
     return hashlib.sha256(repr([_read(one) for one in (home / ".gitconfig", xdg / "config", xdg / "attributes")]).encode()).hexdigest()
 
 
-def _outside_values(root):
+def _outside_values():
     """core.autocrlf as set outside the repository, asked once for the same user files. Asks Git where more is set than that."""
     key = _user_files()
     if key not in _outside:
-        ask = lambda *words: real_run(["git", "-C", str(root), *words], capture_output=True, timeout=60)
+        ask = lambda *words: real_run(["git", "-C", tempfile.gettempdir(), *words], capture_output=True, timeout=60)  # not in a repository, whose own settings would count
         said = [row.split(None, 2) for row in ask("config", "--show-scope", "--get-regexp", r"^(core\.(autocrlf|safecrlf|attributesfile|hookspath)|include.*|worktree\..*)").stdout.decode("utf-8").lower().splitlines()]
-        said = [row[1:] for row in said if row[0] != "local"]
+        said = [row[1:] for row in said if row[0] in ("system", "global")]
         rules = [ask("var", name) for name in ("GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL")]
         # Git for Windows comes with rules of the form `*.doc diff=astextplain`, which are only about how a change is shown.
         plain = all(one.returncode == 0 and not re.search(rb"text|eol|crlf|binary|filter|ident|encoding|\[attr\]", re.sub(rb"(?m)^#.*$|\sdiff=\w+", b"", _read(Path(os.fsdecode(one.stdout).strip())))) for one in rules)
@@ -170,12 +171,12 @@ def _outside_values(root):
     return _outside[key]
 
 
-def _converts(root, common):
+def _converts(common):
     """Whether Git stores the lines of a text file with LF, where no attribute says anything about it."""
     settings = _read(common / "config").lower().replace(b"\r", b"")
     here = re.findall(rb"(?m)^\s*autocrlf = (\w+)$", settings)
     if len(here) != settings.count(b"crlf") or len(here) > 1: raise AskGit("line ending settings")
-    value = ([*_outside_values(root), *(one.decode() for one in here)] or ["false"])[-1]
+    value = ([*_outside_values(), *(one.decode() for one in here)] or ["false"])[-1]
     if value not in ("true", "false", "input"): raise AskGit("line ending settings")
     return value != "false"
 
@@ -212,7 +213,7 @@ def _changed(root, places, commit, *, status=False):
         # Only line endings can differ. Git leaves them alone in a file that has them in the index too.
         if re.search(rb"text|eol|crlf|binary", rules): raise AskGit("line ending rules")
         if listed != blob: raise AskGit("line endings")
-        if same or _converts(root, common): continue
+        if same or _converts(common): continue
         if seen[:3] == now[:3]: raise AskGit("line endings")  # Git does not look into the file
         names.add(name)
     return names, index, disk, tree
@@ -251,7 +252,7 @@ def _add_worktree(root, target, base):
         except (AskGit, OSError, ValueError, IndexError, struct.error): pass  # not one to copy; Git's answer stands
         return done
     if any(_read(one / "gitdir").decode("utf-8") == lines()["gitdir"] for one in (common / "worktrees").glob("*")): raise AskGit("registered")
-    _outside_values(root); files, kept, folders, out = _checkouts[key]; mine = []
+    _outside_values(); files, kept, folders, out = _checkouts[key]; mine = []
     try:
         for folder in (admin, target): folder.parent.mkdir(parents=True, exist_ok=True); folder.mkdir(); mine.append(folder)  # fails for the second of two callers
         for folder in folders: (admin / folder).mkdir()  # `logs`, and an empty `refs` from newer versions of Git
@@ -358,6 +359,6 @@ def install():
     subprocess.run = run
     try:
         if OUTSIDE in os.environ: _outside.update(json.loads(os.environ[OUTSIDE]))
-        elif not any(ELSEWHERE.fullmatch(name) for name in os.environ): _outside_values(Path.cwd())
-    except (AskGit, OSError, ValueError, subprocess.SubprocessError): pass
+        elif not any(ELSEWHERE.fullmatch(name) for name in os.environ): _outside_values()
+    except (AskGit, OSError, TypeError, ValueError, subprocess.SubprocessError): pass
     os.environ[OUTSIDE] = json.dumps(_outside)
