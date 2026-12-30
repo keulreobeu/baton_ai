@@ -400,6 +400,16 @@ class Registry:
         self._set_lounge("default_folder", normalise(path))
         return self.lounge_settings()
 
+    # LOUNGE-WORK-001 AC-03: the name that `baton inbox --by` asks for, kept once for this lounge.
+    def answer_name(self) -> str | None:
+        with self._connect() as db:
+            row = db.execute("SELECT value FROM lounge_settings WHERE key='answer_name'").fetchone()
+        value = json.loads(row["value"]) if row else None
+        return value if isinstance(value, str) else None
+
+    def set_answer_name(self, value: str) -> None:
+        self._set_lounge("answer_name", value)
+
     def select(self, project_id: object) -> dict:
         project = self.get(project_id)
         self._set_lounge("last_selected", project["project_id"])

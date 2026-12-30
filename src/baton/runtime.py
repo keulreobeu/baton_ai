@@ -60,14 +60,33 @@ def repository_key(root):
     return key
 
 
+def _lock_path(root, kind, key):
+    # All controllers, including those with another state directory, share this key.
+    directory = repository_key(root).parent / ".local_runtime/baton-locks"
+    return directory / (hashlib.sha256((kind + ":" + os.path.normcase(str(key))).encode()).hexdigest() + ".lock")
+
+
+def lock_held(root, kind, key):
+    """Whether some process holds this lock now. Creates nothing and never keeps the lock from another process."""
+    try: stream = _lock_path(root, kind, key).open("rb")
+    except FileNotFoundError: return False
+    with stream:
+        if os.name == "nt":  # the locked byte cannot be read by another process
+            try: stream.read(1)
+            except PermissionError: return True
+            return False
+        import fcntl
+        try: fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError: return True
+        fcntl.flock(stream, fcntl.LOCK_UN)
+        return False
+
+
 @contextmanager
 def execution_lock(root, kind, key, *, again=None):
     """Hold one lock, or raise `worker_busy`. `again()` is asked while it is taken: true tries once more."""
-    # All controllers, including those with another state directory, share this key.
-    common = repository_key(root)
-    directory = common.parent / ".local_runtime/baton-locks"
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / (hashlib.sha256((kind + ":" + os.path.normcase(str(key))).encode()).hexdigest() + ".lock")
+    path = _lock_path(root, kind, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
     stream = path.open("a+b")
     acquired = False
     try:

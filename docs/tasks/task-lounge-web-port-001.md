@@ -11,7 +11,7 @@ plan = "docs/plans/lounge-web-mvp.md"
 adr = "docs/adr/adr-lounge-web-001.md"
 base = "e4c5059"
 source = "5fa818ee21f9f8d9057896f51bd617b6d77d7762"
-scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py"]
 acs = ["SETUP-001-AC-01"]
 implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13"]
 ```
@@ -28,6 +28,14 @@ Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락
 - `SETUP.md`의 라운지 절은 현재 문서의 A/B/C 구성에 맞췄다.
 - Linux의 Chromium에서 옮긴 화면을 열어 프로젝트 등록, 선택, 설정 표시가 동작하는 것을 확인했다. 화면 오류는 없었다.
 - 단위 3의 예전 설계(단위 3 설계 Task, ADR A15)는 독립 검토 FAIL 기록으로 남긴다. 새 초안은 [LOUNGE-WORK-001](../specs/LOUNGE-WORK-001.md)이다.
+
+## 승인 전에 먼저 구현한 부분
+
+2026-12-31(KST) 새벽, 사용자는 아침까지 할 수 있는 일을 전부 진행하고 어지간한 것은 스스로 판단하라고 했다. 그 말에 따라 Claude가 [LOUNGE-WORK-001](../specs/LOUNGE-WORK-001.md)의 구현을 먼저 시작했다.
+**사용자가 이 Spec을 승인한 것은 아니다.** Spec은 draft로 두고 이 Task의 완료 기준에도 넣지 않는다. 사용자가 범위를 줄이면 해당 커밋을 되돌릴 수 있게 단계마다 커밋을 나눈다. 승인 없이 main에 병합하지 않는다.
+
+- L2(AC-01, 02, 03): 상단 메뉴, 홈의 프로젝트별 요약, 보고함. 답은 `inbox.respond`로만 한다. worker가 켜져 있는지는 잠금을 가져가지 않고 본다(`runtime.lock_held`). `baton worker`를 `--parallel` 없이 켠 경우는 잠금이 없어 `꺼짐`으로 보인다.
+- 화면의 한국어 문구는 `dashboard.js`의 것을 `words.js`에 복사했고 시험이 둘을 같게 유지한다. 관제 화면이 `words.js`를 함께 쓰게 하는 정리는 동시 실행 브랜치가 `dashboard.js`를 고치고 있어 미뤘다.
 
 ## 확인
 

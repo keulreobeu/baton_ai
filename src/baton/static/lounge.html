@@ -18,6 +18,12 @@
     <button type="button" id="end-session" class="quiet" hidden>이 탭 연결 끝내기</button>
     <button type="button" id="stop-lounge" class="danger" hidden>라운지 종료</button>
   </div>
+  <nav id="menu" class="menu" aria-label="주 메뉴" hidden>
+    <button type="button" id="menu-home">홈</button>
+    <button type="button" id="menu-report">보고함</button>
+    <button type="button" id="menu-settings">설정</button>
+    <button type="button" id="menu-keys">키 관리</button>
+  </nav>
 </header>
 <main>
   <section id="reopen" class="notice" hidden>
@@ -25,6 +31,25 @@
     <p>바탕 화면의 BATON 라운지 아이콘으로 다시 열기. 라운지에는 별도 계정이나 비밀번호가 없습니다.</p>
   </section>
   <section id="app" hidden>
+    <p id="message" class="message" role="status"></p>
+    <div id="view-home" hidden>
+      <h1 id="home-title">홈</h1>
+      <div id="home-projects" class="cards"></div>
+      <p id="home-empty" class="muted" hidden>연결한 프로젝트가 없습니다. 설정에서 기존 Git 작업 폴더를 등록하세요.</p>
+      <div class="row"><button type="button" id="home-refresh">새로 고침</button><button type="button" id="home-connect">프로젝트 연결</button></div>
+    </div>
+    <div id="view-report" hidden>
+      <h1 id="report-title">보고함</h1>
+      <form id="name-form" class="panel" hidden>
+        <label for="answer-name">답을 기록할 이름 (영문, 숫자, -, _)</label>
+        <div class="row"><input id="answer-name" autocomplete="off" spellcheck="false" maxlength="100"><button type="submit">저장</button></div>
+      </form>
+      <div id="report-items" class="cards"></div>
+      <h2>전체 작업</h2>
+      <ul id="report-tasks" class="requests"></ul>
+      <div class="row"><button type="button" id="report-refresh">새로 고침</button></div>
+    </div>
+    <div id="view-settings">
     <div class="panel">
       <h2>프로젝트</h2>
       <ul id="projects" class="projects"></ul>
@@ -132,9 +157,11 @@
         </div>
       </form>
     </div>
-    <p id="message" class="message" role="status"></p>
+    </div>
   </section>
 </main>
 <script src="/static/lounge.js"></script>
+<script src="/static/words.js"></script>
+<script src="/static/lounge-work.js"></script>
 </body>
 </html>

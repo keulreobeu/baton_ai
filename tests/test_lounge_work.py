@@ -1,0 +1,174 @@
+"""LOUNGE-WORK-001 REQ-01: the overview and the report box. No model is called and no window is opened."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from baton import inbox
+from baton.lounge_projects import ProjectError, Registry
+from baton.lounge_server import classify
+from baton.lounge_session import READ, WRITE
+from baton.lounge_setup import SetupError
+from baton.lounge_work import STATE_DIR, LoungeWork
+from baton.managed import ManagedStore
+from baton.runtime import execution_lock, lock_held
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def git(root, *args):
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
+
+
+class WorkCase(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="lounge-work-", ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name).resolve()
+        lounge = self.tmp / "lounge"
+        lounge.mkdir()
+        self.registry = Registry(lounge)
+        self.opened = []
+        self.work = LoungeWork(self.registry, console=lambda argv, cwd, env_remove=(): self.opened.append((argv, cwd, env_remove)))
+
+    def project(self, name):
+        root = self.tmp / name
+        (root / "src").mkdir(parents=True)
+        (root / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+        (root / ".gitignore").write_text(".local_runtime/\n", encoding="utf-8")
+        git(root, "init", "-q", "-b", "main")
+        git(root, "add", ".")
+        git(root, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+        return root, self.registry.register(str(root))["project_id"]
+
+    def task(self, root, name, state=None, **result):
+        store = ManagedStore(root / STATE_DIR, root)
+        store.create({"task_id": name, "objective": "목표 " + name, "scope": {"allowed_paths": ["src/a.py"]},
+                      "acceptance_criteria": ["AC1"], "execution": {"providers": [{"provider": "claude"}]},
+                      "validation": [{"argv": ["python", "-m", "unittest"], "acs": ["AC1"]}]})
+        if state:
+            with store.tx() as c:
+                c.execute("UPDATE managed_tasks SET state=?,result=? WHERE id=?", (state, json.dumps(result), name))
+        return store
+
+    def refused(self, code, work, *args):
+        with self.assertRaises(SetupError) as caught:
+            work(*args)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+
+class OverviewTests(WorkCase):
+    def test_every_project_is_listed_with_open_decisions_first_and_nothing_is_created(self):
+        empty, _ = self.project("빈 프로젝트")
+        busy, _ = self.project("바쁜 프로젝트")
+        self.task(busy, "T1", "BLOCKED", reason="validation_failed")
+        self.task(busy, "T2")
+        rows = self.work.overview()["projects"]
+        self.assertEqual([(r["name"], r["record"], r["decisions"], r["running"], r["queued"], r["worker"]) for r in rows],
+                         [("바쁜 프로젝트", "ok", 1, 0, 1, False), ("빈 프로젝트", "none", None, None, None, None)])
+        self.assertFalse((empty / ".local_runtime").exists())
+
+    def test_one_unreadable_record_does_not_hide_the_others(self):
+        broken, _ = self.project("broken")
+        good, _ = self.project("good")
+        (broken / STATE_DIR).mkdir(parents=True)
+        (broken / STATE_DIR / "state.sqlite3").write_bytes(b"not a database" * 100)
+        self.task(good, "T1")
+        self.assertEqual({r["name"]: (r["record"], r["decisions"]) for r in self.work.overview()["projects"]},
+                         {"broken": ("unreadable", None), "good": ("ok", 0)})
+
+    def test_a_running_worker_is_seen_without_taking_its_lock(self):
+        root, _ = self.project("p")
+        self.task(root, "T1")
+        self.assertFalse(lock_held(root, "worker", "parallel"))
+        self.assertFalse((root / ".local_runtime" / "baton-locks").exists())
+        # Another process holds it, as a worker would.
+        code = ("import sys; from pathlib import Path; from baton.runtime import execution_lock\n"
+                "with execution_lock(Path(sys.argv[1]), 'worker', 'parallel'): print('held', flush=True); sys.stdin.read()")
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+        with subprocess.Popen([sys.executable, "-c", code, str(root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) as child:
+            self.assertEqual(child.stdout.readline().strip(), b"held")
+            self.assertTrue(self.work.overview()["projects"][0]["worker"])
+            child.stdin.close()
+        self.assertFalse(self.work.overview()["projects"][0]["worker"])
+        with execution_lock(root, "worker", "parallel"):
+            pass  # looking did not keep it
+
+
+class ReportTests(WorkCase):
+    def test_the_report_is_the_inbox_and_an_answer_goes_through_it(self):
+        root, project = self.project("p")
+        store = self.task(root, "T1", "BLOCKED", reason="validation_failed",
+                          validation=[{"argv": ["python", "-m", "unittest"], "exit_code": 1, "test_count": 3}])
+        shown = self.work.report(project)
+        self.assertEqual(shown["pending"], inbox.pending(store))
+        item = shown["pending"][0]
+        self.assertEqual((item["reason"], item["checks"][0]["exit_code"]), ("validation_failed", 1))
+        body = {"task": "T1", "answer": "retry", "token": item["token"]}
+        self.refused("answer_name_required", self.work.answer, project, body)
+        self.refused("answer_name_invalid", self.work.set_name, {"name": "이름 with space"})
+        self.work.set_name({"name": "operator"})
+        with patch("baton.inbox.respond", side_effect=inbox.respond) as respond:
+            self.assertEqual(self.work.answer(project, body)["state"], "READY")
+        self.assertEqual(respond.call_args.kwargs["by"], "operator")
+        self.assertEqual([e["body"]["by"] for e in store.events("T1") if e["kind"] == "decision"], ["operator"])
+
+    def test_a_state_that_changed_after_it_was_shown_is_refused(self):
+        root, project = self.project("p")
+        store = self.task(root, "T1", "BLOCKED", reason="validation_failed")
+        self.work.set_name({"name": "operator"})
+        token = self.work.report(project)["pending"][0]["token"]
+        with store.tx() as c:
+            c.execute("UPDATE managed_tasks SET attempt=1 WHERE id='T1'")
+        error = self.refused("state_changed_since_shown", self.work.answer, project, {"task": "T1", "answer": "cancel", "token": token})
+        self.assertEqual(error.status, 409)
+        self.assertEqual(store.get("T1")["state"], "BLOCKED")
+
+    def test_only_the_fields_of_an_answer_are_taken(self):
+        root, project = self.project("p")
+        self.task(root, "T1", "BLOCKED")
+        self.work.set_name({"name": "operator"})
+        for body in ({}, {"task": "T1", "answer": "cancel"}, {"answer": "cancel", "token": "x"},
+                     {"task": "T1", "experiment": "E", "answer": "cancel", "token": "x"},
+                     {"task": "T1", "answer": "cancel", "token": "x", "by": "someone"}, {"task": 1, "answer": "cancel", "token": "x"}):
+            with self.subTest(body=body):
+                self.refused("bad_request", self.work.answer, project, body)
+
+    def test_a_project_without_a_record_stays_without_one(self):
+        root, project = self.project("p")
+        self.assertEqual(self.work.report(project)["record"], "none")
+        self.work.set_name({"name": "operator"})
+        self.refused("unknown_task", self.work.answer, project, {"task": "T1", "answer": "cancel", "token": "x"})
+        self.assertFalse((root / ".local_runtime").exists())
+        with self.assertRaises(ProjectError):
+            self.work.report("no-such-project")
+
+    def test_the_key_page_is_opened_as_its_own_program(self):
+        self.work.open_keys()
+        (argv, _, _), = self.opened
+        self.assertEqual(argv[-1], "credentials")
+
+    def test_routes(self):
+        self.assertEqual(classify("GET", "/api/overview"), (READ, "overview"))
+        self.assertEqual(classify("GET", "/api/projects/x/report"), (READ, "report"))
+        self.assertEqual(classify("POST", "/api/projects/x/answer"), (WRITE, "answer"))
+        self.assertIsNone(classify("POST", "/api/projects/x/report"))
+
+    def test_the_lounge_says_what_the_dashboard_says(self):
+        def words(name, start):
+            text = (ROOT / "src/baton/static" / name).read_text(encoding="utf-8")
+            body = re.search(re.escape(start) + r"(\{.*?\n\s*\});\n", text, re.S).group(1)
+            return re.sub(r"\s+", " ", body)
+        self.assertEqual(words("words.js", "window.batonWords = "), words("dashboard.js", "const words = "))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,6 +22,7 @@ from .lounge_launcher import (EXIT_CODE_UNAVAILABLE, ByteLock, LoungePaths, ensu
 from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
+from .lounge_work import LoungeWork
 from .lounge_session import EXCHANGE, LAUNCHER, PRIVILEGED, PUBLIC, READ, WRITE, SessionStore, cookie_header_value
 
 MAX_REQUEST_BYTES = 16 * 1024
@@ -40,6 +41,8 @@ _monotonic = time.monotonic
 STATIC_ROOT = Path(__file__).with_name("static")
 STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge.js": ("lounge.js", "text/javascript; charset=utf-8"),
+          "/static/words.js": ("words.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-work.js": ("lounge-work.js", "text/javascript; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
 QUERY_PATHS = {"/", "/api/browse"}
 PROJECT_STATUS = {"project_not_found": 404, "path_in_use": 409, "project_not_active": 409,
@@ -58,6 +61,9 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
              ("GET", "/api/settings"): (READ, "settings"),
              ("GET", "/api/browse"): (READ, "browse"),
              ("GET", "/api/providers"): (READ, "providers"),
+             ("GET", "/api/overview"): (READ, "overview"),
+             ("POST", "/api/answer-name"): (WRITE, "answer_name"),
+             ("POST", "/api/keys"): (WRITE, "open_keys"),
              ("POST", "/api/projects"): (WRITE, "register"),
              ("POST", "/api/settings"): (WRITE, "save_settings"),
              ("POST", "/api/select"): (WRITE, "select"),
@@ -72,6 +78,7 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
         action = {("GET", "history"): (READ, "history"), ("GET", "settings"): (READ, "project_settings"),
                   ("POST", "reconnect"): (WRITE, "reconnect"), ("POST", "archive"): (WRITE, "archive"),
                   ("POST", "settings"): (WRITE, "save_project_settings"),
+                  ("GET", "report"): (READ, "report"), ("POST", "answer"): (WRITE, "answer"),
                   # Unit 2 (AC-06/07): settings, previews and the two privileged operations.
                   ("GET", "setup"): (READ, "setup"), ("POST", "policy"): (WRITE, "save_policy"),
                   ("POST", "policy-source"): (WRITE, "designate_policy"),
@@ -93,11 +100,12 @@ class LoungeHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, *, nonce: str, launch_key: str, registry: Registry, clock=time.time,
-                 on_stopping=None, setup: LoungeSetup | None = None):
+                 on_stopping=None, setup: LoungeSetup | None = None, work: LoungeWork | None = None):
         self.nonce = nonce
         self.launch_key = launch_key
         self.registry = registry
         self.setup = setup if setup is not None else LoungeSetup(registry, clock=clock)
+        self.work = work if work is not None else LoungeWork(registry)
         self.clock = clock
         self.on_stopping = on_stopping
         self.stopping = False
@@ -395,10 +403,27 @@ class LoungeHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _work(self, name: str, project_id: str | None, body: dict) -> bool:
+        """LOUNGE-WORK-001: the overview, the report box and what is started from them."""
+        work = self.server.work
+        if name == "overview":
+            self._json(200, work.overview())
+        elif name == "report":
+            self._json(200, work.report(project_id))
+        elif name == "answer":
+            self._json(200, work.answer(project_id, body))
+        elif name == "answer_name":
+            self._json(200, work.set_name(body))
+        elif name == "open_keys":
+            self._json(200, work.open_keys())
+        else:
+            return False
+        return True
+
     def _protected(self, name: str, path: str, query: str, body: dict, session_id: str, confirmation=None) -> None:
         registry = self.server.registry
         project_id = path.split("/")[3] if path.startswith("/api/projects/") else None
-        if self._setup(name, project_id, body, session_id, confirmation):
+        if self._setup(name, project_id, body, session_id, confirmation) or self._work(name, project_id, body):
             return
         if name == "projects":
             self._json(200, {"projects": registry.list(), "settings": registry.lounge_settings()})

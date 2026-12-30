@@ -108,6 +108,8 @@
   let setupView = null;
   let aiPreview = null;
   let aiOperation = null;
+  const stopHooks = [];
+  const projectHooks = [];
 
   function proof() {
     try { return sessionStorage.getItem(PROOF_KEY); } catch (e) { return null; }
@@ -133,6 +135,7 @@
     $("end-session").hidden = true;
     $("stop-lounge").hidden = true;
     $("reopen").hidden = false;
+    for (const hook of stopHooks) hook();
   }
 
   function say(text) { if (!stopped) $("message").textContent = text || ""; }
@@ -237,6 +240,7 @@
     }
     if (data.settings.default_folder && !$("default-folder").value) $("default-folder").value = data.settings.default_folder;
     renderCurrent(data.projects, data.settings);
+    for (const hook of projectHooks) hook(data);
   }
 
   async function refresh() {
@@ -889,6 +893,10 @@
     await refresh();
     await loadProviders();
   }
+
+  // What the other pages of the lounge share: one session, one way to call, one way to stop.
+  window.batonLounge = { call, api, say, item, button, select, shortId, MESSAGES, STATE_LABELS,
+    stopped: () => stopped, onStop: (hook) => stopHooks.push(hook), onProjects: (hook) => projectHooks.push(hook) };
 
   start();
 })();
