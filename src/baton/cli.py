@@ -31,6 +31,13 @@ ERROR_HELP = {
     "approval_requires_validated_result": "지금은 이 Task를 승인할 수 있는 상태가 아닙니다. 먼저 `baton status`로 상태를 확인하고, 아직 완료되거나 취소되지 않은 Task라면 작성과 검증을 통과한 뒤 승인해 주세요.",
     "related_tests_required": "승인에 필요한 관련 테스트를 통과한 기록이 없습니다. `baton validate`에 `--stage checkpoint`를 붙여 실행하고, 통과한 뒤 다시 승인해 주세요.",
     "changes_since_validation": "검증한 뒤에 파일이나 Task의 상태가 바뀌어 그 검증 결과를 사용할 수 없습니다. `baton status`로 상태를 확인하고 바뀐 내용을 살펴본 뒤, 아직 완료되거나 취소되지 않은 Task라면 `baton validate`로 다시 검증해 주세요.",
+    "group_not_for_baton": "BATON 자체 저장소에서는 묶음을 쓸 수 없습니다. 작업을 하나씩 등록해 주세요.",
+    "group_branch_exists": "이 묶음이 쓸 브랜치(`codex/group-이름`)가 이미 있습니다. 필요 없는 브랜치인지 확인해 직접 지우거나, 다른 이름의 묶음으로 다시 등록해 주세요.",
+    "plan_field_not_allowed": "작업 목록에는 이름, 목표, 완료 기준, 역할, 허용 경로, 의존 관계, 자료 파일, 검사만 적을 수 있습니다. `where`에 나온 항목을 빼고 다시 실행해 주세요.",
+    "plan_paths_overlap": "허용 경로가 겹치는 두 작업은 한쪽이 다른 쪽을 기다려야 합니다. `where`의 두 작업 중 하나에 `depends_on`을 적거나 경로를 나누어 주세요.",
+    "plan_criterion_without_task": "묶음의 완료 기준 가운데 맡은 작업이 없는 것이 있습니다. `where`의 기준을 작업의 `acceptance_criteria`에 글자 그대로 적어 주세요.",
+    "group_task_approved_with_group": "묶음에 속한 작업은 하나씩 승인하지 않습니다. 모두 모인 뒤 `baton inbox`에서 묶음을 한 번 승인해 주세요.",
+    "group_task_collected": "이 작업의 변경은 이미 묶음 브랜치에 모였습니다. 되돌리려면 `baton inbox`에서 묶음 전체에 답해 주세요.",
     "state_directory_must_be_local_runtime": "상태 폴더는 작업 폴더의 `.local_runtime` 안에 있어야 합니다. `--state-dir`을 그 안의 경로로 바꾸거나 빼고 다시 실행해 주세요.",
     "invalid_input_or_storage": "입력 값이 올바르지 않거나 파일 또는 저장소를 읽고 쓰지 못했습니다. 요청 내용과 폴더 권한, 디스크 공간을 확인한 뒤 다시 실행해 주세요.",
 }

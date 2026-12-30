@@ -174,6 +174,23 @@ Task마다 별도 작업 폴더와 프로세스를 쓰고, AI는 동시에 일�
 Ctrl+C를 누르면 실행 중인 Task도 멈춘다. worker가 갑자기 꺼지면 실행 중인 Task는 끝까지 마치고, 다시 켠 worker는 그것을 세어 자리를 맞춘다.
 한 Task의 결과가 필요한 Task는 `depends_on`에 적는다. [계약](docs/specs/PARALLEL-001.md), [검증](docs/validation/parallel-worker.md).
 
+### 큰 목표를 여러 작업으로 나누고 한 번에 승인 (PARALLEL-001)
+
+`baton group create --request group.json`은 목표 하나를 여러 Task로 나눈 묶음을 등록한다. 요청에는 목표, 완료 기준, 경로, 마지막에 돌릴 검사, 강도, 배정표에서 쓸 모델만 적는다.
+
+```json
+{"group_id": "LOGIN", "objective": "...", "acceptance_criteria": ["AC1"], "scope": {"allowed_paths": ["src", "tests"], "forbidden_paths": []},
+ "validation": [{"argv": ["python", "-m", "unittest", "discover", "-s", "tests"], "acs": ["AC1"]}],
+ "assurance": "standard", "routing": {"approved": ["codex 모델이름 medium normal", "claude 모델이름 high normal"]}}
+```
+
+1. 켜 둔 `baton worker --parallel 3`이 배정표의 `split` 역할 AI에게 나누기를 맡긴다. 직접 나누려면 요청에 `tasks` 목록을 적는다. 이때는 AI를 부르지 않는다.
+2. 나눈 계획이 `baton inbox`와 `baton dashboard`에 나온다. `accept_plan`으로 승인해야 Task가 등록되고 실행된다.
+3. 통과한 Task는 `codex/group-LOGIN` 브랜치에 커밋 하나씩 자동으로 모인다. 모을 때마다 이미 모은 Task의 검사도 함께 돌린다. 내 브랜치와 파일은 바뀌지 않는다.
+4. 모두 모이면 마지막 검사와 전체 검토를 거쳐 승인함에 한 번 나온다. `approve`는 모든 Task를 완료로 바꾼다. 병합은 직접 한다.
+
+AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 `raise_limit`으로만 늘린다. BATON 자체 저장소에서는 쓸 수 없다. [검증](docs/validation/parallel-group.md).
+
 ### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
 
 위 `execution`에 `"wait_for_quota": true`를 더하면, 목록의 공급자가 모두 한도에 걸렸을 때 CLI가 알려 준 초기화 시각까지

@@ -169,6 +169,35 @@ def resume_due(store):
     return queued
 
 
+def postponed(store, task):
+    """PARALLEL-001 AC-06: whether a worker leaves this Task queued, because other Tasks met the limit of every AI it could use.
+
+    Only a limit that came with its reset time counts, and no quota is asked for. It is no try.
+    """
+    row = store.get(task); execution, result = row["task"]["execution"], row["result"]
+    if row["state"] != "READY" or execution.get("wait_for_quota") is not True: return False
+    record = result.get("postponed") or {}
+    if record.get("person"): return False  # one was asked already and wants it started
+    steps = execution["ladder"][result.get("ladder_index", 0):] if execution.get("ladder") else execution["providers"]
+    current, latest = now(), {}
+    with store.tx() as c:
+        for stored, in c.execute("SELECT result FROM managed_tasks WHERE id<>?", (task,)):
+            for entry in json.loads(stored).get("provider_attempts") or []:
+                if entry.get("outcome") in _QUOTA and entry.get("at", 0) >= latest.get(entry["provider"], {}).get("at", 0): latest[entry["provider"]] = entry
+    resets = [(latest.get(step["provider"]) or {}).get("reset_at") or 0 for step in steps]
+    if min(resets) <= current: return False
+    until, since = min(resets) + GRACE_SECONDS, record.get("since", current)
+    late = until > since + MAX_SPAN_SECONDS
+    if not late and record.get("until") == until: return True
+    with store.tx() as c:
+        r = store.row(c, task)
+        if r["state"] != "READY" or r["lease"] or json.loads(r["result"]) != result: return True
+        values = {**result, "postponed": {"since": since, "until": until, **({"person": True} if late else {})}, **({"reason": "quota_reset_after_limit"} if late else {})}
+        c.execute("UPDATE managed_tasks SET state=?,result=? WHERE id=?", ("WAITING_FOR_PROVIDER" if late else "READY", encode(values), task))
+        store.event(c, task, "WAITING_FOR_PROVIDER" if late else "postponed", {"until": until, **({"reason": "quota_reset_after_limit"} if late else {})})
+    return True
+
+
 def still_valid(store, task):
     """Check a queued resume again before it is claimed: a refused one must not use up an attempt."""
     row = store.get(task); record = row["result"].get("quota_wait")

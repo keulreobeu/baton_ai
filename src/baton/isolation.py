@@ -106,7 +106,8 @@ def prepare_worktree(store, task):
         raise HarnessError("unclaimed_worktree_requires_review")
     # Detached HEAD avoids changing any user's branch; review then explicitly cherry-pick/merge later.
     with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
-        git(store.root, "worktree", "add", "--detach", str(target), "HEAD")
+        from .group import start_point
+        git(store.root, "worktree", "add", "--detach", str(target), start_point(store, task["task"]))
     return target
 
 

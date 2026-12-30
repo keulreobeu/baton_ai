@@ -91,6 +91,14 @@ _HELP = {
     "evidence": "Record the evidence that a Task needs before approval.",
     "evidence record": "Check and store a candidate, review or integration record from a request file.",
     "autocommit": "Show or change automatic local commits, or commit one completed Task; never pushes.",
+    "group": "Split one goal into several Tasks that run side by side and are approved together.",
+    "group create": "Register a group from a request file; with a list of Tasks no lead AI is asked. Its plan then waits in the inbox.",
+    "group list": "List the groups with their Tasks and what they wait for.",
+    "group show": "Show one group with its plan, Tasks, checks and branch.",
+    "group plan": "Put your own list of Tasks forward instead of the present plan, or for what is left; it needs approval in the inbox.",
+    "group pause": "Start nothing new in a group and stop its running Tasks.",
+    "group resume": "Go on with a paused group; finished Tasks are not run again.",
+    "group cancel": "Cancel every unfinished Task of a group for good; its branch stays.",
     "worker": "Keep starting the AI on ready Tasks outside Orca and on ready experiments; --once makes one pass "
               "over all ready Tasks, Orca included, and at most one step of one experiment.",
 }
@@ -178,14 +186,21 @@ def main(argv=None, *, workspace=None):
     for name in ("show", "run", "pause", "resume", "stop"):
         s = rd.add_parser(name, help=_HELP["rd " + name]); s.add_argument("--experiment", required=True)
         if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
+    groups = sub.add_parser("group", help=_HELP["group"]).add_subparsers(dest="group_command", required=True)
+    s = groups.add_parser("create", help=_HELP["group create"]); s.add_argument("--request", required=True)
+    groups.add_parser("list", help=_HELP["group list"])
+    for name in ("show", "plan", "pause", "resume", "cancel"):
+        s = groups.add_parser(name, help=_HELP["group " + name]); s.add_argument("--group", required=True)
+        if name == "plan": s.add_argument("--request", required=True, help="A JSON file with {\"tasks\": [...]}.")
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
     s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
-    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
-    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop"))
+    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment"); target.add_argument("--group")
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop",
+                                              "accept_plan", "replan", "restart", "collect", "raise_limit"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
     s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")
@@ -337,15 +352,17 @@ def main(argv=None, *, workspace=None):
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
         elif args.command == "inbox":
-            from . import inbox, rd
+            from . import group, inbox, rd
             experiments = rd.Experiments(store)
             if args.answer:
-                if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
-                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by, text=args.text)
+                if not ((args.task or args.experiment or args.group) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
+                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, group=args.group, choice=args.answer, token=args.token, by=args.by, text=args.text)
             else:
                 if args.token or args.by or args.text is not None: raise HarnessError("inbox_answer_required")
-                result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
-                          "experiments": [] if args.task else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])]}
+                result = {"pending": [] if args.experiment or args.group else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
+                          "experiments": [] if args.task or args.group else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])],
+                          **({"groups": [] if args.task or args.experiment else [i for i in group.pending(store) if args.group in (None, i["group"])]}
+                             if args.group or group.names(store) else {})}
         elif args.command == "rd":
             from . import rd
             experiments = rd.Experiments(store)
@@ -358,6 +375,17 @@ def main(argv=None, *, workspace=None):
                 row = experiments.get(args.experiment)
                 result = {**rd.describe(row), "experiments": row["nodes"]}
             else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
+        elif args.command == "group":
+            from . import group
+            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request))["id"])
+            elif args.group_command == "list": result = [group.describe(store, name) for name in group.names(store)]
+            else:
+                if args.group_command == "plan":
+                    request = read_json(args.request)
+                    if not isinstance(request, dict) or set(request) != {"tasks"}: raise HarnessError("plan_not_a_list")
+                    group.propose(store, args.group, request["tasks"])
+                elif args.group_command != "show": group.control(store, args.group, args.group_command)
+                result = group.describe(store, args.group)
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
         elif args.command == "autocommit":
             if args.task:
@@ -416,6 +444,7 @@ def main(argv=None, *, workspace=None):
         result = {"status": "error", "error": str(exc)}
         if isinstance(exc, RouteBlocked):
             result["eligible_replacements"] = exc.eligible_replacements
+        if getattr(exc, "where", None): result["where"] = exc.where
         if args.command in {"create", "new-task"}:
             from .planning import request_field
             field = request_field(str(exc), submitted)

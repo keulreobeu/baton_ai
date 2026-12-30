@@ -2,7 +2,9 @@
 
 ## 동시 실행
 
-[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
+
+[TASK-PARALLEL-002](TASK-PARALLEL-002.md) in_progress. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 가짜 AI로만 시험했다. 독립 검토와 Windows CI, 첫 실제 실행이 남았다.
 
 ## BATON으로 해 보는 작은 작업 10건
 

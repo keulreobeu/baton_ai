@@ -23,6 +23,9 @@ STATES = ACTIVE | TERMINAL | {"CREATED", "READY", "REVIEW_REQUIRED", "FAILED", "
                             "QUOTA_EXHAUSTED", "WAITING_FOR_PROVIDER", "WAITING_FOR_APPROVAL", "INTERRUPTED"}
 ORCA_PROVIDERS = {"codex", "claude", "antigravity"}  # Orca starts these itself, so it does not follow the registry
 PRIORITIES = {"high": 0, "normal": 1, "low": 2}
+# Why a ready Task cannot start at this moment; it stays queued.
+NOT_NOW = {"worker_busy", "orca_concurrency_limit", "dependency_not_completed", "execution_budget_exhausted", "unknown_task",
+           "group_not_running", "group_run_limit", "group_review_too_large", "group_waits_for_old_tasks", "group_task_collected"}
 
 
 def _validate_orca_settings(model, effort):
@@ -173,6 +176,7 @@ def validate(body, root, *, for_registration=False, saved=False):
         if priority not in PRIORITIES:
             raise HarnessError("invalid_priority")
         execution = dict(body.get("execution", {}))
+        if "group" in execution and not saved: raise HarnessError("group_is_read_only")  # PARALLEL-001: only an approved plan sets it
         if "routing" in execution and "routing_selection" not in execution and "preferred_provider" in execution:
             raise HarnessError("routing_conflicts_with_explicit_execution")
         chain = _provider_chain(execution)
@@ -314,6 +318,7 @@ class ManagedStore:
             c.execute("CREATE TABLE IF NOT EXISTS managed_tasks(id TEXT PRIMARY KEY, body TEXT NOT NULL, hash TEXT NOT NULL, state TEXT NOT NULL, priority INTEGER NOT NULL, lease TEXT, pid INTEGER, started REAL, attempt INTEGER NOT NULL DEFAULT 0, elapsed REAL NOT NULL DEFAULT 0, control TEXT, worktree TEXT, result TEXT NOT NULL DEFAULT '{}')")
             c.execute("CREATE TABLE IF NOT EXISTS managed_events(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL, at REAL NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS managed_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            c.execute("CREATE TABLE IF NOT EXISTS managed_groups(id TEXT PRIMARY KEY, body TEXT NOT NULL, hash TEXT NOT NULL, status TEXT NOT NULL, control TEXT, result TEXT NOT NULL)")
 
     def observe(self, task, action, *args, connection=None):
         """Shadow failures cannot change execution, but remain visible after restart."""
@@ -431,9 +436,13 @@ class ManagedStore:
             cap = body["execution"]["orca"].get("max_active_tasks", 2)
             if sum(json.loads(x["body"])["execution"].get("runtime") == "orca" for x in active) >= cap:
                 raise HarnessError("orca_concurrency_limit")
-        for dep in body["depends_on"]:
-            if self.row(c, dep)["state"] != "COMPLETED":
-                raise HarnessError("dependency_not_completed")
+        if body["execution"].get("group"):
+            from .group import admit
+            admit(self, c, body, validation_only=validation_only)
+        else:
+            for dep in body["depends_on"]:
+                if self.row(c, dep)["state"] != "COMPLETED":
+                    raise HarnessError("dependency_not_completed")
         if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
             raise HarnessError("execution_budget_exhausted")
 
@@ -445,7 +454,7 @@ class ManagedStore:
                 if r["state"] != "READY": return False
                 self._admit(c, r, json.loads(r["body"]))
         except HarnessError as exc:
-            if str(exc) not in {"worker_busy", "orca_concurrency_limit", "dependency_not_completed", "execution_budget_exhausted", "unknown_task"}: raise
+            if str(exc) not in NOT_NOW: raise
             return False
         return not self.unmerged(self.get(task))
 
@@ -453,8 +462,8 @@ class ManagedStore:
         """PARALLEL-001: time spent waiting for a turn to test is recorded, and is not the Task's own time."""
         if seconds < 0.05: return
         with self.tx() as c:
-            r = self.row(c, task)
-            if not r["lease"] or r["pid"] != os.getpid(): return
+            r = c.execute("SELECT * FROM managed_tasks WHERE id=?", (task,)).fetchone()  # a group's own checks are of no Task
+            if r is None or not r["lease"] or r["pid"] != os.getpid(): return
             c.execute("UPDATE managed_tasks SET started=started+? WHERE id=?", (seconds, task))
             self.event(c, task, "checks_waited", {"seconds": round(seconds, 1)})
 
@@ -473,6 +482,8 @@ class ManagedStore:
             counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
             c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), int(counted), task))
+            values = json.loads(r["result"])
+            if values.pop("postponed", None): c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
             self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid(), "validation_only": validation_only})
         return self.get(task)
 
@@ -540,6 +551,7 @@ class ManagedStore:
             r = self.row(c, task)
             if r["state"] in TERMINAL:
                 raise HarnessError("terminal_task")
+            self._uncollected(c, r)
             self._decide(c, r, decision)
             values = json.loads(r["result"])
             if action == "pause" and not r["lease"] and open_question(values): raise HarnessError("author_question")
@@ -560,6 +572,13 @@ class ManagedStore:
                           ("PAUSED" if action == "pause" else "CANCELLED", action, encode(values), task))
             self.event(c, task, "control_requested", {"action": action})
         return self.observe_idle_state(task)
+
+    @staticmethod
+    def _uncollected(c, row):
+        body = json.loads(row["body"])
+        if body["execution"].get("group"):
+            from .group import refuse_collected
+            refuse_collected(c, body)
 
     def _decide(self, c, row, decision):
         """LIMIT-001: an inbox answer applies only to the state it was given for."""
@@ -686,6 +705,7 @@ class ManagedStore:
         from .evidence import approval_proof, direct_commit
         with execution_lock(self.root, "task", task):
             row = self.get(task)
+            if row["task"]["execution"].get("group"): raise HarnessError("group_task_approved_with_group")
             if not row["worktree"]:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
