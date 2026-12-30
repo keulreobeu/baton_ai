@@ -31,7 +31,7 @@ def connect_without_disk_wait(*args, **kwargs):
             connection.execute("PRAGMA busy_timeout=0")
             connection.execute("PRAGMA synchronous=OFF")
             # Without a file for each transaction either. A database in WAL mode has none and stays as it is.
-            if connection.execute("PRAGMA journal_mode").fetchone()[0] == "delete": connection.execute("PRAGMA journal_mode=MEMORY").fetchone()
+            if os.environ.get("M_JOURNAL") != "0" and connection.execute("PRAGMA journal_mode").fetchone()[0] == "delete": connection.execute("PRAGMA journal_mode=MEMORY").fetchone()
         finally: connection.execute(f"PRAGMA busy_timeout={wait}")
     except sqlite3.Error: pass  # locked, broken or not a database: the code under test meets that itself
     return connection

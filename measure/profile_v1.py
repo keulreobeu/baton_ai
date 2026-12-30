@@ -32,6 +32,12 @@ if os.environ.get('BATON_V1_QUICK_GIT')=='1':
             finally: depth.d=d
         return w
     q.real_run=nest(q.real_run)
+    real_answer=q.answer; WHY=collections.Counter()
+    def answer(root,words):
+        try: return real_answer(root,words)
+        except Exception as e: WHY[' '.join(words[:3])[:40]+' | '+type(e).__name__+' '+str(e)[:40]]+=1; raise
+    q.answer=answer
+    import atexit; atexit.register(lambda: open(out+'.why','w').write(json.dumps(WHY)))
 else: subprocess.run=timed('p',subprocess.run,what)
 shutil.rmtree=timed('rmtree',shutil.rmtree); shutil.copytree=timed('copytree',shutil.copytree)
 real=sqlite3.connect

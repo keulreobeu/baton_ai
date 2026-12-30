@@ -26,6 +26,7 @@ FAKE = r'''
 import json, os, sys, time
 sys.path.insert(0, sys.argv.pop(1))
 from pathlib import Path
+sys.path.append(str(Path(sys.path[0]).parent)); import tests  # these processes too skip what no test is about
 from baton import managed_cli, providers
 from baton.execution import ExecutionResult
 LOG = Path(%(log)r)

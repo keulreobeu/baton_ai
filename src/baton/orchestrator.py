@@ -60,7 +60,6 @@ sys.exit(0 if result.wasSuccessful() else 1)
 
 # VERIFY-LITE-001: V1 batches run at the same time. Four keeps room for other work on the PC.
 FAST_WORKERS = min(4, os.cpu_count() or 1)
-ROUNDS = 3  # batches for each of them: the last long test holds up less
 
 
 # VERIFY-LITE-001 AC-06: a V1 runs only the samples of these modules, which spend nearly all their time in Git.
@@ -126,7 +125,7 @@ def fast_batches(ids, workers=None, limit=24000):
     Every ID lands in exactly one batch. A batch over the Windows argv bound is split."""
     count = workers or FAST_WORKERS
     batches = []
-    for dealt in (ids[start::count * ROUNDS] for start in range(min(count * ROUNDS, len(ids)))):
+    for dealt in (ids[start::count] for start in range(min(count, len(ids)))):
         batch, size = [], 0
         for test in dealt:
             if batch and size + len(test) + 1 > limit:

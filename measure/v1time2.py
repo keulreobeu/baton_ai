@@ -18,11 +18,12 @@ o.FAST_WORKERS = 4
 import os
 if os.environ.get("M_ROUNDS"): o.ROUNDS = int(os.environ["M_ROUNDS"])
 if os.environ.get("M_QUICK") == "0":
-    real_process = o.run_process
+    import baton.execution as x
+    real_process = x.run_process
     def run_process(argv, *a, env_overrides=None, **k):
         if env_overrides and "BATON_V1_QUICK_GIT" in env_overrides: env_overrides["BATON_V1_QUICK_GIT"] = "0"
         return real_process(argv, *a, env_overrides=env_overrides, **k)
-    o.run_process = run_process
+    x.run_process = run_process
 import time as _t
 planned = []
 real_plan = ci_plan.plan
