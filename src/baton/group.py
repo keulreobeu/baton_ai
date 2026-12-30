@@ -7,12 +7,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import time
 
 from .assurance import LEVELS, gap, standing, touched
 from .auto_review import manifest_hash
 from .contracts import HarnessError, digest, encode, identifier, overlaps, safe
-from .isolation import check_scope, git
-from .ladder import attempt_limit
+from .isolation import check_scope, git, process_alive
+from .ladder import attempt_limit, open_question
 
 MAX_TASKS, MIN_TASKS, MAX_REPLANS, RUNS_PER_TASK, MAX_RUNS = 8, 2, 2, 5, 400
 LEAD_RUNS = 10  # before there is a plan, and so a number of Tasks
@@ -37,7 +38,7 @@ class PlanRefused(HarnessError):
     """Why a list of Tasks is not a plan, and which entry it is about."""
     def __init__(self, code, where=None):
         super().__init__(code)
-        self.where = where
+        self.where = where if where is None else str(where)[:200].encode("utf-8", "replace").decode("utf-8")  # it may quote what an AI wrote
 
 
 # -- what a person asks for ---------------------------------------------------
@@ -46,8 +47,19 @@ def _tested(checks):
     return any(check["argv"][1:3] in (["-m", "unittest"], ["-m", "pytest"]) for check in checks)
 
 
+def _plain_checks(checks):
+    """Whether each check says only what it runs and for which criteria: that is all a person is shown."""
+    return isinstance(checks, list) and all(isinstance(check, dict) and set(check) == {"argv", "acs"} for check in checks)
+
+
 def settle(body, root):
     """The request of a group as it is stored."""
+    try: return _settle(body, root)
+    except HarnessError: raise
+    except (ValueError, OSError, RecursionError): raise HarnessError("invalid_group") from None  # text or paths that no file system or file could hold
+
+
+def _settle(body, root):
     from .managed import validate
     from .orchestrator import baton_development_root
     if baton_development_root(root) is not False: raise HarnessError("group_not_for_baton")
@@ -66,6 +78,7 @@ def settle(body, root):
     if level not in LEVELS: raise HarnessError("invalid_assurance")
     flags = {key: body.get(key, False) for key in ("wait_for_quota", "author_report")}
     if any(type(value) is not bool for value in flags.values()): raise HarnessError("invalid_group")
+    if not _plain_checks(body.get("validation")): raise HarnessError("invalid_validation")
     # A group is checked like one Task over everything it may change.
     whole = validate({"task_id": name, "objective": body.get("objective"), "acceptance_criteria": body.get("acceptance_criteria"),
                       "scope": body["scope"], "validation": body.get("validation"), "priority": body.get("priority", "normal"),
@@ -129,6 +142,7 @@ def plan(body, items, root, kept=()):
         if not isinstance(item["role"], str) or item["role"] not in roles: raise PlanRefused("plan_role_not_allowed", name)
         if not isinstance(after, list) or any(not isinstance(dep, str) or dep not in known for dep in after): raise PlanRefused("plan_unknown_dependency", name)
         if len(set(after)) != len(after): raise PlanRefused("plan_unknown_dependency", name)
+        if not _plain_checks(item["validation"]): raise PlanRefused("plan_field_not_allowed", f"{name}: validation")
         try:
             task = validate({"task_id": known[name], "objective": item["objective"], "acceptance_criteria": item["acceptance_criteria"],
                              "scope": {"allowed_paths": item["allowed_paths"], "forbidden_paths": body["scope"]["forbidden_paths"]},
@@ -143,6 +157,7 @@ def plan(body, items, root, kept=()):
             task = _registration(task, root)
         except HarnessError as exc:
             exc.where = name; raise
+        except (ValueError, OSError, RecursionError): raise PlanRefused("plan_not_a_list", name) from None
         task["execution"]["group"] = group
         bodies.append(task)
     try: build_plan([{**task, "depends_on": [dep for dep in task["depends_on"] if dep in {b["task_id"] for b in bodies}]} for task in bodies])
@@ -239,7 +254,7 @@ def create(store, request):
         if old["hash"] != digest([body, items]): raise HarnessError("group_id_conflict")
         return get(store, body["group_id"])
     result = {"base": None, "members": [], "replaced": [], "collected": [], "moving": None, "plan": None, "runs": 0, "cap": body["limits"]["max_runs"] or LEAD_RUNS,
-              "replans": 0, "accepted": {}, "stops": {}, "fixes": {}, "too_large": None, "trouble": None, "final": None, "reason": None, "paused": []}
+              "replans": 0, "accepted": {}, "stops": {}, "fixes": {}, "recheck": [], "too_large": None, "trouble": None, "final": None, "reason": None, "paused": []}
     if items is not None: result["plan"] = _planned(store, body, items, by="person")
     with store.tx() as c:
         if c.execute("SELECT 1 FROM managed_groups WHERE lower(id)=lower(?)", (body["group_id"],)).fetchone(): raise HarnessError("group_id_conflict")  # one branch file on Windows
@@ -262,6 +277,7 @@ def _planned(store, body, items, *, by, kept=()):
 def propose(store, name, items, *, by="person", expected=None):
     """Put a list of Tasks forward for approval: the first one, one instead of it, or a new one for what is left."""
     row = get(store, name)
+    if row["result"]["moving"]: row = _finish_move(store, name)
     with store.tx() as c: kept = _kept(c, row)
     again = row["result"]["base"] is not None
     if row["status"] in ENDED: raise HarnessError("group_ended")
@@ -274,6 +290,16 @@ def propose(store, name, items, *, by="person", expected=None):
         now["status"] = PLANNED
         _event(store, c, name, "PLANNED", {"by": by, "tasks": [task["task_id"] for task in planned["tasks"]], "plan": digest(planned["tasks"])})
     return get(store, name)
+
+
+def _finish_move(store, name):
+    """A worker stopped while it moved the branch: settle that first, so a new plan sees what is really in it."""
+    from .group_run import recover
+    from .runtime import execution_lock
+    with execution_lock(store.root, "group", name): recover(store, name)
+    row = get(store, name)
+    if row["result"]["moving"]: raise HarnessError("group_branch_moved")
+    return row
 
 
 def _count_replan(row):
@@ -312,7 +338,9 @@ def admit(store, c, task, *, validation_only=False):
 def refuse_collected(c, task):
     """A Task whose change is in the group's branch stays as it is until the group is approved or cancelled."""
     name = task["execution"].get("group")
-    if name and task["task_id"] in collected(_row(c, name)): raise HarnessError("group_task_collected")
+    if not name: return
+    row = _row(c, name)
+    if task["task_id"] in collected(row) or task["task_id"] == (row["result"]["moving"] or {}).get("task"): raise HarnessError("group_task_collected")
 
 
 def spend(store, name, *, whole=False):
@@ -376,6 +404,7 @@ def options(row, group):
 def quiet(row, group):
     """Whether a stopped Task waits for its group and not for a person."""
     if group["status"] != RUNNING or group["control"] or row["id"] not in group["result"]["members"] or row["id"] in collected(group): return True
+    if row["id"] in group["result"]["recheck"]: return True  # a worker repeats its checks
     if row["lease"]: return False
     if row["state"] == "REVIEW_REQUIRED": return held(row, group) is None
     return row["state"] == "BLOCKED" and row["result"].get("reason") == "group_run_limit"
@@ -427,6 +456,8 @@ def standing_of(store, row, rows):
         if final is None: return None, [], {}
         if final["status"] == "failed": return "group_checks_failed", [*replan, "cancel"], refused
         if final["status"] != "passed": return final["reason"], ["retry", *replan, "cancel"], refused
+        tip = _tip(store, row)
+        if tip != final["sha"]: return "group_branch_moved" if tip else "group_branch_missing", ["cancel"], {"approve": "group_branch_moved" if tip else "group_branch_missing"}
         review = final["review"] and final["review"]["status"]
         again = ["retry"] if review == "stopped" else []
         limit = ["raise_limit"] if (final["review"] or {}).get("reason") == "group_run_limit" else []
@@ -446,13 +477,18 @@ def raised(row, rows):
     return row["result"]["cap"] + RUNS_PER_TASK * max(1, len([r for r in _live(row, rows) if r["id"] not in collected(row)]))
 
 
+def _next_cap(row, tasks):
+    """The limit once a plan with this number of Tasks is accepted."""
+    return row["result"]["cap"] if row["body"]["limits"]["max_runs"] else max(row["result"]["cap"], RUNS_PER_TASK * tasks)
+
+
 def _task_line(row, group):
     done, result = collected(group).get(row["id"]), row["result"]
     review = result.get("auto_review") or {}
     return {"task": row["id"], "state": "COLLECTED" if done and row["state"] == "REVIEW_REQUIRED" else row["state"], "objective": row["task"]["objective"],
             "reason": None if done else held(row, group) if row["state"] == "REVIEW_REQUIRED" else result.get("reason"),
             "attempt": row["attempt"], "authors": result.get("author_providers") or [], "tests_passed": result.get("validation_passed") is True,
-            "review": review.get("status"), "findings": len(review.get("findings") or []), "commit": done and done["commit"]}
+            "review": review.get("status"), "findings": review.get("findings") or [], "commit": done and done["commit"]}
 
 
 def _plan_line(task):
@@ -492,7 +528,7 @@ def describe(store, name):
             "cancels": [r["id"] for r in rows if r["id"] not in collected(row) and r["state"] != "CANCELLED"] if shown else [],
             "tasks": [_task_line(r, row) for r in rows], "replaced": [r["id"] for r in old],
             "stopped_tasks": _needs_person(store, row, rows) if row["status"] == RUNNING and not row["control"] else [],
-            "runs": result["runs"], "run_limit": result["cap"], "replans": result["replans"], "branch": branch(name) if result["base"] else None, "commit": tip,
+            "runs": result["runs"], "run_limit": result["cap"], "run_limit_after": _next_cap(row, len(result["collected"]) + len(shown)) if shown else None, "replans": result["replans"], "branch": branch(name) if result["base"] else None, "base": result["base"], "commit": tip,
             "changed_files": files[:SHOWN_FILES], "changed_file_count": len(files), "changed_tests": [file for file in files if "tests" in touched(file)],
             "final": final, "whole_review_impossible": result["too_large"] if level != "fast" else None,
             "answers": {answer: said[answer] for answer in answers}, "unavailable": refused,
@@ -521,7 +557,11 @@ def answer(store, name, choice, token, by):
     if choice not in ANSWERS: raise HarnessError("unknown_answer")
     lock = execution_lock(store.root, "group", name) if choice in {"approve", "accept_plan"} else None
     if lock is None: return _answer(store, name, choice, token, by)
-    with lock: return _answer(store, name, choice, token, by)
+    with lock:
+        if get(store, name)["result"]["moving"]:
+            from .group_run import recover
+            recover(store, name)  # what was shown is then out of date, and the answer is refused
+        return _answer(store, name, choice, token, by)
 
 
 def _answer(store, name, choice, token, by):
@@ -541,7 +581,13 @@ def _answer(store, name, choice, token, by):
             elif choice == "raise_limit":
                 result["cap"] = raised(row, rows)
                 for r in rows:
-                    if r["state"] == "BLOCKED" and r["result"].get("reason") == "group_run_limit" and not r["lease"]: _ready(store, c, r["id"], "group_limit_raised")
+                    if r["lease"]: continue
+                    if r["state"] == "BLOCKED" and r["result"].get("reason") == "group_run_limit":
+                        # The try that was refused started no AI, so it is given back.
+                        c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode({**r["result"], "extra_attempts": r["result"].get("extra_attempts", 0) + 1}), r["id"]))
+                        _ready(store, c, r["id"], "group_limit_raised")
+                    elif r["state"] == "REVIEW_REQUIRED" and (r["result"].get("auto_review") or {}).get("reason") == "group_run_limit" and r["id"] not in collected(row):
+                        result["recheck"].append(r["id"])  # only its review is missing; a worker does it
                 if result["final"] and result["final"]["status"] == "passed": result["final"] = None
             elif choice == "replan": _count_replan(row); row["status"] = SPLITTING; result.update(plan=None, reason=None)
             elif choice == "retry":
@@ -564,6 +610,7 @@ def _register(store, c, row, rows):
     from .managed import PRIORITIES
     from .planning import build_plan
     result, name = row["result"], row["id"]
+    if result["moving"]: raise HarnessError("group_branch_moved")
     tasks = result["plan"]["tasks"]
     known = [json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")]
     if {task["task_id"].lower() for task in known} & {task["task_id"].lower() for task in tasks}: raise HarnessError("task_id_conflict")
@@ -576,10 +623,9 @@ def _register(store, c, row, rows):
         c.execute("INSERT INTO managed_tasks(id,body,hash,state,priority) VALUES(?,?,?,'READY',?)", (task["task_id"], encode(task), digest(task), PRIORITIES[task["priority"]]))
         store.event(c, task["task_id"], "CREATED", {"spec_hash": digest(task), "group": name}); store.event(c, task["task_id"], "READY")
     result["members"] = [*done, *(task["task_id"] for task in tasks)]
-    usual = RUNS_PER_TASK * len(result["members"])
     first = result["base"] is None
-    if not row["body"]["limits"]["max_runs"]: result["cap"] = max(result["cap"], usual)
-    result.update(plan=None, reason=None, final=None, stops={}, fixes={}, accepted={}, trouble=None)
+    result["cap"] = _next_cap(row, len(result["members"]))
+    result.update(plan=None, reason=None, final=None, stops={}, fixes={}, accepted={}, recheck=[], trouble=None)
     row["status"] = RUNNING
     _event(store, c, name, "REGISTERED", {"tasks": result["members"]})
     if not first: return None
@@ -623,6 +669,19 @@ def _approve(store, c, row, rows, by):
     _event(store, c, row["id"], "COMPLETED", {"reviewer": by, "commit": tip})
 
 
+def dead(c, row):
+    """The Tasks that were asked to stop and whose process ended without saying so, for example when the PC was switched off."""
+    found = [_member(c, task) for task in [*row["result"]["members"], *row["result"]["replaced"]]]
+    return [r for r in found if r["lease"] and r["control"] in {"cancel", "pause"} and not process_alive(r["pid"])]
+
+
+def settle_dead(store, c, row):
+    for r in dead(c, row):
+        state = "CANCELLED" if r["control"] == "cancel" else "PAUSED"
+        c.execute("UPDATE managed_tasks SET state=?,lease=NULL,pid=NULL,elapsed=? WHERE id=?", (state, r["elapsed"] + max(0, time.time() - r["started"]), r["id"]))
+        store.event(c, r["id"], state, {"reason": "dead_worker"})
+
+
 # -- pause, resume, cancel by command ----------------------------------------------
 
 def control(store, name, action):
@@ -641,9 +700,11 @@ def control(store, name, action):
             row["result"]["paused"] = stopping
         elif action == "resume":
             if row["control"] != "pause": raise HarnessError("group_not_paused")
+            settle_dead(store, c, row); rows = members(c, row)
             if any(r["lease"] and r["control"] == "pause" and r["id"] in row["result"]["paused"] for r in rows): raise HarnessError("group_still_stopping")
             for r in rows:
-                if r["id"] in row["result"]["paused"] and r["state"] == "PAUSED": _ready(store, c, r["id"], "group_resumed")
+                # One that asked a question meanwhile waits for the answer, and one whose checks are repeated needs no author.
+                if r["id"] in row["result"]["paused"] and r["state"] == "PAUSED" and not open_question(r["result"]) and r["id"] not in row["result"]["recheck"]: _ready(store, c, r["id"], "group_resumed")
             row["control"], row["result"]["paused"] = None, []
         else: raise HarnessError("invalid_control")
         _event(store, c, name, action)

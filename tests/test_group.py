@@ -3,11 +3,15 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 import io
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 from baton import group, group_run, inbox, notify, parallel, quota_wait
+from baton.autocommit import scan_content
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
 from baton.isolation import git, prepare_worktree
@@ -102,6 +106,8 @@ class GroupTests(test_ladder.LadderTests):
         a, b = item("a"), item("b")
         cases = [("plan_task_count", [a]), ("plan_task_count", [item(f"t{n}") for n in range(9)]), ("plan_not_a_list", ["a", "b"]),
                  ("plan_field_not_allowed", [a, {**b, "execution": {"providers": []}}]), ("plan_field_not_allowed", [a, {**b, "max_attempts": 5}]),
+                 ("plan_field_not_allowed", [a, {**b, "validation": [{**check("b", "AC1"), "official": True}]}]), ("plan_not_a_list", [a, {**b, "allowed_paths": ["src/b\0.py"]}]),
+                 ("plan_not_a_list", [a, {**b, "objective": "\ud800"}]), ("plan_field_not_allowed", [a, {**b, "\ud800": 1}]),
                  ("plan_field_missing", [a, {key: value for key, value in b.items() if key != "role"}]), ("plan_name_repeated", [a, item("A")]),
                  ("plan_role_not_allowed", [a, {**b, "role": "review-final"}]), ("plan_role_not_allowed", [a, {**b, "role": "split"}]),
                  ("plan_unknown_dependency", [a, item("b", after=["c"])]), ("plan_cycle", [item("a", after=["b"]), item("b", after=["a"])]),
@@ -117,6 +123,8 @@ class GroupTests(test_ladder.LadderTests):
         self.refused("group_test_required", a, b, validation=[{"argv": ["git", "diff", "--check"], "acs": ["AC1"]}])
         for changes in ({"limits": {"max_runs": 1}}, {"limits": {"runs": 9}}, {"assurance": "none"}, {"routing": {"author": "implement-local"}}, {"model": "x"}):
             with self.subTest(changes=changes), self.assertRaises(HarnessError): self.create(a, b, **changes)
+        for changes in ({"objective": "\ud800"}, {"validation": [{"argv": CHECK, "acs": ["AC1"], "official": True}]}):
+            with self.subTest(changes=changes): self.assertRaises(HarnessError, self.create, a, b, **changes)
         # Paths that overlap are fine once one Task waits for the other, also through a third one.
         self.assertEqual(self.create(a, item("b", after=["a"]), item("c", after=["b"], allowed_paths=["src"]))["status"], "planned")
 
@@ -140,6 +148,13 @@ class GroupTests(test_ladder.LadderTests):
         with self.assertRaisesRegex(HarnessError, "task_id_conflict"): self.say("accept_plan", token)
         self.assertEqual([task["id"] for task in self.store.tasks()], ["G-c"]); self.assertIsNone(group.branch_sha(self.root, "G"))
         self.assertEqual(self.show()["status"], "planned")
+        # A failure while the second Task is written leaves the first one out as well.
+        group.propose(self.store, "G", [item("d"), item("e")]); real = self.store.event
+        def breaks(c, task, *rest):
+            if task == "G-e": raise OSError("disk")
+            return real(c, task, *rest)
+        with patch.object(self.store, "event", breaks), self.assertRaises(OSError): self.say("accept_plan")
+        self.assertEqual([task["id"] for task in self.store.tasks()], ["G-c"]); self.assertIsNone(group.branch_sha(self.root, "G"))
 
     def test_an_approved_plan_starts_from_the_present_commit(self):
         self.create(item("a"), item("b"))
@@ -274,7 +289,7 @@ class GroupTests(test_ladder.LadderTests):
         git(self.root, "worktree", "remove", str(self.temp / "open"))
         self.assertEqual(self.work()["reason"], "group_review_required")
         git(self.root, "branch", "-f", "codex/group-G", self.head)
-        with self.assertRaisesRegex(HarnessError, "group_checks_required"): self.say("approve")
+        with self.assertRaisesRegex(HarnessError, "group_branch_moved"): self.say("approve")
         self.assertEqual([self.store.get(task)["state"] for task in ("G-a", "G-b")], ["REVIEW_REQUIRED"] * 2)
 
     def test_a_combined_tree_keeps_deletions_and_refuses_two_changes_of_one_file(self):
@@ -309,6 +324,13 @@ class GroupTests(test_ladder.LadderTests):
         self.create(item("a"), item("b"), assurance="strict"); self.assertEqual(self.show()["whole_reviewers"], ["antigravity"]); self.say("accept_plan")
         shown = self.work()
         self.assertEqual((shown["reason"], shown["unavailable"]["approve"]), ("group_review_not_passed", "auto_review_not_passed")); self.assertNotIn("approve", shown["answers"])
+        self.create(item("d"), item("e"), assurance="strict", group_id="H"); group.answer(self.store, "H", "accept_plan", group.describe(self.store, "H")["token"], "kim"); self.work()
+        shown = group.describe(self.store, "H"); self.assertEqual((shown["reason"], shown["final"]["review"]["reviewer_provider"]), ("group_review_required", "antigravity"))
+
+    def test_standard_without_another_ai_says_that_nobody_reviewed_the_whole(self):
+        self.table(STEPS_ONE, f"\nfix-function = {json.dumps(['claude opus high normal'])}")
+        self.started(item("a"), item("b", role="fix-function"), assurance="standard", routing={"approved": [entry for entry in test_ladder.APPROVED if not entry.startswith("antigravity")]})
+        shown = self.work(); self.assertEqual((shown["reason"], shown["final"]["review"]["reason"]), ("group_review_required", "no_independent_reviewer"))
 
     def test_a_whole_that_cannot_be_reviewed(self):
         for level, name in (("standard", "S"), ("strict", "T")):
@@ -343,6 +365,83 @@ class GroupTests(test_ladder.LadderTests):
         self.assertEqual(call("/api/answer", answer), (200, {"group": "G", "answer": "accept_plan", "state": "running", "branch": "codex/group-G"}))
         self.assertEqual(call("/api/answer", answer)[0], 409)
 
+    # -- found by the independent review
+
+    def crash_after_the_move(self):
+        with patch.object(group_run, "_moved", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.work()
+
+    def die(self, task):
+        gone = subprocess.Popen([sys.executable, "-c", ""]); gone.wait()
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET pid=? WHERE id=?", (gone.pid, task))
+
+    def test_the_folder_of_a_fix_belongs_to_no_other_task(self):
+        shared = lambda value: {**good("b"), "src/shared.py": f"value = {value}\n"}
+        self.ais["codex"].writes.update({"a": {**good("a"), "tests/test_a.py": "import os, unittest\nclass T(unittest.TestCase):\n def test_a_sees_two(self):\n  if os.path.exists('src/shared.py'): self.assertIn('2', open('src/shared.py').read())\n"},
+                                         "b": [{**shared(1), **good("b", more="import sys\nsys.stderr.write('a long line of output\\n' * 250)\n")}, shared(2)], "b-fix": good("f")})
+        fix = {**item("f"), "name": "b-fix", "objective": "write b-fix"}
+        self.started(item("a"), item("b", allowed_paths=["src/b.py", "tests/test_b.py", "src/shared.py"]), fix); self.work()
+        self.assertEqual(self.states(), {"a": "COLLECTED", "b": "READY", "b-fix": "COLLECTED"}); self.assertNotEqual(self.store.get("G-b")["worktree"], self.store.get("G-b-fix")["worktree"])
+        self.assertEqual(self.work()["reason"], "group_review_required")
+        self.assertIn("test_a_sees_two", self.log[-1][2].context)  # in spite of its own long output
+
+    def test_a_dead_run_is_settled_by_the_worker_or_a_resume(self):
+        self.started(item("a"), item("b")); self.store.claim("G-b"); group.control(self.store, "G", "pause"); self.die("G-b")
+        group.control(self.store, "G", "resume"); self.assertEqual(self.states()["b"], "READY")
+        self.store.claim("G-b"); group.propose(self.store, "G", [item("c"), item("d")]); self.say("accept_plan"); self.die("G-b")
+        self.work(2); self.assertEqual((self.store.get("G-b")["state"], self.states()), ("CANCELLED", {"c": "COLLECTED", "d": "COLLECTED"}))
+
+    def test_an_unexpected_error_stops_one_step_and_not_the_worker(self):
+        with patch("ast.parse", side_effect=RecursionError):  # a generated file can be nested too deeply for Python itself
+            scan_content(b"value = 1\n", "a.py")
+            with self.assertRaisesRegex(HarnessError, "secret_in_commit"): scan_content(b"api_key = 'abcdefgh'\n", "a.py")
+        self.started(item("a"), item("b")); real = group_run.combined_tree
+        def breaks(store, tree, *rest):
+            if tree.name == "G-b": raise OSError("locked")
+            return real(store, tree, *rest)
+        with patch.object(group_run, "combined_tree", breaks): self.work()
+        reasons = {entry["task"]: entry["reason"] for entry in inbox.pending(self.store)}
+        self.assertEqual(reasons.get("G-b"), "group_step_failed"); self.tell("G-b", "retry"); self.work(); self.assertEqual(self.states()["b"], "COLLECTED")
+        self.ais["codex"].reviews = ["[" * 200_000, json.dumps({"tasks": [item("a"), {**item("b"), "allowed_paths": ["src/\0"]}]})]
+        self.create(group_id="H"); self.work(); self.assertEqual(group.describe(self.store, "H")["reason"], "plan_not_a_list")
+
+    def test_a_question_during_a_pause_is_still_asked(self):
+        question = ExecutionResult(summary="Done.\n```baton-report\n" + json.dumps({"question": "Which?"}) + "\n```")
+        self.ais["codex"].writes["a"] = [question, None]; self.started(item("a"), item("b", after=["a"]), item("c"), author_report=True)
+        self.ais["codex"].before = lambda role, request: group.control(self.store, "G", "pause") if request.objective == "write a" else None
+        self.work(); self.ais["codex"].before = None; group.control(self.store, "G", "resume"); self.work()
+        self.assertEqual((self.states(), self.pending("G-a")["reason"]), ({"a": "PAUSED", "b": "READY", "c": "COLLECTED"}, "author_question"))
+        inbox.answer(self.store, "G-a", "answer", self.pending("G-a")["token"], "kim", "This one."); self.assertEqual(self.work(2)["reason"], "group_review_required")
+
+    def test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel(self):
+        self.started(item("a"), item("b"), assurance="standard"); self.crash_after_the_move()
+        with self.assertRaisesRegex(HarnessError, "group_task_collected"): self.store.control("G-a", "cancel")
+        group.propose(self.store, "G", [item("c")]); self.say("accept_plan")
+        self.assertEqual(self.states(), {"a": "COLLECTED", "c": "READY"}); self.assertEqual(self.store.get("G-a")["state"], "REVIEW_REQUIRED")
+
+    def test_a_raised_limit_goes_on_where_the_limit_came(self):
+        self.started(item("a"), item("b"), assurance="standard", limits={"max_runs": 4, "max_attempts": 1})
+        shown = self.work(); self.assertEqual((shown["reason"], len(self.log), self.store.get("G-b")["result"]["auto_review"]["reason"]), ("group_run_limit", 3, "group_run_limit"))
+        self.say("raise_limit"); self.assertEqual(inbox.pending(self.store), []); shown = self.work()
+        self.assertEqual((shown["reason"], shown["runs"], len(self.log), self.roles().count(("codex", "author"))), ("group_review_required", 5, 5, 2))
+
+    def test_a_run_refused_by_the_limit_is_no_try(self):
+        self.started(item("a"), item("b"), item("c"), limits={"max_runs": 2, "max_attempts": 1})
+        with patch.object(self.store, "startable", return_value=True), patch.object(group, "out_of_runs", return_value=False), patch("baton.orchestrator.spend", side_effect=[True, True, False]): self.work()
+        with group.edit(self.store, "G") as (_, row): row["result"]["runs"] = 2
+        self.assertEqual((self.store.get("G-c")["attempt"], self.show()["reason"]), (1, "group_run_limit"))
+        self.say("raise_limit"); self.assertEqual(self.work()["reason"], "group_review_required")
+
+    def test_a_branch_changed_after_the_checks_is_not_offered_for_approval(self):
+        self.started(item("a"), item("b")); self.work(); tip = self.tip(); git(self.root, "update-ref", "refs/heads/codex/group-G", self.head)
+        shown = self.show(); self.assertEqual((shown["reason"], list(shown["answers"])), ("group_branch_moved", ["cancel"]))
+        git(self.root, "update-ref", "refs/heads/codex/group-G", tip); self.assertEqual(self.say("approve")["status"], "completed")
+
+    def test_a_folder_deleted_by_hand_does_not_block_a_restart(self):
+        self.started(item("a"), item("b"))
+        with patch.object(group_run, "advance", return_value=False): self.work()
+        folder = Path(self.store.get("G-a")["worktree"]); shutil.rmtree(folder, onerror=lambda remove, path, _: (Path(path).chmod(0o600), remove(path))); self.work()
+        self.tell("G-a", "restart"); self.assertEqual(self.work()["reason"], "group_review_required")
+
     # -- AC-06, AC-10: limits and stops
 
     def test_one_stopped_task_stops_only_what_waits_for_it(self):
@@ -350,6 +449,9 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b"), item("c", after=["a"]), item("d", after=["b"])); self.work(2)
         self.assertEqual(self.states(), {"a": "FAILED", "b": "COLLECTED", "c": "READY", "d": "COLLECTED"})
         self.assertEqual([entry["task"] for entry in inbox.pending(self.store)], ["G-a"])
+        self.lead([item("e")]); self.say("replan"); self.work(); self.assertIn("failed_tests", self.log[-1][2].context)
+        self.say("discard"); self.tell("G-a", "cancel"); self.tell("G-c", "cancel"); self.work()  # what is left can be approved without them
+        self.assertEqual((self.say("approve")["status"], self.store.get("G-b")["state"], self.store.get("G-a")["state"]), ("completed", "COMPLETED", "CANCELLED"))
 
     def test_a_pause_keeps_what_is_finished_and_a_cancel_ends_the_rest(self):
         self.started(item("a"), item("b"), item("c", after=["b"]))
@@ -387,7 +489,8 @@ class GroupTests(test_ladder.LadderTests):
         current = 1_800_000_000
         with patch.object(quota_wait, "now", lambda: current):
             for name in ("codex", "claude"): self.ais[name].writes["a"] = ExecutionResult("error", "quota", reset_at=current + 90_000)
-            self.started(item("a"), item("b"), wait_for_quota=True); self.work()
+            self.started(item("a"), item("b"), item("c", after=["a"]), wait_for_quota=True); self.work()
+            self.assertEqual(self.states()["c"], "READY")  # it waits for another Task first
             self.assertEqual(self.pending("G-b")["reason"], "quota_reset_after_limit"); self.tell("G-b", "retry"); self.work()
             self.assertEqual(self.states()["b"], "COLLECTED")
 
@@ -431,9 +534,10 @@ class GroupTests(test_ladder.LadderTests):
         with patch.object(self.store, "tasks", return_value=[]): group_run.advance(self.runner)
         group.propose(self.store, "G", [item("c"), item("d")]); self.say("accept_plan")
         self.assertEqual((self.store.get("G-a")["state"], self.store.get("G-b")["control"]), ("CANCELLED", "cancel")); self.assertFalse(self.store.startable("G-c"))
-        with patch.object(group_run, "process_alive", return_value=False): group_run.advance(self.runner)
+        with patch.object(group, "process_alive", return_value=False): group_run.advance(self.runner)
         self.assertEqual(self.store.get("G-b")["state"], "CANCELLED"); self.assertTrue(self.store.startable("G-c"))
         group.propose(self.store, "G", [item("e"), item("f")]); self.assertEqual(self.say("discard")["status"], "running")
+        with group.edit(self.store, "G") as (_, row): row["result"]["collected"] = [{"task": f"x{n}"} for n in range(8)]; self.assertEqual(group._no_replan({**row, "result": {**row["result"], "replans": 0}}), "group_is_full"); row["result"]["collected"] = []
         with self.assertRaisesRegex(HarnessError, "replan_limit_reached"): group.propose(self.store, "G", [item("g"), item("h")])
 
     def test_approval_is_for_everything_or_nothing(self):

@@ -186,6 +186,9 @@ def postponed(store, task):
                 if entry.get("outcome") in _QUOTA and entry.get("at", 0) >= latest.get(entry["provider"], {}).get("at", 0): latest[entry["provider"]] = entry
     resets = [(latest.get(step["provider"]) or {}).get("reset_at") or 0 for step in steps]
     if min(resets) <= current: return False
+    try:
+        if not store.startable(task): return False  # it waits for something else first
+    except HarnessError: return False  # the start itself says what is wrong
     until, since = min(resets) + GRACE_SECONDS, record.get("since", current)
     late = until > since + MAX_SPAN_SECONDS
     if not late and record.get("until") == until: return True

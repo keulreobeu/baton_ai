@@ -35,7 +35,7 @@
       group_plan_ready: "나눈 계획을 확인하고 승인해 주세요", group_review_required: "모두 모았고 마지막 검사를 통과했습니다. 전체를 승인할 수 있습니다", group_review_not_passed: "전체 검토를 통과하지 못해 승인할 수 없습니다",
       group_checks_failed: "함께 모은 상태에서 테스트가 실패했습니다", group_checks_stopped: "모은 상태의 검사를 끝내지 못했습니다", group_run_limit: "AI 실행 횟수의 상한에 닿았습니다", group_task_stopped: "멈춘 Task가 있습니다. 그 Task에 답하거나 남은 일을 다시 나눌 수 있습니다",
       group_review_too_large: "전체 변경이 너무 커서 엄격 강도의 검토를 할 수 없습니다", group_branch_checked_out: "묶음 브랜치가 다른 작업 폴더에 열려 있습니다. 닫으면 이어서 모읍니다", group_branch_moved: "묶음 브랜치에 BATON이 만들지 않은 변화가 있습니다",
-      group_branch_missing: "묶음 브랜치가 없습니다", group_branch_exists: "같은 이름의 브랜치가 이미 있습니다", group_has_no_tasks: "남은 Task가 없습니다", group_merge_conflict: "두 Task가 같은 파일을 바꿔 모을 수 없습니다", checks_changed_files: "검사가 파일을 바꿨습니다",
+      group_step_failed: "이 단계에서 예상하지 못한 오류가 났습니다", group_branch_missing: "묶음 브랜치가 없습니다", group_branch_exists: "같은 이름의 브랜치가 이미 있습니다", group_has_no_tasks: "남은 Task가 없습니다", group_merge_conflict: "두 Task가 같은 파일을 바꿔 모을 수 없습니다", checks_changed_files: "검사가 파일을 바꿨습니다",
       group_task_approved_with_group: "완료 승인은 묶음에서 한 번에 합니다", replan_limit_reached: "다시 나누기 두 번을 이미 썼습니다", group_is_full: "Task가 이미 8개라 더 나눌 수 없습니다", quota_reset_after_limit: "한도가 24시간 안에 풀리지 않습니다", lead_changed_files: "나누기만 해야 할 AI가 파일을 바꿔 결과를 버렸습니다",
       plan_not_a_list: "총괄 AI의 답을 계획으로 읽을 수 없습니다", plan_paths_overlap: "서로 기다리지 않는 Task의 경로가 겹칩니다", plan_task_count: "Task는 2개에서 8개여야 합니다", plan_criterion_without_task: "맡은 Task가 없는 완료 기준이 있습니다", plan_path_outside_group: "묶음 밖의 경로가 있습니다", task_id_conflict: "같은 이름의 Task가 이미 있습니다",
       no_decision_required: "이미 처리된 일입니다" },
@@ -174,8 +174,10 @@
     const facts = [`상태: ${item.paused ? "일시 정지" : say("state", item.status)}, 강도 ${say("level", item.assurance)}, AI 실행 ${item.runs}/${item.run_limit}회`];
     if (item.branch) facts.push(`브랜치: ${item.branch}${item.commit ? ` (${item.commit.slice(0, 10)})` : ""}`);
     if (item.stopped_tasks.length) facts.push(`결정이 필요한 Task: ${item.stopped_tasks.join(", ")}`);
-    if (item.changed_file_count) facts.push(`바뀐 파일 ${item.changed_file_count}개: ${item.changed_files.join(", ")}`);
+    if (item.changed_file_count) facts.push(`바뀐 파일 ${item.changed_file_count}개: ${item.changed_files.join(", ")}${item.changed_file_count > item.changed_files.length ? ` 외 ${item.changed_file_count - item.changed_files.length}개` : ""}`);
     if (item.changed_tests.length) facts.push(`이 묶음이 고친 테스트: ${item.changed_tests.join(", ")}`);
+    if (item.run_limit_after) facts.push(`승인하면 AI 실행 상한: ${item.run_limit_after}회`);
+    if (item.changed_file_count) facts.push(`전체 변경 보기: git diff ${item.base.slice(0, 10)}..${item.branch}`);
     if (item.whole_review_impossible) facts.push("전체 변경이 80KB를 넘어 전체 검토를 할 수 없습니다");
     box.append(list(facts));
     if (item.plan.length) {
@@ -192,9 +194,11 @@
     }
     if (item.tasks.length) {
       const wrap = make("div", null, "table-wrap");
-      wrap.append(table(["Task", "상태", "작성", "검토", "커밋"], item.tasks.map((task) => [task.task, `${say("state", task.state)}${task.reason ? `: ${say("reason", task.reason)}` : ""}`,
-        `${task.authors.join(", ") || "없음"} (${task.attempt}회)`, task.review ? `${say("check", task.review)}${task.findings ? `, 지적 ${task.findings}건` : ""}` : "없음", task.commit ? task.commit.slice(0, 10) : "없음"])));
+      wrap.append(table(["Task", "상태", "작성", "테스트", "검토", "커밋"], item.tasks.map((task) => [task.task, `${say("state", task.state)}${task.reason ? `: ${say("reason", task.reason)}` : ""}`,
+        `${task.authors.join(", ") || "없음"} (${task.attempt}회)`, task.tests_passed ? "통과" : "없음", task.review ? `${say("check", task.review)}${task.findings.length ? `, 지적 ${task.findings.length}건` : ""}` : "없음", task.commit ? task.commit.slice(0, 10) : "없음"])));
       box.append(wrap);
+      const open = item.tasks.flatMap((task) => task.review === "passed" ? [] : task.findings.map((f) => `${task.task}: ${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`));
+      if (open.length) box.append(make("p", "Task 검토에서 남은 지적"), list(open));
     }
     if (item.final) {
       box.append(make("p", `마지막 검사: ${say("check", item.final.status)}${item.final.reason ? ` (${say("reason", item.final.reason)})` : ""}`), list(item.final.checks.map(checked)));

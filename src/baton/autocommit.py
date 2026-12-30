@@ -34,7 +34,7 @@ def scan_content(content, name=""):
     if Path(name).suffix.lower() == ".py":
         import ast
         try: tree = ast.parse(text)
-        except SyntaxError:
+        except (SyntaxError, ValueError, RecursionError, MemoryError):  # not readable as Python, or nested too deeply
             if SECRET.search(text): raise HarnessError("secret_in_commit")
         else:
             for node in ast.walk(tree):

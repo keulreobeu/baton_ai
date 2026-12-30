@@ -201,7 +201,7 @@ def json_answer(text):
         text = blocks[0]
     try:
         return json.loads(text, object_pairs_hook=_unique), prose
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, False
 
 

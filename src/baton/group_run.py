@@ -14,10 +14,10 @@ from . import group as groups, ladder as steps
 from .auto_review import MAX_DIFF_BYTES, _remove, disposable, manifest_hash
 from .autocommit import _command, _receipt, eligible_paths, scan_content
 from .contracts import HarnessError, canonical_path, digest, encode, overlaps, safe
-from .isolation import WORKTREE_SECONDS, check_scope, git, git_names, process_alive, repository_lock, snapshot
+from .isolation import WORKTREE_SECONDS, check_scope, git, git_names, repository_lock, snapshot
 from .runtime import execution_lock
 
-BUSY = {"worker_busy", "git_unavailable"}  # over by itself; the next round tries again
+BUSY = {"worker_busy", "git_unavailable", "storage_unavailable"}  # over by itself; the next round tries again
 
 
 # -- trees without touching anybody's index ---------------------------------------
@@ -82,7 +82,7 @@ def _trouble(store, name, reason):
         with groups.edit(store, name) as (_, row): row["result"]["trouble"] = reason
 
 
-def _recover(store, name):
+def recover(store, name):
     """Finish or undo the move that a stopped worker had begun."""
     with groups.edit(store, name) as (c, row):
         moving = row["result"]["moving"]
@@ -104,6 +104,7 @@ def _stop(store, name, task, reason, checks=()):
     with groups.edit(store, name) as (c, row):
         if task in groups.collected(row): return
         row["result"]["stops"][task] = {"reason": reason, "checks": _brief(checks)}
+        row["result"]["trouble"] = None  # it came past the branch
         store.event(c, task, "collect_stopped", {"reason": reason})
 
 
@@ -186,7 +187,7 @@ def _unchanged(c, name, member):
 
 
 def _move(store, name, member, moving):
-    """Note the move, then make it and store it in one step. Between the two only a crash can come, and `_recover` reads the note."""
+    """Note the move, then make it and store it in one step. Between the two only a crash can come, and `recover` reads the note."""
     with store.tx() as c:
         row = _unchanged(c, name, member)
         if row is None: return
@@ -203,10 +204,15 @@ def _move(store, name, member, moving):
         _moved(store, c, row, moving); groups._save(c, row)
 
 
+def _folders(store, task):
+    """The usual folder of a Task and the one for its fix. No Task can be called like the second one."""
+    first = store.directory / "worktrees" / task
+    return first, first.with_name(first.name + "~fix")
+
+
 def _new_folder(store, member, commit):
     """An unused folder for the Task beside its present one."""
-    first = store.directory / "worktrees" / member["id"]
-    target = next(path for path in (first, first.with_name(first.name + "-fix")) if path != Path(member["worktree"]))
+    target = next(path for path in _folders(store, member["id"]) if path != Path(member["worktree"]))
     with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
         if target.exists(): _remove(store, target)
         if target.exists(): raise HarnessError("worktree_unavailable")
@@ -220,6 +226,7 @@ def _send_back(store, name, member, onto, tree, checks, failure):
     lay(target, tree)
     files = snapshot(target)
     check_scope(member["task"], files)
+    checks = sorted(checks, key=lambda check: check["exit_code"] == 0)  # the author sees only the beginning
     with store.tx() as c:
         row = _unchanged(c, name, member)
         if row is not None:
@@ -240,10 +247,12 @@ def restart(store, task, decision):
     with execution_lock(store.root, "task", task):
         member = store.get(task); folder = Path(member["worktree"]) if member["worktree"] else None
         with execution_lock(store.root, "worktree", (folder or store.directory / "worktrees" / task).resolve()):
-            with store.tx() as c:
+            # The repository first and the records second, as everywhere: nobody waits for the records while Git works elsewhere.
+            with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS), store.tx() as c:
                 r = store.row(c, task); body = member["task"]
                 row = groups._row(c, body["execution"]["group"])
                 if row["status"] != groups.RUNNING or row["control"] or task in groups.collected(row): raise HarnessError("group_not_running")
+                groups.refuse_collected(c, body)
                 if r["lease"] or not groups.budget_left(member): raise HarnessError("answer_not_available")
                 store._decide(c, r, decision)
                 kept = {key: value for key, value in member["result"].items() if key in {"ladder_index", "climbs", "ladder_history", "last_failure", "extra_attempts", "answered_questions",
@@ -252,11 +261,9 @@ def restart(store, task, decision):
                 store.event(c, task, "READY", {"reason": "restarted", "worktree": str(folder) if folder else None})
                 for key in ("stops", "accepted", "fixes"): row["result"][key].pop(task, None)
                 groups._save(c, row)
-                first = store.directory / "worktrees" / task
-                with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):  # inside: a folder in use refuses the whole restart
-                    for old in (first, first.with_name(first.name + "-fix")):
-                        if old.exists(): _remove(store, old)
-                        if old.exists(): raise HarnessError("worktree_unavailable")
+                for old in _folders(store, task):  # inside: a folder in use refuses the whole restart
+                    if old.exists() or old == folder: _remove(store, old)  # also one that was deleted by hand, which Git still knows
+                    if old.exists(): raise HarnessError("worktree_unavailable")
     return store.get(task)
 
 
@@ -265,7 +272,7 @@ def restart(store, task, decision):
 def finish(runner, name, stop):
     """The final checks and the one review of everything, for the commit the branch points to."""
     store = runner.store
-    with store.tx() as c: row = groups._row(c, name); rows = [r for r in groups.members(c, row) if r["id"] in groups.collected(row)]
+    with store.tx() as c: row = groups._row(c, name); rows = [groups._member(c, task) for task in groups.collected(row)]
     body, base, tip = row["body"], row["result"]["base"], groups.branch_sha(store.root, name)
     last = row["result"]["collected"][-1]
     if tip != (last["commit"] or last["onto"]): raise HarnessError("group_branch_moved")
@@ -312,6 +319,7 @@ def _next(store, name):
     if row["control"]: return None
     if row["status"] == groups.SPLITTING: return None if groups.out_of_runs(row) else ("split", None)
     if row["status"] != groups.RUNNING: return None
+    if row["result"]["recheck"]: return "verify", row["result"]["recheck"][0]
     done = groups.collected(row)
     for r in rows:
         if r["id"] not in done and r["state"] == "REVIEW_REQUIRED" and not r["lease"] and not r["control"] and not groups.held(r, row): return "collect", r["id"]
@@ -320,18 +328,23 @@ def _next(store, name):
     return None
 
 
-def _settle_dead(store, name):
-    """A replaced or cancelled Task whose process is gone is not at work any more."""
-    with store.tx() as c:
-        row = groups._row(c, name)
-        for r in [groups._member(c, task) for task in [*row["result"]["members"], *row["result"]["replaced"]]]:
-            if r["lease"] and r["control"] == "cancel" and not process_alive(r["pid"]):
-                c.execute("UPDATE managed_tasks SET state='CANCELLED',lease=NULL,pid=NULL WHERE id=?", (r["id"],))
-                store.event(c, r["id"], "CANCELLED", {"reason": "dead_worker"})
+def _left_over(store, name):
+    with store.tx() as c: return bool(groups.dead(c, groups._row(c, name)))
+
+
+def _verify(runner, name, task, stop):
+    """Repeat the checks and the review of a Task whose review had met the limit of runs. Its author is not asked."""
+    try: runner.verify(task)
+    except HarnessError as exc:
+        if str(exc) in BUSY: raise
+    if stop(): return False  # it goes on from here later
+    with groups.edit(runner.store, name) as (_, row):
+        if task in row["result"]["recheck"]: row["result"]["recheck"].remove(task)
+    return True
 
 
 def due(store):
-    return any(_next(store, name) or groups.get(store, name)["result"]["moving"] for name in groups.names(store, active=True))
+    return any(_next(store, name) or groups.get(store, name)["result"]["moving"] or _left_over(store, name) for name in groups.names(store, active=True))
 
 
 def advance(runner, halt=lambda: None):
@@ -346,19 +359,21 @@ def advance(runner, halt=lambda: None):
         task = None
         try:
             with execution_lock(store.root, "group", name):
-                _settle_dead(store, name); _recover(store, name)
+                with store.tx() as c: groups.settle_dead(store, c, groups._row(c, name))
+                recover(store, name)
                 step = _next(store, name)
                 if step is None: continue
                 kind, task = step
                 if kind == "collect": done = collect(runner, name, task, stop)
                 elif kind == "finish": done = finish(runner, name, stop)
+                elif kind == "verify": done = _verify(runner, name, task, stop)
                 else:
                     from .group_split import split
                     done = split(runner, name, stop)
                 if done and groups.get(store, name)["result"]["trouble"]: _trouble(store, name, None)
                 settled = settled or done
-        except HarnessError as exc:
-            reason = str(exc)
+        except Exception as exc:  # one group, or one Task, must not end the worker for all others
+            reason = str(exc) if isinstance(exc, HarnessError) else "group_step_failed"
             if reason in BUSY or stop(): continue
             settled = True
             if reason.startswith(("group_branch_", "git_identity_")): _trouble(store, name, reason); settled = False
@@ -366,5 +381,5 @@ def advance(runner, halt=lambda: None):
             else:
                 with groups.edit(store, name) as (_, row):
                     if row["status"] == groups.SPLITTING: row["status"] = groups.STOPPED; row["result"].update(reason=reason, where=getattr(exc, "where", None))
-                    else: row["result"]["final"] = {"sha": None, "status": "stopped", "reason": reason, "review": None, "checks": []}
+                    else: row["result"]["trouble"] = None; row["result"]["final"] = {"sha": None, "status": "stopped", "reason": reason, "review": None, "checks": []}
     return settled

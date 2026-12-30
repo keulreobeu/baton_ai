@@ -18,6 +18,7 @@ from .routing import check_local, resolve_local
 
 MOVE_ON = {"quota", "quota_exhausted", "auth", "not_installed"}
 MAX_WHY = 6000
+MAX_TASK_WHY = 500
 FORMAT = """Answer with exactly one JSON object and nothing else:
 {"tasks": [{"name": "short-name", "objective": "what to do, complete in itself", "acceptance_criteria": ["..."], "role": "implement-local",
  "allowed_paths": ["src/a.py"], "depends_on": ["other-name"], "context_files": ["src/a.py"],
@@ -32,6 +33,15 @@ RULES = """Rules, checked by the harness:
 - Every acceptance criterion of the goal appears word for word in at least one Task. A Task may have more criteria of its own.
 - "validation" covers every criterion of its Task, and holds at least one unittest or pytest command that runs real tests. Only python -m unittest, python -m pytest, python -m compileall and git diff --check are allowed.
 - "context_files" lie inside the allowed paths of the same Task."""
+
+
+def _failure(row):
+    """What the checks and the review of an unfinished Task showed, in short."""
+    result = row["result"]
+    failed = [check for check in result.get("validation") or [] if isinstance(check, dict) and check.get("exit_code") not in (0, None)]
+    findings = (result.get("auto_review") or {}).get("findings") or []
+    return {**({"failed_tests": [name for check in failed for name in check.get("failed_tests") or []][:10], "output": str(failed[0].get("output") or "")[-MAX_TASK_WHY:]} if failed else {}),
+            **({"review_findings": [str(item.get("problem"))[:200] for item in findings[:5]]} if findings else {})}
 
 
 def _prompt(body, row, rows, root):
@@ -49,7 +59,7 @@ def _prompt(body, row, rows, root):
              "Roles: " + json.dumps(roles, ensure_ascii=False)]
     if row["result"]["base"]:
         left = [{"name": groups.short(r["task"]), "objective": r["task"]["objective"], "state": r["state"],
-                 "reason": (row["result"]["stops"].get(r["id"]) or {}).get("reason") or r["result"].get("reason")} for r in rows if r["id"] not in done]
+                 "reason": (row["result"]["stops"].get(r["id"]) or {}).get("reason") or r["result"].get("reason"), **_failure(r)} for r in rows if r["id"] not in done]
         why = {"unfinished": left, "final_checks": final and {key: final.get(key) for key in ("status", "reason", "output")},
                "review_findings": ((final or {}).get("review") or {}).get("findings") or []}
         parts += ["An earlier plan was carried out in part. These Tasks are finished, their changes are in the workspace and they stay as they are: " + json.dumps(kept, ensure_ascii=False),

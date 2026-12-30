@@ -130,6 +130,7 @@ class _Together:
     def __init__(self, runner):
         from .orchestrator import Orchestrator
         self.runner = Orchestrator(runner.store, runner.providers, queue_checks=True)
+        self.runner.control = lambda task, lease: "worker_stopped" if self.halted.is_set() else Orchestrator.control(self.runner, task, lease)
         self.thread, self.halted, self.fresh, self.error = None, threading.Event(), True, None
 
     def _work(self):

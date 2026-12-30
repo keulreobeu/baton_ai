@@ -184,7 +184,7 @@ Ctrl+C를 누르면 실행 중인 Task도 멈춘다. worker가 갑자기 꺼지�
  "assurance": "standard", "routing": {"approved": ["codex 모델이름 medium normal", "claude 모델이름 high normal"]}}
 ```
 
-1. 켜 둔 `baton worker --parallel 3`이 배정표의 `split` 역할 AI에게 나누기를 맡긴다. 직접 나누려면 요청에 `tasks` 목록을 적는다. 이때는 AI를 부르지 않는다.
+1. 켜 둔 `baton worker --parallel 3`이 배정표의 `split` 역할 AI에게 나누기를 맡긴다. 직접 나누려면 요청에 `tasks` 목록을 적는다. 이때는 AI를 부르지 않는다. 한 항목은 `{"name": "form", "objective": "...", "acceptance_criteria": ["AC1"], "role": "implement-local", "allowed_paths": ["src/form.py", "tests/test_form.py"], "depends_on": [], "validation": [{"argv": ["python", "-m", "unittest", "tests.test_form"], "acs": ["AC1"]}]}` 모양이다. 자료로 줄 파일은 `context_files`에 적는다.
 2. 나눈 계획이 `baton inbox`와 `baton dashboard`에 나온다. `accept_plan`으로 승인해야 Task가 등록되고 실행된다.
 3. 통과한 Task는 `codex/group-LOGIN` 브랜치에 커밋 하나씩 자동으로 모인다. 모을 때마다 이미 모은 Task의 검사도 함께 돌린다. 내 브랜치와 파일은 바뀌지 않는다.
 4. 모두 모이면 마지막 검사와 전체 검토를 거쳐 승인함에 한 번 나온다. `approve`는 모든 Task를 완료로 바꾼다. 병합은 직접 한다.
