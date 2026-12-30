@@ -15,10 +15,11 @@ from unittest.mock import patch
 from baton import managed_cli, parallel, rd
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
-from baton.isolation import git, prepare_worktree, process_alive
+from baton.isolation import prepare_worktree, process_alive
 from baton.managed import ManagedStore
 from baton.orchestrator import Orchestrator
 from baton.runtime import execution_lock
+from tests.repository import commit_fixture
 
 # Stands in for the start line of one run: the same command line, with an author that only waits and writes a file.
 FAKE = r'''
@@ -75,8 +76,7 @@ class ParallelFixture(unittest.TestCase):
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
         (self.root / "tests/test_value.py").write_text(CHECK % {"log": str(self.log), "seconds": self.check_seconds}, encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
-        git(self.root, "init", "-b", "main"); git(self.root, "config", "user.name", "Offline fixture"); git(self.root, "config", "user.email", "fixture@example.invalid")
-        git(self.root, "config", "core.autocrlf", "false"); git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         start = patch.object(parallel, "_START", FAKE % {"log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
         self.started = []
@@ -286,12 +286,12 @@ class ChecksTurnTests(ParallelFixture):
 
     def test_the_wait_is_recorded_and_is_not_the_tasks_time(self):
         with execution_lock(self.root, "checks", "repository"):
-            thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20); time.sleep(22)
+            thread, runner = self.queued(timeout_seconds=10, total_timeout_seconds=10); time.sleep(11)
         thread.join(60); row = self.store.get("A")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
-        self.assertLess(row["elapsed"], 20)
+        self.assertLess(row["elapsed"], 10)
         waited = [event for event in self.store.events("A") if event["kind"] == "checks_waited"]
-        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 20)
+        self.assertEqual(len(waited), 1); self.assertGreater(waited[0]["body"]["seconds"], 10)
 
     def test_pause_and_cancel_count_while_waiting(self):
         with execution_lock(self.root, "checks", "repository"):

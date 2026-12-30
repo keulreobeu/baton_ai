@@ -25,6 +25,7 @@ from baton.orchestrator import Orchestrator
 from baton.providers import PROVIDERS, check_provider, create_providers, listed
 from baton.subscription import strip_env
 from tests.fourth_ai import FOURTH
+from tests.repository import commit_fixture
 
 # Reads its plan, answers the login question, and otherwise prints the planned lines as the model run.
 FAKE = r'''import json, os, sys, time
@@ -190,10 +191,9 @@ class OtherContracts(Base):
 class Tasks(Base):
     def setUp(self):
         super().setUp()
-        git(self.root, "init", "-q"); git(self.root, "config", "user.email", "offline@example.invalid"); git(self.root, "config", "user.name", "Offline test")
         (self.root / "tests/test_value.py").write_text("import unittest\nclass V(unittest.TestCase):\n def test_v(self): pass\n", encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
-        git(self.root, "add", "."); git(self.root, "commit", "-q", "-m", "fixture")
+        commit_fixture(self.root, ("user.email", "offline@example.invalid"), ("user.name", "Offline test"))
         self.store, self.count = ManagedStore(self.root / ".local_runtime/harness-managed", self.root), 0
 
     def body(self, *authors, reviewers=(), **execution):

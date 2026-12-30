@@ -22,6 +22,7 @@ from baton.managed import ManagedStore, validate as validate_task
 from baton.managed_cli import main
 from baton.orchestrator import Orchestrator
 from tests import git_sites
+from tests.repository import commit_fixture
 
 EVALUATE = '''import json, os, sys, time
 from pathlib import Path
@@ -76,8 +77,7 @@ class RDTests(unittest.TestCase):
         (self.root / "model/value.txt").write_text("1.0", encoding="utf-8")
         (self.root / "bench/evaluate.py").write_text(EVALUATE, encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
-        git(self.root, "init"); git(self.root, "config", "user.email", "offline@example.invalid"); git(self.root, "config", "user.name", "Offline test")
-        git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        commit_fixture(self.root, ("user.email", "offline@example.invalid"), ("user.name", "Offline test"))
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         self.x, self.log = rd.Experiments(self.store), []
 
