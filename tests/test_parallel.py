@@ -51,7 +51,9 @@ sys.exit(managed_cli.main())
 CHECK = '''import json, os, time, unittest
 from value import value
 def note(what):
-    with open(os.path.join(%(log)r, str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
+    folder = os.getcwd()
+    while not os.path.isdir(os.path.join(folder, "log")): folder = os.path.dirname(folder)  # beside the repository; its path is not written here, so the fixture stays the same
+    with open(os.path.join(folder, "log", str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
 class ValueTests(unittest.TestCase):
     def test_value(self):
         note("start"); time.sleep(%(seconds)s); note("end")
@@ -75,7 +77,7 @@ class ParallelFixture(unittest.TestCase):
         self.home = Path(temp.name).resolve(); self.root = self.home / "repo"; self.log = self.home / "log"  # a file for each process: on Windows, appends of two processes can overwrite each other
         self.log.mkdir(); (self.root / "src").mkdir(parents=True); (self.root / "tests").mkdir()
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
-        (self.root / "tests/test_value.py").write_text(CHECK % {"log": str(self.log), "seconds": self.check_seconds}, encoding="utf-8")
+        (self.root / "tests/test_value.py").write_text(CHECK % {"seconds": self.check_seconds}, encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
         commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)

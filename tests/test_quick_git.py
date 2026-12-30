@@ -14,7 +14,12 @@ from tests.repository import commit_fixture
 
 QUESTIONS = [(*quick_git.DIFF, "HEAD"), ("ls-files", "--others", "-z"), ("status", "--porcelain"), ("rev-parse", "HEAD"), ("rev-parse", "--is-inside-work-tree"), ("rev-parse", "--git-common-dir"),
              ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"),
-             ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel")]
+             ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"),
+             ("rev-parse", "--verify", "HEAD^{commit}"), ("rev-parse", "--git-path", "index"), ("ls-files", "-z"), ("ls-files", "--stage", "-z"), ("ls-tree", "-r", "HEAD"),
+             ("ls-files", "--others", "--exclude-standard", "-z"), ("ls-files", "-co", "--exclude-standard", "-z")]
+
+ABOUT_FILES = [QUESTIONS[0], QUESTIONS[1], QUESTIONS[2], ("ls-files", "--stage", "-z"), ("ls-tree", "-r", "HEAD")]
+EVERYTHING = {"nothing", "names", "ignored file", "staged new file", "removed from the index only", "a commit on top"}  # the rest of the questions is not about the contents
 
 
 def git(root, *args, **options):
@@ -69,6 +74,13 @@ CASES = {
     "names": (both(write("한글 이름.txt", b"1"), write("'q'.txt", b"1")), both(write("한글 이름.txt", b"2"), write("새 파일.txt", b"")), True),
     "crlf on disk": (nothing, write("a.txt", b"one\r\ntwo\r\n"), None), "crlf and an edit": (nothing, write("a.txt", b"one\r\nTWO\r\n"), True),
     "crlf in the commit": (write("c.txt", b"x\r\ny\r\n"), edit, None), "lone cr": (nothing, write("a.txt", b"one\rtwo\r\n"), True),
+    "crlf that the index has too": (write("c.txt", b"x\r\ny\r\n"), again("c.txt"), True), "some lines crlf": (nothing, write("a.txt", b"one\r\ntwo\n"), True),
+    "crlf and a control character": (write("c.txt", b"x\1\ny\n"), write("c.txt", b"x\1\r\ny\r\n"), None), "crlf after a cr": (write("c.txt", b"x\r\ny\n"), write("c.txt", b"x\r\r\ny\r\n"), None),
+    "crlf from before the setting": (both(write("c.txt", b"x\r\ny\r\n"), run("config", "core.autocrlf", "true")), run("config", "core.autocrlf", "false"), None),
+    "crlf staged, lf in the commit": (nothing, both(run("config", "core.autocrlf", "false"), write("a.txt", b"one\r\ntwo\r\n"), run("add", "a.txt"), run("config", "core.autocrlf", "true"), again("a.txt")), None),
+    "safe line endings": (run("config", "core.safecrlf", "false"), write("a.txt", b"one\r\ntwo\r\n"), False), "input only": (run("config", "core.autocrlf", "input"), write("a.txt", b"one\r\ntwo\r\n"), True),
+    "no setting here": (run("config", "--unset", "core.autocrlf"), write("a.txt", b"one\r\ntwo\r\n"), None),
+    "edit and delete": (write("sub/c.txt", b"c\n"), both(edit, gone("sub/c.txt")), True), "project file": (write("pyproject.toml", b"[project]\n"), nothing, True),
     "binary": (write("z.bin", b"\0\r\n\1"), write("z.bin", b"\0\n\1"), None),
     "binary, times only": (write("z.bin", b"\0png\n"), again("z.bin"), False),
     "binary by rule, times only": (both(write(".gitattributes", b"*.lock binary\n"), write("z.lock", b"1\n")), again("z.lock"), False),
@@ -111,14 +123,15 @@ class QuickGitTests(unittest.TestCase):
         if len(words) > 1 and "dir" in words[-1] + words[1] or "--show-toplevel" in words: return [(self.where / os.fsdecode(line)).resolve() for line in out.splitlines()]
         return out
 
-    def compare(self, root):
+    def compare(self, root, questions=QUESTIONS):
         """{question: answered without Git}; every answer given must be Git's."""
         self.where, given = root, {}
-        for words in QUESTIONS:
+        for words in (*questions, ("ls-tree", "--name-only", git(root, "rev-parse", "HEAD").decode().strip(), "--", "pyproject.toml")):
             try: mine = quick_git.answer(root, words)
             except quick_git.AskGit: given[words] = False; continue
             given[words] = True
             mine, real = self.plain(words, mine), self.plain(words, git(root, *words))
+            if self.unseen and words[0] == "status" and not real: self.assertIn(mine, (b"", b" M b.txt\n")); continue
             if self.unseen and "diff" in words and not real: self.assertIn(mine, ([], [b"b.txt"])); continue
             self.assertEqual(mine, real, words)
         return given
@@ -129,7 +142,8 @@ class QuickGitTests(unittest.TestCase):
             with self.subTest(case=name, autocrlf=converts):
                 root = self.repository(f"{converts}{number}", before, converts)
                 if linked: git(root, "worktree", "add", "--detach", str(self.temp / f"tree{number}")); root = self.temp / f"tree{number}"
-                self.compare(root); time.sleep(0.02); after(root); given = self.compare(root)
+                some = QUESTIONS if name in EVERYTHING else ABOUT_FILES
+                self.compare(root, some[:1]); time.sleep(0.02); after(root); given = self.compare(root, some)
                 if converts == "false" and expected is not None: self.assertEqual(given[QUESTIONS[0]], expected)
 
     def test_every_answer_is_gits_own(self): self.check("false")
@@ -138,7 +152,7 @@ class QuickGitTests(unittest.TestCase):
 
     def test_other_questions_settings_and_places_go_to_git(self):
         root = self.repository("r", nothing)
-        for words in (("rev-parse", "HEAD^"), ("rev-parse", "--show-prefix"), ("status",), ("ls-files", "-z"), ("add", "."), (*quick_git.DIFF, "main"), ()):
+        for words in (("rev-parse", "HEAD^"), ("rev-parse", "--show-prefix"), ("status",), ("ls-files", "-s"), ("ls-tree", "-r", "HEAD^"), ("rev-parse", "--verify", "HEAD^{tree}"), ("add", "."), (*quick_git.DIFF, "main"), ()):
             with self.subTest(words=words), self.assertRaises(quick_git.AskGit): quick_git.answer(root, words)
         for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_COUNT"):
             with self.subTest(name=name), patch.dict(os.environ, {name: "1"}), self.assertRaises(quick_git.AskGit): quick_git.answer(root, ("rev-parse", "HEAD"))
@@ -146,6 +160,84 @@ class QuickGitTests(unittest.TestCase):
         with self.assertRaises((quick_git.AskGit, OSError)): quick_git.answer(root / "sub", ("rev-parse", "HEAD"))
         broken = lambda: quick_git.run(["git", "-C", str(root / "sub/none"), "rev-parse", "HEAD"], capture_output=True)
         self.assertNotEqual(broken().returncode, 0)
+
+    def test_a_folder_without_a_repository_and_a_commit_of_another_one(self):
+        words = ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+        ask = lambda run, root, *words, **more: run(["git", "-C", str(root), *words], capture_output=True, **more)
+        (self.temp / "sub").mkdir()
+        with patch.object(quick_git, "real_run", side_effect=AssertionError): mine = ask(quick_git.run, self.temp / "sub", *words)
+        real = ask(quick_git.real_run, self.temp / "sub", *words)
+        self.assertEqual((mine.returncode, mine.stdout, mine.stderr[:27]), (real.returncode, real.stdout, real.stderr[:27]))
+        with self.assertRaises(subprocess.CalledProcessError): ask(quick_git.run, self.temp / "sub", *words, check=True)
+        self.assertNotEqual(ask(quick_git.run, self.temp / "none", *words).returncode, 0)
+        root, other = self.repository("r", nothing), self.repository("o", write("n.txt", b"1")); (root / "sub").mkdir(); (root / "a.txt").write_bytes(b"2")
+        self.assertEqual(ask(quick_git.run, root / "sub", *words).stdout, git(root / "sub", *words))  # inside a repository, and in a bare one
+        git(self.temp, "init", "-q", "--bare", "bare"); self.assertEqual(ask(quick_git.run, self.temp / "bare", *words).stdout, git(self.temp / "bare", *words))
+        commit = git(other, "rev-parse", "HEAD").decode().strip(); ask(quick_git.run, other, *quick_git.DIFF, commit)
+        self.assertNotEqual(ask(quick_git.run, root, *quick_git.DIFF, commit).returncode, 0)
+
+    def test_line_endings_follow_the_users_own_settings(self):
+        root = self.repository("r", nothing); git(root, "config", "--unset", "core.autocrlf"); write("a.txt", b"one\r\ntwo\r\n")(root)
+        for number, (settings, rules, answered) in enumerate((("", "", True), ("[core]\n\tautocrlf = true\n", "", True), ("[core]\n\tautocrlf = input\n", "", True), ("[core]\n\tautocrlf = 1\n", "", False),
+                ("[include]\n\tpath = more\n", "", False), ("[core]\n\tattributesfile = ~/rules\n", "", False), ("", "*.txt text\n", False), ("", "*.png -diff\n", True))):
+            home = self.temp / f"home{number}"; (home / ".config/git").mkdir(parents=True); (home / ".gitconfig").write_text(settings, encoding="utf-8")
+            (home / ".config/git/attributes").write_text(rules, encoding="utf-8")
+            with self.subTest(settings=settings, rules=rules), patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+                os.environ.pop("XDG_CONFIG_HOME", None); self.unseen = False
+                self.assertEqual(self.compare(root)[QUESTIONS[0]], answered)
+
+    def worktrees(self, before=nothing, converts="false"):
+        """The same repository twice: worktrees `n` of Git, and `n` made here."""
+        root = self.repository("r", before, converts)
+        places = [self.temp / kind / "deep/n" for kind in ("git", "here", "first")]
+        git(root, "worktree", "add", "--detach", str(places[0]), "HEAD")
+        return root, *places
+
+    def test_a_worktree_made_here_is_one_that_git_would_make(self):
+        rules = both(write("sub/run.sh", b"x\r\ny\n"), lambda root: (root / "sub/run.sh").chmod(0o755), write("e.txt", b"1\n2\n"), write(".gitattributes", b"e.txt text eol=crlf\n"))
+        for converts in ("false", "true"):
+            with self.subTest(autocrlf=converts), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp, patch.object(self, "temp", Path(temp).resolve()):
+                root, made, here, first = self.worktrees(rules, converts); common = root / ".git/worktrees"
+                commit = git(root, "rev-parse", "HEAD").decode().strip(); add = lambda place: quick_git.run(["git", "-C", str(root), "worktree", "add", "--detach", str(place), commit], capture_output=True, check=True)
+                self.assertRaises(quick_git.AskGit, quick_git.write, root, ("worktree", "add", "--detach", str(first), commit))  # the name `n` is in use
+                git(root, "worktree", "remove", "--force", "--force", str(made)); add(first); git(root, "worktree", "remove", "--force", "--force", str(first))
+                files, calls = [], []; quick_git._outside_values(root)
+                for place in (made, here):
+                    with patch.object(quick_git, "real_run", side_effect=AssertionError) if place is here else patch.dict(quick_git._checkouts, clear=True): out = add(place).stdout
+                    git(place, "diff-files", "--quiet"); self.assertEqual(git(place, "status", "--porcelain"), b"")  # its record of the files is right as it is
+                    listed = [git(root, "worktree", "list", "--porcelain").replace(os.fsencode(place.as_posix()), b""), git(place, "ls-files", "--stage"), git(place, "rev-parse", "HEAD", "--is-inside-work-tree")]
+                    files.append({str(path.relative_to(place)): (path.read_bytes(), path.stat().st_mode) for path in place.rglob("*") if path.is_file() and path.name != ".git"})
+                    calls.append([out, *listed, sorted(path.relative_to(common).as_posix() for path in common.rglob("*"))]); git(root, "fsck", "--strict")
+                    write("sub/run.sh", b"changed")(place); write("new/n.txt", b"1")(place)
+                    done = quick_git.write(root, ("worktree", "remove", "--force", "--force", str(place))); self.assertEqual((done.returncode, done.stdout), (0, b""))
+                    self.assertFalse(place.exists() or common.exists()); self.assertEqual(git(root, "worktree", "list", "--porcelain").count(b"worktree "), 1); git(root, "worktree", "prune", "-v")
+                self.assertEqual(files[0], files[1]); self.assertEqual(calls[0], calls[1])
+
+    def test_a_worktree_that_is_not_plain_goes_to_git(self):
+        root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made))
+        add = lambda place, base="HEAD": quick_git.write(root, ("worktree", "add", "--detach", str(place), base)); remove = lambda place: quick_git.write(root, ("worktree", "remove", "--force", "--force", str(place)))
+        add(first); remove(first); add(here)
+        refused = lambda act, *args: self.assertRaises((quick_git.AskGit, OSError), act, *args)
+        refused(add, here); refused(add, made); refused(add, self.temp / "x", "0" * 40); refused(add, self.temp / "x", "main"); refused(add, Path("x")); refused(remove, root); refused(remove, self.temp / "none")
+        refused(quick_git.write, here, ("worktree", "remove", "--force", "--force", str(here)))
+        (here / "sub").mkdir(); git(here / "sub", "init", "-q"); refused(remove, here); self.assertTrue((here / "a.txt").is_file())
+        (root / ".git/hooks").mkdir(exist_ok=True); write(".git/hooks/post-checkout", b"#!/bin/sh\n")(root); refused(add, self.temp / "x")
+        other = self.repository("o", write("o.txt", b"")); theirs = self.temp / "theirs"; git(other, "worktree", "add", "--detach", str(theirs)); refused(remove, theirs)
+        with patch.dict(os.environ, {"GIT_DIR": "x"}): refused(add, self.temp / "x")
+
+    def test_a_worktree_that_cannot_be_written_leaves_nothing(self):
+        root, made, here, first = self.worktrees(); git(root, "worktree", "remove", "--force", str(made)); words = ("worktree", "add", "--detach")
+        quick_git.write(root, (*words, str(first), "HEAD")); git(root, "worktree", "remove", "--force", str(first))
+        with patch.object(quick_git, "restat", side_effect=OSError), self.assertRaises(OSError): quick_git.write(root, (*words, str(here), "HEAD"))
+        self.assertFalse(here.exists() or (root / ".git/worktrees/n").exists())
+
+    def test_the_call_itself_must_be_plain(self):
+        root = self.repository("r", nothing); words = ["-C", str(root), "rev-parse", "HEAD"]; head = git(root, "rev-parse", "HEAD")
+        plain = {"capture_output": True, "env": {**os.environ, "GIT_TERMINAL_PROMPT": "0"}}
+        with patch.object(quick_git, "real_run", side_effect=AssertionError):
+            self.assertEqual(quick_git.run(["git", "--no-optional-locks", *words], **plain).stdout, head)
+            for args, options in ((["git", *words], {**plain, "env": {**os.environ, "GIT_DIR": "x"}}), (["git", *words], {**plain, "cwd": "."}), (["git", *words], {}), (["git", "-c", "a.b=c", *words], plain)):
+                with self.subTest(args=args[1:3], options=sorted(options)), self.assertRaises(AssertionError): quick_git.run(args, **options)
 
     def test_a_commit_only_in_packed_refs_and_a_broken_index_go_to_git(self):
         root = self.repository("r", nothing); head = git(root, "rev-parse", "HEAD")

@@ -1,4 +1,4 @@
-"""VERIFY-LITE-001 AC-07: in a V1 only, answer eight read-only Git questions from the files instead of starting Git.
+"""VERIFY-LITE-001 AC-07: in a V1 only, answer some read-only Git questions from the files instead of starting Git.
 
 A process start is most of what these questions cost, and the fixtures ask them thousands of times. Whatever is not
 plain here (links, nested repositories, filters, staged conflicts, line endings that Git may convert, ...) goes to
@@ -9,23 +9,38 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
 
 FLAG = "BATON_V1_QUICK_GIT"
+BINARY = re.compile(rb"[^\t\n\x20-\x7e\x80-\xff]")  # Git counts such characters; one is enough here
 LIMIT = 400  # files; beyond that Git's own record of the files is the faster way
 DIFF = ("-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 FILES = (0o100644, 0o100755)
 # Any of these, or a setting in GIT_CONFIG_*, may change an answer.
 ELSEWHERE = re.compile(r"GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|CONFIG.*|ATTR.*|NAMESPACE)", re.I)
+PLAIN = re.compile(r"[A-Za-z0-9_./-]+")  # names that Git prints without quotes
+NO_REPOSITORY = b"fatal: not a git repository (or any of the parent directories): .git\n"
 real_run = subprocess.run
-_trees = {}
+_trees, _outside, _checkouts = {}, {}, {}
 
 
 class AskGit(Exception):
     """Only the real Git knows."""
+
+
+class NoRepository(Exception):
+    """Git finds no repository here."""
+
+
+def _nowhere(root):
+    """Whether Git would find neither a repository nor a bare one, from `root` up."""
+    here = root.resolve(strict=True)
+    if not here.is_dir(): raise AskGit("no folder")
+    return not any(os.path.lexists(folder / name) for folder in (here, *here.parents, *root.absolute().parents) for name in (".git", "HEAD", "objects", "refs"))
 
 
 def _read(path):
@@ -82,6 +97,19 @@ def _index(own):
     return found, (own / "index").stat().st_mtime_ns
 
 
+def restat(root, index):
+    """Give `index`, of the same files as those in `root`, the times and sizes of these files, as `git update-index --refresh` does."""
+    data = bytearray(index); count, at = struct.unpack(">I", data[8:12])[0], 12
+    if data[:8] != b"DIRC\0\0\0\2": raise AskGit("index")
+    for _ in range(count):
+        end = data.index(b"\0", at + 62); info = os.stat(root / data[at + 62:end].decode("utf-8")); few = lambda number: number & 0xFFFFFFFF
+        times = few(info.st_ctime_ns // 10**9), info.st_ctime_ns % 10**9, few(info.st_mtime_ns // 10**9), info.st_mtime_ns % 10**9
+        data[at:at + 24] = struct.pack(">6I", *times, *((0, 0) if os.name == "nt" else (few(info.st_dev), few(info.st_ino))))
+        data[at + 28:at + 40] = struct.pack(">3I", *((0, 0) if os.name == "nt" else (few(info.st_uid), few(info.st_gid))), few(info.st_size))
+        at += (end - at + 8) // 8 * 8
+    return bytes(data[:-20]) + hashlib.sha1(data[:-20]).digest()
+
+
 def _disk(root):
     files, left = {}, [(str(root), "")]
     while left:
@@ -100,9 +128,9 @@ def _disk(root):
 
 
 def _tree(root, common, commit):
-    """{name: (blob, mode)}. A commit never changes, so Git is asked once for each."""
-    key = str(common), commit
-    if key not in _trees:
+    """{name: (blob, mode)}. A commit is the same in every repository that has it, so Git is asked once for each."""
+    key = commit
+    if key not in _trees or not (common / "objects" / commit[:2] / commit[2:]).is_file():
         ran = real_run(["git", "-C", str(root), "ls-tree", "-r", "-z", commit], capture_output=True, timeout=60)
         if ran.returncode: raise AskGit("commit")
         tree = {}
@@ -117,6 +145,35 @@ def _one_spelling(*names):
     """On Windows one file can have two names that differ in case only."""
     every = set().union(*names)
     if len({name.casefold() for name in every}) != len(every): raise AskGit("case")
+
+
+def _user_files():
+    home = Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or "/"); xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "git"
+    return str(home), str(xdg), *map(_read, (home / ".gitconfig", xdg / "config", xdg / "attributes"))
+
+
+def _outside_values(root):
+    """core.autocrlf as set outside the repository, asked once for the same user files. Asks Git where more is set than that."""
+    key = _user_files()
+    if key not in _outside:
+        ask = lambda *words: real_run(["git", "-C", str(root), *words], capture_output=True, timeout=60)
+        said = [row.split(None, 2) for row in ask("config", "--show-scope", "--get-regexp", r"^(core\.(autocrlf|safecrlf|attributesfile|hookspath)|include.*|worktree\..*)").stdout.decode("utf-8").lower().splitlines()]
+        said = [row[1:] for row in said if row[0] != "local"]
+        rules = [ask("var", name) for name in ("GIT_ATTR_SYSTEM", "GIT_ATTR_GLOBAL")]
+        plain = all(one.returncode == 0 and not re.search(rb"text|eol|crlf|binary|filter|ident|encoding|\[attr\]", _read(Path(os.fsdecode(one.stdout).strip()))) for one in rules)
+        _outside[key] = [row[1] for row in said] if plain and all(len(row) == 2 and row[0] == "core.autocrlf" for row in said) else None
+    if _outside[key] is None: raise AskGit("settings outside")
+    return _outside[key]
+
+
+def _converts(root, common):
+    """Whether Git stores the lines of a text file with LF, where no attribute says anything about it."""
+    settings = _read(common / "config").lower().replace(b"\r", b"")
+    here = re.findall(rb"(?m)^\s*autocrlf = (\w+)$", settings)
+    if len(here) != settings.count(b"crlf") or len(here) > 1: raise AskGit("line ending settings")
+    value = ([*_outside_values(root), *(one.decode() for one in here)] or ["false"])[-1]
+    if value not in ("true", "false", "input"): raise AskGit("line ending settings")
+    return value != "false"
 
 
 def _blob(data): return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
@@ -141,52 +198,134 @@ def _changed(root, places, commit, *, status=False):
         (blob, mode), (listed, listed_mode, seen) = tree[name], index[name]
         if (bool(info.st_mode & 0o100) if modes else listed_mode == 0o100755) != (mode == 0o100755): names.add(name); continue
         now = (info.st_mtime_ns // 10**9 & 0xFFFFFFFF, info.st_mtime_ns % 10**9, info.st_size & 0xFFFFFFFF, info.st_ctime_ns // 10**9 & 0xFFFFFFFF, info.st_ctime_ns % 10**9)
+        lines = data.replace(b"\r\n", b"\n")
+        same = _blob(data) == blob
+        if not same and (lines == data or _blob(lines) != blob): names.add(name); continue
         if status and seen[2] != now[2]: raise AskGit("size")  # `git status` stops at the size, whatever the content
-        returns = b"\r\n" in data
-        if _blob(data) == blob:
-            # `git diff` lists a binary file whose times alone are new.
-            if seen != now and (b"\0" in data or re.search(rb"binary|diff", rules)): raise AskGit("binary")
-            if not returns: continue
-        elif not returns or _blob(data.replace(b"\r\n", b"\n")) != blob: names.add(name); continue
-        # Only line endings can differ, and settings outside the repository take part in that. Git's own record settles it.
+        # `git diff` lists a binary file whose times alone are new.
+        if seen != now and (re.search(BINARY, lines) or re.search(rb"binary|diff", rules)): raise AskGit("binary")
+        if lines == data: continue
+        # Only line endings can differ. Git leaves them alone in a file that has them in the index too.
         if re.search(rb"text|eol|crlf|binary", rules): raise AskGit("line ending rules")
-        if listed != blob or seen != now or info.st_mtime_ns >= listed_at: raise AskGit("line endings")
+        if listed != blob: raise AskGit("line endings")
+        if same or _converts(root, common): continue
+        if seen == now: raise AskGit("line endings")  # Git does not look into the file
+        names.add(name)
     return names, index, disk, tree
+
+
+def _remove_tree(folder):
+    for item in sorted(folder.iterdir(), key=lambda item: item.name == ".git"):  # its `.git` last: until then Git still knows it
+        if item.is_dir(): shutil.rmtree(item)
+        else: item.chmod(0o600); item.unlink()
+    folder.rmdir()
+
+
+def _add_worktree(root, target, base):
+    """The first worktree of a commit is made by Git. The next ones, with the same settings, get the same files."""
+    own, common, _ = _places(root); commit = _head(own) if base == "HEAD" else base
+    if own != common or not COMMIT.fullmatch(commit) or not target.is_absolute() or os.path.lexists(target): raise AskGit("worktree")
+    if not (common / "objects" / commit[:2] / commit[2:]).is_file(): raise AskGit("commit")
+    if any(item.suffix != ".sample" for item in (common / "hooks").glob("*")): raise AskGit("hooks")
+    key = commit, _read(common / "config"), _read(common / "info/attributes"), _user_files()
+    admin = common / "worktrees" / target.name
+    if os.path.lexists(admin): raise AskGit("name in use")
+    lines = lambda: {"gitdir": (target.resolve() / ".git").as_posix() + "\n", "pointer": "gitdir: " + admin.resolve().as_posix() + "\n"}
+    if key not in _checkouts:
+        done = real_run(["git", "-C", str(root), "worktree", "add", "--detach", str(target), base], capture_output=True, timeout=60)
+        if done.returncode == 0:
+            files = {name: (path.read_bytes(), path.stat().st_mode) for name, path in _disk(target).items()}
+            kept = {name: path.read_bytes() for name, path in _disk(admin).items()}
+            if kept.pop("gitdir", b"").decode() == lines()["gitdir"] and (target / ".git").read_text(encoding="utf-8") == lines()["pointer"] and kept.keys() == {"HEAD", "ORIG_HEAD", "commondir", "index", "logs/HEAD"}:
+                _index(admin); _checkouts[key] = files, kept, done.stdout
+        return done
+    _outside_values(root); files, kept, out = _checkouts[key]
+    try:
+        (admin / "logs").mkdir(parents=True); (admin / "locked").write_bytes(b"initializing"); target.mkdir(parents=True)
+        (admin / "gitdir").write_bytes(lines()["gitdir"].encode()); (target / ".git").write_bytes(lines()["pointer"].encode())
+        for name, (data, mode) in files.items():
+            (target / name).parent.mkdir(parents=True, exist_ok=True); (target / name).write_bytes(data)
+            if os.name != "nt": (target / name).chmod(mode)
+        for name, data in kept.items(): (admin / name).write_bytes(restat(target, data) if name == "index" else data)
+        (admin / "locked").unlink()
+    except BaseException: shutil.rmtree(target, ignore_errors=True); shutil.rmtree(admin, ignore_errors=True); raise
+    return subprocess.CompletedProcess(None, 0, out, b"")
+
+
+def _remove_worktree(root, target):
+    own, common, _ = _places(root); there, shared, _ = _places(target)
+    if own != common or shared.resolve() != common.resolve() or there.parent != common.resolve() / "worktrees": raise AskGit("worktree")
+    if (there / "gitdir").read_text(encoding="utf-8").strip() != (target.resolve() / ".git").as_posix(): raise AskGit("moved")
+    _disk(target)  # no links, no nested repositories
+    _remove_tree(target); shutil.rmtree(there)
+    try: there.parent.rmdir()
+    except OSError: pass  # others are left
+    return subprocess.CompletedProcess(None, 0, b"", b"")
+
+
+def write(root, words):
+    """The two commands that change something: a disposable worktree comes and goes for each Task and each review."""
+    if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
+    if words[:3] == ("worktree", "add", "--detach") and len(words) == 5: return _add_worktree(Path(root), Path(words[3]), words[4])
+    if words[:4] == ("worktree", "remove", "--force", "--force") and len(words) == 5: return _remove_worktree(Path(root), Path(words[4]))
+    raise AskGit("command")
 
 
 def answer(root, words):
     """What Git would print, as bytes, or AskGit."""
     root = Path(root)
     if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
+    if words[:2] == ("rev-parse", "--path-format=absolute") and _nowhere(root): raise NoRepository
     places = own, common, _ = _places(root)
-    if words == ("rev-parse", "HEAD"): return _head(own).encode() + b"\n"
+    if words in (("rev-parse", "HEAD"), ("rev-parse", "--verify", "HEAD^{commit}")): return _head(own).encode() + b"\n"
     if words == ("rev-parse", "--is-inside-work-tree"): return b"true\n"
+    if words == ("rev-parse", "--git-path", "index") and own == root / ".git": return b".git/index\n"
     if words[:1] == ("rev-parse",):
         kinds = {"--git-dir": own, "--git-common-dir": common, "--show-toplevel": root}
         asked = words[2:] if words[1:2] == ("--path-format=absolute",) else words[1:] if words == ("rev-parse", "--git-common-dir") else ()
         if not asked or not set(asked) <= kinds.keys(): raise AskGit("command")
         return b"".join(os.fsencode(kinds[one].resolve().as_posix()) + b"\n" for one in asked)
-    if words == ("ls-files", "--others", "-z"):
-        index, _ = _index(own); disk = _disk(root); _one_spelling(disk, index)
-        return b"".join(name.encode() + b"\0" for name in sorted(disk.keys() - index.keys()))
+    if words == ("ls-files", "-z"): return b"".join(name.encode() + b"\0" for name in _index(own)[0])
+    if words == ("ls-files", "--stage", "-z"): return b"".join(b"%o %s 0\t%s\0" % (mode, blob.encode(), name.encode()) for name, (blob, mode, _) in _index(own)[0].items())
+    if words in (("ls-files", "--others", "-z"), ("ls-files", "--others", "--exclude-standard", "-z"), ("ls-files", "-co", "--exclude-standard", "-z")):
+        index, _ = _index(own); disk = _disk(root); _one_spelling(disk, index); new = disk.keys() - index.keys()
+        if new and "--exclude-standard" in words: raise AskGit("ignored or not")
+        return b"".join(name.encode() + b"\0" for name in (index if "-co" in words else sorted(new)))
+    if words == ("ls-tree", "-r", "HEAD") or words[:2] == ("ls-tree", "--name-only") and words[3:] == ("--", "pyproject.toml") and COMMIT.fullmatch(words[2]):
+        tree = _tree(root, common, _head(own) if words[1] == "-r" else words[2])
+        if not all(map(PLAIN.fullmatch, tree)): raise AskGit("names")
+        if words[1] == "-r": return b"".join(b"%o blob %s\t%s\n" % (mode, blob.encode(), name.encode()) for name, (blob, mode) in tree.items())
+        if any(name.startswith("pyproject.toml/") for name in tree): raise AskGit("folder")
+        return b"pyproject.toml\n" if "pyproject.toml" in tree else b""
     if words[:-1] == DIFF and (words[-1] == "HEAD" or COMMIT.fullmatch(words[-1])):
         names = _changed(root, places, _head(own) if words[-1] == "HEAD" else words[-1])[0]
         return b"".join(b"0\t0\t" + name.encode() + b"\0" for name in sorted(names))
     if words == ("status", "--porcelain"):
         names, index, disk, tree = _changed(root, places, _head(own), status=True)
-        if names or disk.keys() - index.keys() or {name: one[:2] for name, one in index.items()} != tree: raise AskGit("not clean")
-        return b""
+        if disk.keys() - index.keys() or {name: one[:2] for name, one in index.items()} != tree or not all(map(PLAIN.fullmatch, names)): raise AskGit("new or staged")
+        return b"".join(b" %s %s\n" % (b"M" if name in disk else b"D", name.encode()) for name in sorted(names))
     raise AskGit("command")
+
+
+def _question(args, options):
+    """(folder, the words after it), or None for a call that is no plain question."""
+    if not isinstance(args, list) or not options.get("capture_output") or not options.keys() <= {"capture_output", "timeout", "check", "env"}: return None
+    if options.get("env") is not None and {**options["env"], "GIT_TERMINAL_PROMPT": ""} != {**os.environ, "GIT_TERMINAL_PROMPT": ""}: return None
+    args = [args[0], *args[2:]] if args[1:2] == ["--no-optional-locks"] else args
+    return (args[2], tuple(args[3:])) if args[:2] == ["git", "-C"] else None
 
 
 def run(*popenargs, **options):
     args = popenargs[0] if len(popenargs) == 1 else None
-    if isinstance(args, list) and args[:2] == ["git", "-C"] and options.keys() <= {"capture_output", "timeout", "check"} and options.get("capture_output"):
-        try: out = answer(args[2], tuple(args[3:]))
-        except (AskGit, OSError, ValueError, IndexError, struct.error): pass
-        else:
+    if (asked := _question(args, options)):
+        try:
+            if asked[1][:1] == ("worktree",): done = write(*asked); done.args = args
+            else: done = subprocess.CompletedProcess(args, 0, answer(*asked), b"")
+        except NoRepository: done = subprocess.CompletedProcess(args, 128, b"", NO_REPOSITORY)
+        except (AskGit, OSError, ValueError, IndexError, struct.error): done = None
+        if done and not (done.returncode and options.get("check")):
             sys.audit("subprocess.Popen", "git", args, None, None)  # tests/git_sites.py counts the question as before
-            return subprocess.CompletedProcess(args, 0, out, b"")
+            return done
     return real_run(*popenargs, **options)
 
 

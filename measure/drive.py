@@ -1,6 +1,6 @@
 """drive.py <tree> <label>: four profile shards at once, then a summary. Measurement only."""
-import os,subprocess,sys,pathlib
-tree,label=sys.argv[1:]; here=pathlib.Path(__file__).resolve().parent; out=pathlib.Path(os.environ.get('RUNNER_TEMP','/tmp'))/label; out.mkdir(exist_ok=True)
+import tempfile,os,subprocess,sys,pathlib
+tree,label=sys.argv[1:]; here=pathlib.Path(__file__).resolve().parent; out=pathlib.Path(os.environ.get('RUNNER_TEMP') or tempfile.gettempdir())/label; out.mkdir(exist_ok=True)
 sys.path[:0]=[str(pathlib.Path(tree).resolve())]
 from scripts.verify_environment import prepare_git_path
 prepare_git_path()
