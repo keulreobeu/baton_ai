@@ -7,12 +7,12 @@ status = "in_progress"
 owner = "Claude Code"
 level = 1
 specs = ["docs/specs/SDD-001.md"]
-scope = ["tests/test_contracts.py", "docs/tasks/TASK-SELECT-RUN-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/execution.py", "tests/test_run_contract.py", "tests/test_contracts.py", "docs/tasks/TASK-SELECT-RUN-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 
 [[verification]]
 command = "사용자 PC에서 첫 실제 실행"
-result = "not_run"
+result = "failed"
 evidence = "docs/tasks/TASK-SELECT-RUN-001.md"
 acs = ["SDD-001-AC-06", "SDD-001-AC-08"]
 ```
@@ -24,11 +24,18 @@ Route C, L1. 배정표의 역할 `unit-fixtures`로 작은 단위 테스트 하�
 
 ## 작업
 
-`src/baton/contracts.py`의 경로와 이름 검사 함수에 직접 확인하는 테스트 `tests/test_contracts.py`를 더한다. 제품 코드는 고치지 않는다.
+`src/baton/contracts.py`의 경로와 이름 검사 함수에 직접 확인하는 테스트 `tests/test_contracts.py`를 더한다. 맡긴 작업은 제품 코드를 고치지 않는다.
+실행하며 찾은 BATON의 결함은 이 Task에서 사람 쪽 작업으로 고친다.
 
 ## 관리 기록
 
-실행한 뒤 적는다.
+| 실행 | 결과 |
+|---|---|
+| SELECT-RUN-1, 2026-12-30 | AI를 부르기 전에 `unsafe_payload`로 멈춤. 첨부한 `contracts.py`의 비밀값 검사 규칙(`SECRET = …`)을 비밀값으로 잘못 봄. 미리보기와 등록은 이를 알리지 않음. 첨부를 빼고 다시 등록 |
+| SELECT-RUN-1B, 같은 날 | 배정표대로 `gpt-6.1-terra` medium이 실행돼 2분 5초에 테스트 54줄을 씀(입력 520,725토큰 중 캐시 483,994, 출력 2,088). Codex가 작업 폴더에 직접 커밋해 `worktree_head_changed`로 멈췄고 검토는 시작하지 않음. Windows에서 Codex가 파일을 쓸 수 있음은 확인 |
+
+Codex가 커밋한 까닭은 저장소 `AGENTS.md`의 자동 커밋 규칙으로 보인다. Claude와 Antigravity에는 git을 쓰지 말라는 지시가 이미 있었지만 Codex에는 없었다.
+작성자로 실행하는 Codex에도 변경을 커밋하지 말라는 지시를 더했다(`execution.py`). HEAD가 바뀌면 멈추는 검사는 그대로다.
 
 ## 기록
 
