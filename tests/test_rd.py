@@ -133,6 +133,22 @@ class RDTests(unittest.TestCase):
         self.x.resume("EXP-1")
         self.assertEqual(rd.run(self.x, providers, "EXP-1", once=True, queue_checks=True)["result"]["baseline"], 1.0)
 
+    def test_a_run_killed_while_it_waits_is_not_charged_for_the_wait(self):
+        from baton import parallel
+        from baton.runtime import execution_lock
+        self.x.create(self.body()); providers = {"claude": Proposer(self.log, []), "codex": Critic(self.log)}
+        began = time.monotonic()
+        with (execution_lock(self.root, "checks", "repository"), patch.object(parallel, "RECORD_SECONDS", 1),
+              patch.object(parallel, "checks_turn", wraps=parallel.checks_turn) as turn):
+            thread = threading.Thread(target=rd.run, args=(self.x, providers, "EXP-1"), kwargs={"once": True, "queue_checks": True}); thread.start()
+            until = time.monotonic() + 60
+            while not turn.called and time.monotonic() < until: time.sleep(0.05)
+            time.sleep(6)
+            with patch.object(rd, "process_alive", return_value=False): self.x.control("EXP-1", "pause")  # as after a crash
+            total = time.monotonic() - began; thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertLess(self.x.get("EXP-1")["elapsed"], total - 3.5)
+
     def test_only_recorded_files_reach_the_evaluation(self):
         (self.root / "bench/metric.py").write_text("def read(text): return float(text)\n", encoding="utf-8")
         (self.root / "bench/data.txt").write_text("1", encoding="utf-8")

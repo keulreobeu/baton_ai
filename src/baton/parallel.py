@@ -28,6 +28,7 @@ STOP_SECONDS = 30  # how long Ctrl+C waits for the runs to record where they sto
 STALE_SECONDS = 24 * 3600
 POLL_SECONDS = 0.1
 TURN_SECONDS = 0.5
+RECORD_SECONDS = 30  # how much of a wait a run that dies meanwhile may lose
 
 
 # -- one set of tests at a time ------------------------------------------------

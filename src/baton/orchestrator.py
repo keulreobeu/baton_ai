@@ -911,7 +911,7 @@ class Orchestrator:
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         """The checks of one Task. A run of a parallel worker waits for its turn; stopped while waiting, it has no result."""
         if not self.queue_checks: return self._validate(task, tree, stop, stage=stage, target_base=target_base)
-        from .parallel import checks_turn
+        from .parallel import RECORD_SECONDS, checks_turn
         recorded = self.queued
         def record():
             nonlocal recorded
@@ -919,7 +919,7 @@ class Orchestrator:
             self.store.exclude_wait(task["task_id"], seconds)
         def waited(seconds):
             self.queued += seconds
-            if self.queued - recorded >= 30: record()  # a run that dies while waiting keeps what it recorded
+            if self.queued - recorded >= RECORD_SECONDS: record()  # a run that dies while waiting keeps what it recorded
         try:
             with checks_turn(self.store.root, stop, waited) as reason:
                 record()

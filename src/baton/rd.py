@@ -412,10 +412,15 @@ class _Run:
         workspace, _ = self.workspace({"workspace": str(source), "manifest": manifest})
         try:
             if not self.queue_checks: return self.score(workspace, manifest)
-            from .parallel import checks_turn
-            def waited(seconds): self.began += seconds  # PARALLEL-001: not the experiment's own time
+            from .parallel import RECORD_SECONDS, checks_turn
+            unsaved = 0.0
+            def waited(seconds):
+                nonlocal unsaved
+                self.began += seconds; unsaved += seconds  # PARALLEL-001: not the experiment's own time
+                if unsaved >= RECORD_SECONDS: self.save(); unsaved = 0.0  # so a run that dies while waiting is not charged for it
             with checks_turn(self.store.root, self.stop, waited):
                 self.check()
+                if unsaved: self.save()
                 return self.score(workspace, manifest)
         finally: self.drop(workspace)
 
