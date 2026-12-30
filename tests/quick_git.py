@@ -3,7 +3,7 @@
 A process start is most of what these questions cost, and the fixtures ask them thousands of times. Whatever is not
 plain here (links, nested repositories, filters, staged conflicts, line endings that Git may convert, ...) goes to
 the real Git, as does every other command. V2, V3 and the CI never use this, and tests/test_quick_git.py compares the
-answers with the real Git there. The product does not know about it.
+answers with the real Git there. All that the product does is set the flag for the tests of a V1.
 """
 import hashlib
 import os
@@ -44,8 +44,14 @@ def _places(root):
         common = Path(own, (own / "commondir").read_text(encoding="utf-8").strip()).resolve()
     if not (own / "HEAD").is_file() or not (common / "objects").is_dir(): raise AskGit("no repository")
     settings = _read(common / "config").lower() + _read(own / "config.worktree").lower()
-    if re.search(rb"include|objectformat|refstorage|worktreeconfig|attributesfile|fsmonitor|bare\s*=\s*true|worktree\s*=", settings): raise AskGit("settings")
-    return own, common, settings
+    if re.search(rb"include|extensions|attributesfile|fsmonitor|worktree\s*=", settings): raise AskGit("settings")
+    said = {}
+    for name in (b"bare", b"filemode"):  # as `git init` writes them, once; anything else needs Git's own reading
+        lines = re.findall(rb"(?m)^\s*" + name + rb" = (true|false)$", settings.replace(b"\r", b""))
+        if len(lines) != 1 or settings.count(name) != 1: raise AskGit("settings")
+        said[name] = lines[0] == b"true"
+    if said[b"bare"]: raise AskGit("bare")
+    return own, common, said[b"filemode"]
 
 
 def _head(own):
@@ -115,14 +121,15 @@ def _one_spelling(*names):
 def _blob(data): return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def _changed(root, places, commit):
+def _changed(root, places, commit, *, status=False):
     """The tracked names that `git diff <commit>` reports."""
-    own, common, settings = places
+    own, common, modes = places
     index, listed_at = _index(own); disk = _disk(root); tree = _tree(root, common, commit)
     _one_spelling(disk, index, tree)
     rules = b"\n".join([_read(disk[name]) for name in disk if name.rsplit("/", 1)[-1].lower() == ".gitattributes"] + [_read(common / "info/attributes")])
-    if re.search(rb"filter|ident|encoding|\[attr\]", rules): raise AskGit("attributes")
-    modes = os.name != "nt" and not re.search(rb"filemode\s*=\s*(false|no|off|0)", settings)
+    if re.search(rb"filter|ident|encoding|\[attr\]", rules) or any(name.rsplit("/", 1)[-1].lower() == ".gitattributes" for name in index.keys() - disk.keys()):
+        raise AskGit("attributes")
+    modes = modes and os.name != "nt"
     names = set()
     for name in index.keys() | tree.keys():
         if name not in index or name not in disk:
@@ -132,13 +139,16 @@ def _changed(root, places, commit):
         with open(disk[name], "rb") as stream: data = stream.read(); info = os.fstat(stream.fileno())
         (blob, mode), (listed, listed_mode, seen) = tree[name], index[name]
         if (bool(info.st_mode & 0o100) if modes else listed_mode == 0o100755) != (mode == 0o100755): names.add(name); continue
+        now = (info.st_mtime_ns // 10**9 & 0xFFFFFFFF, info.st_mtime_ns % 10**9, info.st_size & 0xFFFFFFFF, info.st_ctime_ns // 10**9 & 0xFFFFFFFF, info.st_ctime_ns % 10**9)
+        if status and seen[2] != now[2]: raise AskGit("size")  # `git status` stops at the size, whatever the content
         returns = b"\r\n" in data
         if _blob(data) == blob:
+            # `git diff` lists a binary file whose times alone are new.
+            if seen != now and (b"\0" in data or re.search(rb"binary|diff", rules)): raise AskGit("binary")
             if not returns: continue
         elif not returns or _blob(data.replace(b"\r\n", b"\n")) != blob: names.add(name); continue
         # Only line endings can differ, and settings outside the repository take part in that. Git's own record settles it.
         if re.search(rb"text|eol|crlf|binary", rules): raise AskGit("line ending rules")
-        now = (info.st_mtime_ns // 10**9 & 0xFFFFFFFF, info.st_mtime_ns % 10**9, info.st_size & 0xFFFFFFFF, info.st_ctime_ns // 10**9 & 0xFFFFFFFF, info.st_ctime_ns % 10**9)
         if listed != blob or seen != now or info.st_mtime_ns >= listed_at: raise AskGit("line endings")
     return names, index, disk, tree
 
@@ -162,7 +172,7 @@ def answer(root, words):
         names = _changed(root, places, _head(own) if words[-1] == "HEAD" else words[-1])[0]
         return b"".join(b"0\t0\t" + name.encode() + b"\0" for name in sorted(names))
     if words == ("status", "--porcelain"):
-        names, index, disk, tree = _changed(root, places, _head(own))
+        names, index, disk, tree = _changed(root, places, _head(own), status=True)
         if names or disk.keys() - index.keys() or {name: one[:2] for name, one in index.items()} != tree: raise AskGit("not clean")
         return b""
     raise AskGit("command")

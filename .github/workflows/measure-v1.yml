@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        temp: ['C:/t', 'D:/t', full]
+        temp: ['C:/t', check]
     defaults:
       run:
         shell: bash

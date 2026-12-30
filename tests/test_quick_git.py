@@ -26,6 +26,15 @@ def write(name, data):
     return act
 
 
+def append(name, data): return lambda root: (root / name).write_bytes((root / name).read_bytes() + data)
+
+
+def again(name):
+    """The same bytes, a second later: Git compares whole seconds on some systems."""
+    def act(root): info = (root / name).stat(); os.utime(root / name, ns=(info.st_atime_ns, info.st_mtime_ns + 2 * 10**9))
+    return act
+
+
 def run(*args): return lambda root: git(root, *args)
 
 
@@ -61,6 +70,12 @@ CASES = {
     "crlf on disk": (nothing, write("a.txt", b"one\r\ntwo\r\n"), None), "crlf and an edit": (nothing, write("a.txt", b"one\r\nTWO\r\n"), True),
     "crlf in the commit": (write("c.txt", b"x\r\ny\r\n"), edit, None), "lone cr": (nothing, write("a.txt", b"one\rtwo\r\n"), True),
     "binary": (write("z.bin", b"\0\r\n\1"), write("z.bin", b"\0\n\1"), None),
+    "binary, times only": (write("z.bin", b"\0png\n"), again("z.bin"), False),
+    "binary by rule, times only": (both(write(".gitattributes", b"*.lock binary\n"), write("z.lock", b"1\n")), again("z.lock"), False),
+    "crlf commit, lf on disk": (write("c.txt", b"x\r\ny\r\n"), write("c.txt", b"x\ny\n"), None),
+    "rules deleted": (both(write(".gitattributes", b"*.txt ident\n"), write("i.txt", b"$Id$\n")), both(gone(".gitattributes"), again("i.txt")), False),
+    "mode setting in a comment": (append(".git/config", b"# filemode = false\n"), lambda root: (root / "a.txt").chmod(0o755), False),
+    "mode setting in quotes": (append(".git/config", b'[core]\n\tfilemode = "false"\n'), lambda root: (root / "a.txt").chmod(0o755), False),
     "line ending rules": (write(".gitattributes", b"*.txt text eol=crlf\n"), write("a.txt", b"one\r\ntwo\r\n"), None),
     "rules added later": (write("c.txt", b"x\r\ny\r\n"), write(".gitattributes", b"c.txt text\n"), None),
     "filter": (both(write(".gitattributes", b"*.txt filter=up\n"), run("config", "filter.up.clean", "tr A-Z a-z")), write("a.txt", b"ONE\nTWO\n"), False),

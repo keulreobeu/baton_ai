@@ -1103,12 +1103,11 @@ class Orchestrator:
                 # are bounded by the Task's remaining total time, like the official V3.
                 timeout = max(0.05, total - (time.monotonic() - started))
                 longer = {"limit": total}  # the full suite can take more than an hour on a PC
-            overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"}
+            # The tests of a V1 may answer Git's plain questions from the files. All else always starts Git (VERIFY-LITE-001 AC-07).
+            overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1", "BATON_V1_QUICK_GIT": "1" if check.get("parallel") else "0"}
             if not check.get("recorded"):
                 return *run_process(argv, tree, "", timeout, stop_now,
                                     env_overrides=overrides, **longer), None
-            # A V1 may answer Git's plain questions from the files. V2 and V3 always start Git (VERIFY-LITE-001 AC-07).
-            overrides["BATON_V1_QUICK_GIT"] = "1" if check.get("parallel") else "0"
             overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
             record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
             try:
