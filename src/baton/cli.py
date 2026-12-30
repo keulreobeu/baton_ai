@@ -11,6 +11,36 @@ from .gateway import Gateway, MockProvider, Request
 from .state import Store
 
 
+# What happened and what to do next, for the person who reads the error of a `baton` command.
+ERROR_HELP = {
+    "request_file_not_found": "요청 파일을 찾을 수 없습니다. 파일 경로와 이름을 확인한 뒤 다시 실행해 주세요.",
+    "request_file_unreadable": "요청 파일을 읽을 수 없습니다. 폴더가 아닌 파일을 지정했는지, 읽기 권한이 있는지 확인해 주세요.",
+    "invalid_json_file": "요청 파일의 내용이 올바른 JSON이 아닙니다. JSON 문법을 고치고 UTF-8로 저장한 뒤 다시 실행해 주세요.",
+    "input_too_large": "요청 파일이 한도인 128,000바이트보다 큽니다. 내용을 줄이거나 여러 요청으로 나누어 주세요.",
+    "unknown_task": "그 이름의 Task가 없습니다. `baton tasks`로 등록된 이름을 확인해 주세요.",
+    "task_id_conflict": "같은 이름의 Task가 다른 내용으로 이미 등록되어 있습니다. `baton status`로 기존 Task를 확인하고, 새 작업이라면 task_id를 바꾸어 다시 등록해 주세요.",
+    "task_not_ready": "Task가 실행을 시작할 수 있는 상태가 아닙니다. `baton status`로 상태를 확인하고, 멈추었거나 실패한 Task라면 `baton resume`으로 다시 준비한 뒤 실행해 주세요.",
+    "task_cannot_resume": "이미 끝났거나 검토 또는 승인을 기다리는 Task라서 다시 시작할 수 없습니다. `baton status`로 상태를 확인하고, 기다리는 Task라면 `baton inbox`에서 필요한 결정을 확인해 주세요.",
+    "worker_busy": "다른 실행이 이 Task나 작업 폴더, 저장소를 사용하고 있어 지금은 진행할 수 없습니다. `baton status`로 상태를 확인하고 그 실행이 끝난 뒤 다시 시도하시되, 실행이 끊긴 것 같다면 Task를 실행한 방식(이 컴퓨터 또는 Orca)에 맞게 정리해 주세요.",
+    "worker_still_alive": "작업을 맡은 프로세스가 아직 살아 있는 것으로 보여 정리할 수 없습니다. 그 프로세스가 끝난 것을 확인한 뒤 다시 시도해 주세요.",
+    "recovery_confirmation_required": "이전 실행이 끝났다는 기록이 없어 확인이 필요합니다. 그 프로세스가 정말 끝났는지 확인한 뒤 `baton resume`에 `--recover-running`을 붙여 실행해 주세요.",
+    "execution_budget_exhausted": "Task에 정해 둔 실행 횟수나 전체 시간을 다 썼습니다. `baton report`로 지금까지의 결과를 확인하고, 더 필요하면 작업을 나누거나 한도를 조정해 새 task_id로 `baton create`를 실행해 주세요.",
+    "dependency_not_completed": "먼저 끝나야 하는 선행 Task가 아직 완료되지 않았습니다. `baton status`로 선행 Task를 확인해 완료한 뒤 다시 실행하시고, 선행 Task가 취소되었다면 의존 관계를 고쳐 새 Task로 등록해 주세요.",
+    "dependency_not_merged": "선행 Task의 변경이 이 Task가 사용할 코드에 아직 없습니다. 선행 Task의 브랜치를 이 Task의 작업 폴더(아직 없으면 현재 저장소)에 Git으로 병합한 뒤 다시 실행해 주세요.",
+    "validation_not_ready": "지금은 이 Task를 검증할 수 있는 상태가 아닙니다. 먼저 `baton status`로 상태를 확인하고, 아직 완료되거나 취소되지 않은 Task라면 작성을 마친 뒤 `baton validate`를 실행해 주세요.",
+    "approval_requires_validated_result": "지금은 이 Task를 승인할 수 있는 상태가 아닙니다. 먼저 `baton status`로 상태를 확인하고, 아직 완료되거나 취소되지 않은 Task라면 작성과 검증을 통과한 뒤 승인해 주세요.",
+    "related_tests_required": "승인에 필요한 관련 테스트를 통과한 기록이 없습니다. `baton validate`에 `--stage checkpoint`를 붙여 실행하고, 통과한 뒤 다시 승인해 주세요.",
+    "changes_since_validation": "검증한 뒤에 파일이나 Task의 상태가 바뀌어 그 검증 결과를 사용할 수 없습니다. `baton status`로 상태를 확인하고 바뀐 내용을 살펴본 뒤, 아직 완료되거나 취소되지 않은 Task라면 `baton validate`로 다시 검증해 주세요.",
+    "state_directory_must_be_local_runtime": "상태 폴더는 작업 폴더의 `.local_runtime` 안에 있어야 합니다. `--state-dir`을 그 안의 경로로 바꾸거나 빼고 다시 실행해 주세요.",
+    "invalid_input_or_storage": "입력 값이 올바르지 않거나 파일 또는 저장소를 읽고 쓰지 못했습니다. 요청 내용과 폴더 권한, 디스크 공간을 확인한 뒤 다시 실행해 주세요.",
+}
+
+
+def error_help(code):
+    """The Korean explanation of an error code, or None."""
+    return ERROR_HELP.get(code)
+
+
 def read_json(path):
     try:
         target = Path(path)

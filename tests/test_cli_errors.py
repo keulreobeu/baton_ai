@@ -50,7 +50,9 @@ class RequestFileErrorTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = managed_cli.main(["routing", "preview", "--request", str(self.path)], workspace=self.root)
         self.assertEqual(code, 2)
-        self.assertEqual(json.loads(out.getvalue()), {"status": "error", "error": "request_file_not_found"})
+        self.assertEqual(json.loads(out.getvalue()), {
+            "status": "error", "error": "request_file_not_found",
+            "message": "요청 파일을 찾을 수 없습니다. 파일 경로와 이름을 확인한 뒤 다시 실행해 주세요."})
 
 
 if __name__ == "__main__":
