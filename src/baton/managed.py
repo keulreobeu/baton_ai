@@ -591,7 +591,7 @@ class ManagedStore:
     def approve(self, task, reviewer, *, decision=None):
         identifier(reviewer)
         from .runtime import execution_lock
-        from .assurance import direct
+        from .assurance import direct, unverified
         from .evidence import approval_proof, direct_commit
         with execution_lock(self.root, "task", task):
             row = self.get(task)
@@ -601,6 +601,7 @@ class ManagedStore:
                 extra = {"decision": decision} if decision else {}
                 if direct(self.root, row):
                     self._approvable(row["state"], row["lease"], row["task"], row["result"])
+                    if missing := unverified(self.root, row): raise HarnessError(missing)
                     if row["control"]: raise HarnessError("changes_since_validation")
                     extra["commit"] = direct_commit(self, row)
                     proof = digest({"direct": row["task"]["execution"]["assurance"], "task": digest(row["task"]), "commit": extra["commit"]["commit_receipt"]})
