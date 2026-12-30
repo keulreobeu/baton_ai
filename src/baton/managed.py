@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe, spelled_path
 from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question, readable_answer
@@ -144,6 +144,11 @@ def _require_orca_model(execution):
         raise HarnessError("orca_effort_requires_model")
 
 
+def _comparable(body):
+    """A Task without the case of its scope on Windows: older Tasks were stored in lower case there."""
+    return {**body, "scope": {key: [os.path.normcase(name).replace("\\", "/") for name in names] for key, names in body["scope"].items()}}
+
+
 def validate(body, root, *, for_registration=False, saved=False):
     safe(body)
     if not isinstance(body, dict):
@@ -159,8 +164,8 @@ def validate(body, root, *, for_registration=False, saved=False):
         allowed = scope["allowed_paths"]
         if not isinstance(allowed, list) or not allowed:
             raise HarnessError("empty_scope")
-        scope = {"allowed_paths": [canonical_path(root, p) for p in allowed],
-                 "forbidden_paths": [canonical_path(root, p) for p in scope.get("forbidden_paths", [])]}
+        scope = {"allowed_paths": [spelled_path(root, p) for p in allowed],
+                 "forbidden_paths": [spelled_path(root, p) for p in scope.get("forbidden_paths", [])]}
         for path in scope["allowed_paths"]:
             if any(overlaps(path, p) for p in scope["forbidden_paths"]):
                 raise HarnessError("conflicting_scope")
@@ -373,7 +378,7 @@ class ManagedStore:
             previous = validate(json.loads(old[1]), self.root, saved=True) if old else None
             if not old or "routing" in body["execution"] or "routing_selection" in body["execution"]:
                 body = _registration(body, self.root, previous=previous["execution"] if previous else None)
-            if old and old[0] != digest(body) and previous != body:
+            if old and old[0] != digest(body) and _comparable(previous) != _comparable(body):
                 raise HarnessError("task_id_conflict")
             if not old:
                 from .knowledge_use import check_topic
@@ -415,6 +420,44 @@ class ManagedStore:
             except HarnessError: missing.append(name)  # one unreadable commit must not stop the other Tasks
         return missing
 
+    def _admit(self, c, r, body, validation_only=False):
+        """Refuse a start that has to wait for another Task or has no try or time left."""
+        if r["lease"]:
+            raise HarnessError("worker_busy")
+        active = c.execute("SELECT id,worktree,body FROM managed_tasks WHERE lease IS NOT NULL").fetchall()
+        if r["worktree"] and any(x["worktree"] and Path(x["worktree"]).resolve() == Path(r["worktree"]).resolve() for x in active):
+            raise HarnessError("worker_busy")
+        if body["execution"].get("runtime") == "orca":
+            cap = body["execution"]["orca"].get("max_active_tasks", 2)
+            if sum(json.loads(x["body"])["execution"].get("runtime") == "orca" for x in active) >= cap:
+                raise HarnessError("orca_concurrency_limit")
+        for dep in body["depends_on"]:
+            if self.row(c, dep)["state"] != "COMPLETED":
+                raise HarnessError("dependency_not_completed")
+        if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
+            raise HarnessError("execution_budget_exhausted")
+
+    def startable(self, task):
+        """Whether a process started for this ready Task would get to claim it. Changes nothing."""
+        try:
+            with self.tx() as c:
+                r = self.row(c, task)
+                if r["state"] != "READY": return False
+                self._admit(c, r, json.loads(r["body"]))
+        except HarnessError as exc:
+            if str(exc) not in {"worker_busy", "orca_concurrency_limit", "dependency_not_completed", "execution_budget_exhausted", "unknown_task"}: raise
+            return False
+        return not self.unmerged(self.get(task))
+
+    def exclude_wait(self, task, seconds):
+        """PARALLEL-001: time spent waiting for a turn to test is recorded, and is not the Task's own time."""
+        if seconds < 0.05: return
+        with self.tx() as c:
+            r = self.row(c, task)
+            if not r["lease"] or r["pid"] != os.getpid(): return
+            c.execute("UPDATE managed_tasks SET started=started+? WHERE id=?", (seconds, task))
+            self.event(c, task, "checks_waited", {"seconds": round(seconds, 1)})
+
     def claim(self, task, *, validation_only=False):
         row = self.get(task)
         if (row["state"] == "READY" or validation_only) and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
@@ -425,20 +468,7 @@ class ManagedStore:
             if r["state"] != "READY":
                 raise HarnessError("task_not_ready")
             body = json.loads(r["body"])
-            if r["lease"]:
-                raise HarnessError("worker_busy")
-            active = c.execute("SELECT id,worktree,body FROM managed_tasks WHERE lease IS NOT NULL").fetchall()
-            if r["worktree"] and any(x["worktree"] and Path(x["worktree"]).resolve() == Path(r["worktree"]).resolve() for x in active):
-                raise HarnessError("worker_busy")
-            if body["execution"].get("runtime") == "orca":
-                cap = body["execution"]["orca"].get("max_active_tasks", 2)
-                if sum(json.loads(x["body"])["execution"].get("runtime") == "orca" for x in active) >= cap:
-                    raise HarnessError("orca_concurrency_limit")
-            for dep in body["depends_on"]:
-                if self.row(c, dep)["state"] != "COMPLETED":
-                    raise HarnessError("dependency_not_completed")
-            if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
-                raise HarnessError("execution_budget_exhausted")
+            self._admit(c, r, body, validation_only)
             # A removed AI never starts, so finding that out must not use up a try.
             counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex

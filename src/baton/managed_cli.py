@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import sqlite3
 import sys
 
 from . import notify
-from .cli import read_json
+from .cli import error_help, read_json
 from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
 from .orchestrator import Orchestrator
@@ -55,6 +56,57 @@ def _memory_argv(raw):
     return raw[index + 1:] if index < len(raw) and raw[index] == "memory" else None
 
 
+# What `--help` says about the commands registered in main; the key is the command as it is typed.
+_HELP = {
+    "knowledge search": "Print what the chosen sources hold about --query; changes nothing.",
+    "status": "List the Tasks, or show one with --task.",
+    "tasks": "List the Tasks, or show one with --task; the same as status.",
+    "new-task": "Register one Task from a request file; starts nothing.",
+    "create": "Register one Task from a request file; the same as new-task.",
+    "plan": "Check the Tasks in a request file and print their order; registers nothing.",
+    "routing show": "Show the model proposed for each role; changes nothing.",
+    "routing preview": "Show which models a Task request would use; registers and starts nothing.",
+    "run": "Start the AI on one ready Task.",
+    "report": "Print one Task with its measurements and save it as a JSON report.",
+    "pause": "Pause a Task; a running one is asked to stop.",
+    "cancel": "Cancel a Task for good; a running one is asked to stop.",
+    "resume": "Queue a stopped Task again; `run` or a worker carries it out.",
+    "retry": "Queue a failed Task again; `run` or a worker carries it out.",
+    "approve": "Accept a validated Task as completed; may commit locally, but never merges or pushes.",
+    "provider": "Change which AI provider writes a Task that is not running.",
+    "priority": "Set how early a Task is taken from the queue.",
+    "validate": "Run the checks on a Task's finished files; the final stage may start an AI reviewer.",
+    "providers": "List the AI providers and whether each can be started here; sign-in is not checked.",
+    "rd list": "List all experiments with their status and best score.",
+    "rd show": "Show one experiment with every try made so far.",
+    "rd run": "Start the AI on one ready experiment until a limit, a question or a stop request.",
+    "rd pause": "Pause an experiment; a running one stops at its next check.",
+    "rd resume": "Queue a paused or waiting experiment again; `rd run` or a worker carries it out.",
+    "rd stop": "Close an experiment for good; a running one stops at its next check.",
+    "runtime": "Check Orca and handle the work of Tasks that run in it.",
+    "runtime doctor": "Check whether the Orca command is installed and supported; starts no AI.",
+    "runtime ingest": "Take over the result of a finished Orca worker after reading it back from Orca.",
+    "runtime review": "Start the AI reviewer in Orca for a Task's recorded candidate.",
+    "runtime reconcile": "Settle an Orca start whose outcome is unknown; never starts a worker.",
+    "evidence": "Record the evidence that a Task needs before approval.",
+    "evidence record": "Check and store a candidate, review or integration record from a request file.",
+    "autocommit": "Show or change automatic local commits, or commit one completed Task; never pushes.",
+    "worker": "Keep starting the AI on ready Tasks outside Orca and on ready experiments; --once makes one pass "
+              "over all ready Tasks, Orca included, and at most one step of one experiment.",
+}
+
+
+def _print_error(result):
+    """Print an error with its explanation, if it has one; as \\u escapes where the output cannot show Korean."""
+    message = error_help(result["error"])
+    if message: result = {**result, "message": message}
+    text = encode(result)
+    try: text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    print(text)
+
+
 def main(argv=None, *, workspace=None):
     root = Path(workspace or Path.cwd()).resolve()
     memory_argv = _memory_argv(sys.argv[1:] if argv is None else list(argv))
@@ -80,25 +132,32 @@ def main(argv=None, *, workspace=None):
     memory_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
-    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
+    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
     s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
     s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
     for name in ("status", "tasks"):
-        s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
+        s = sub.add_parser(name, help=_HELP[name]); s.add_argument("--task"); s.add_argument("--state")
+        s.add_argument("--table", action="store_true", help="Print an aligned text table instead of JSON.")
+        # Abbreviations of --task that --table would otherwise make ambiguous.
+        s.add_argument("--t", "--ta", dest="task", help=argparse.SUPPRESS)
     for name in ("new-task", "create"):
-        s = sub.add_parser(name); s.add_argument("--request", required=True)
-    s = sub.add_parser("plan"); s.add_argument("--request", required=True)
+        s = sub.add_parser(name, help=_HELP[name]); s.add_argument("--request", required=True)
+    s = sub.add_parser("plan", help=_HELP["plan"]); s.add_argument("--request", required=True)
     routing = sub.add_parser("routing", help="Inspect model profiles and preview the routing of one Task.")
     routes = routing.add_subparsers(dest="routing_command", required=True)
-    s = routes.add_parser("show")
+    s = routes.add_parser("show", help=_HELP["routing show"])
     from .routing import PLANS, PRESETS
     s.add_argument("--provider", choices=tuple(PLANS))
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
-    s = routes.add_parser("preview"); s.add_argument("--request", required=True)
+    s = routes.add_parser("preview", help=_HELP["routing preview"]); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
-    for name in ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate"):
-        s = sub.add_parser(name); s.add_argument("--task", required=True)
+    task_commands = ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate")
+    for name in task_commands:
+        s = sub.add_parser(name, help=_HELP[name])
+        s.add_argument("task_name", nargs="?", metavar="TASK", help="Name of the Task; the same as --task TASK.")
+        s.add_argument("--task", action="append", help="Name of the Task, if it is not given alone.")
+        if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
         if name == "approve": s.add_argument("--reviewer", required=True)
         if name == "provider":
             s.add_argument("--name", choices=tuple(PROVIDERS), required=True)
@@ -112,12 +171,13 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task. In BATON's own repository "
                                 "a passed checkpoint is enough to approve a small change.")
-    sub.add_parser("providers")
+    sub.add_parser("providers", help=_HELP["providers"])
     rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
     s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
-    rd.add_parser("list")
+    rd.add_parser("list", help=_HELP["rd list"])
     for name in ("show", "run", "pause", "resume", "stop"):
-        s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+        s = rd.add_parser(name, help=_HELP["rd " + name]); s.add_argument("--experiment", required=True)
+        if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
@@ -133,25 +193,34 @@ def main(argv=None, *, workspace=None):
     options = s.add_mutually_exclusive_group()
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
     options.add_argument("--test", action="store_true", help="Send one test notification now.")
-    runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
-    runtime.add_parser("doctor")
+    runtime = sub.add_parser("runtime", help=_HELP["runtime"]).add_subparsers(dest="runtime_command", required=True)
+    runtime.add_parser("doctor", help=_HELP["runtime doctor"])
     for name in ("ingest", "review", "reconcile"):
-        s = runtime.add_parser(name); s.add_argument("--task", required=True)
+        s = runtime.add_parser(name, help=_HELP["runtime " + name]); s.add_argument("--task", required=True)
         if name in {"ingest", "reconcile"}: s.add_argument("--request", required=True)
         if name == "review":
             s.add_argument("--request", help="Exact candidate and reviewer approval for a stored author-only route.")
-    evidence = sub.add_parser("evidence").add_subparsers(dest="evidence_command", required=True)
-    s = evidence.add_parser("record"); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
+    evidence = sub.add_parser("evidence", help=_HELP["evidence"]).add_subparsers(dest="evidence_command", required=True)
+    s = evidence.add_parser("record", help=_HELP["evidence record"]); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
     s = sub.add_parser("credentials", help="Open the local API key page")
     s.add_argument("--port", type=int, default=8786); s.add_argument("--no-browser", action="store_true")
     sub.add_parser("credentials-list", help="List the names of registered API keys; never their values")
     sub.add_parser("credentials-import", help="Copy the existing Jipdam vault into BATON once; the original is kept")
-    s = sub.add_parser("autocommit")
+    s = sub.add_parser("autocommit", help=_HELP["autocommit"])
     options = s.add_mutually_exclusive_group()
     options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
     options.add_argument("--task")
-    s = sub.add_parser("worker"); s.add_argument("--once", action="store_true")
+    s = sub.add_parser("worker", help=_HELP["worker"]); s.add_argument("--once", action="store_true")
+    s.add_argument("--parallel", type=int, choices=range(1, 5), default=1, help="How many independent Tasks may run at the same time (default 1). Their tests still run one after another.")
     args = p.parse_args(argv)
+    submitted = None  # the request of create/new-task, to name the refused field
+    if args.command in task_commands:
+        # Every --task is compared with TASK; without TASK the last --task counts, as it always did.
+        named = args.task or [args.task_name]
+        if named[-1] is None: sub.choices[args.command].error("a Task name is required: TASK or --task TASK")
+        if args.task_name is not None and any(name != args.task_name for name in named):
+            sub.choices[args.command].error("TASK and --task name two different Tasks")
+        args.task = named[-1]
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
             raise HarnessError("memory_invalid_arguments")
@@ -214,7 +283,11 @@ def main(argv=None, *, workspace=None):
         store = ManagedStore(directory, root)
         from .providers import create_providers
         providers = create_providers(codex_bin=args.codex_bin)
-        runner = Orchestrator(store, providers)
+        child = getattr(args, "worker_child", None)  # PARALLEL-001: started by `worker --parallel`
+        if child:
+            from .parallel import follow
+            follow(child)
+        runner = Orchestrator(store, providers, queue_checks=bool(child))
         if args.command == "wiki":
             from .wiki_cli import run_shared
             result = run_shared(args, store)
@@ -249,7 +322,8 @@ def main(argv=None, *, workspace=None):
             from .evidence import record
             result = record(store, args.task, read_json(args.request))
         elif args.command in {"create", "new-task"}:
-            result = store.create(read_json(args.request))
+            submitted = read_json(args.request)
+            result = store.create(submitted)
         elif args.command == "plan":
             from .managed import validate
             from .planning import build_plan
@@ -278,7 +352,7 @@ def main(argv=None, *, workspace=None):
             if args.rd_command == "start": result = rd.describe(experiments.create(read_json(args.request)))
             elif args.rd_command == "list": result = [rd.describe(experiments.get(name)) for name in experiments.names()]
             elif args.rd_command == "run":
-                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment))
+                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment, once=bool(child), queue_checks=bool(child)))
             elif args.rd_command == "resume": result = rd.describe(experiments.resume(args.experiment))
             elif args.rd_command == "show":
                 row = experiments.get(args.experiment)
@@ -299,7 +373,12 @@ def main(argv=None, *, workspace=None):
         elif args.command == "run":
             with notify.watching(store): result = runner.run(args.task)
         elif args.command == "worker":
-            with notify.watching(store): result = runner.worker(once=args.once)
+            with notify.watching(store):
+                if args.parallel == 1: result = runner.worker(once=args.once)
+                else:
+                    from .parallel import work
+                    options = ["--state-dir", args.state_dir, *(["--codex-bin", args.codex_bin] if args.codex_bin else [])]
+                    result = work(runner, args.parallel, once=args.once, options=options)
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":
@@ -322,7 +401,10 @@ def main(argv=None, *, workspace=None):
             return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
-        print(encode(result))
+        if getattr(args, "table", False):
+            from .observability import task_table
+            print(task_table([result] if args.task else result))
+        else: print(encode(result))
         if isinstance(result, dict) and result.get("state") in {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}: return 3
         return 0
     except HarnessError as exc:
@@ -330,9 +412,13 @@ def main(argv=None, *, workspace=None):
         result = {"status": "error", "error": str(exc)}
         if isinstance(exc, RouteBlocked):
             result["eligible_replacements"] = exc.eligible_replacements
-        print(encode(result)); return 2
+        if args.command in {"create", "new-task"}:
+            from .planning import request_field
+            field = request_field(str(exc), submitted)
+            if field: result["field"] = field
+        _print_error(result); return 2
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-        print(encode({"status": "error", "error": "invalid_input_or_storage"})); return 2
+        _print_error({"status": "error", "error": "invalid_input_or_storage"}); return 2
 
 
 if __name__ == "__main__":

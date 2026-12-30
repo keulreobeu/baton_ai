@@ -93,7 +93,7 @@ class ReadsetTests(unittest.TestCase):
         rec._record_read(repo_file)
         rec._record_read(outside)
         rec._record_read(self.root / "never-existed.txt")
-        rec._record_read(self.root / "<unknown>")  # cannot exist on Windows: not an input
+        rec._record_read(self.root / "<unknown>")  # cannot exist on Windows: not an input there
         created = self.root / "new.txt"
         created.write_text("new")  # 6th review R601: an output once it really exists
         rec._record_read(created)
@@ -102,9 +102,11 @@ class ReadsetTests(unittest.TestCase):
         # Review P1 (3a7d63b): a probed but absent path is an input too. 16th review R1601: the
         # run's own new file is no input read, but its final state is recorded (the next run's
         # write depends on what is at that path).
+        # Elsewhere "<unknown>" is an ordinary file name that may appear later: an absent input.
+        legal_name = [] if os.name == "nt" else [("<unknown>", True)]
         self.assertEqual([(x["path"], x.get("absent", False)) for x in data["repo_reads"]],
-                         [("in.txt", False), ("never-existed.txt", True), ("new.txt", False)])
-        self.assertEqual(data["repo_reads"][2]["sha256"], readset._sha(str(created)))
+                         legal_name + [("in.txt", False), ("never-existed.txt", True), ("new.txt", False)])
+        self.assertEqual(data["repo_reads"][-1]["sha256"], readset._sha(str(created)))
         self.assertEqual(data["outside_reads"][0]["path"], readset._real(outside))
         self.assertRegex(data["outside_reads"][0]["sha256"], r"^[0-9a-f]{64}$")
         self.assertTrue(data["complete"])
@@ -118,6 +120,36 @@ class ReadsetTests(unittest.TestCase):
         rec._record_read(self.root / "probe.cfg")      # in a folder that existed before
         rec.stop()
         self.assertEqual([x["path"] for x in rec.as_dict()["repo_reads"]], ["probe.cfg"])
+
+    def test_read_before_the_creation_is_no_output_without_birth_times(self):
+        """Without birth times (Linux) a child's read, merged later, is ordered by time: one
+        that ended before the creation was attempted saw another object, even under the same
+        inode number (reused) or name; a later one is a read of the output."""
+        target = Path(self.temp.name) / "ordered.cfg"
+        target.write_text("own", encoding="utf-8")
+        name = readset._canonical(target)
+        for moment, recorded in ((99.0, True), (101.0, False)):
+            with self.subTest(moment=moment):
+                rec = self.recorder()
+                rec._apply({"type": "created", "path": name, "id": [7, 1], "t": 100.0})
+                rec._apply({"type": "read", "path": name, "sha256": "a" * 64, "born": None, "id": [7, 1], "t": moment})
+                rec.stop()
+                self.assertEqual([r["path"] for r in rec.as_dict()["outside_reads"]],
+                                 [readset._real(target)] if recorded else [])
+                self.assertEqual("OUTPUT_OWNERSHIP_UNCERTAIN" in rec.partial_reasons, recorded)
+
+    def test_absence_and_listing_before_the_directory_was_made_stay_inputs(self):
+        """The same order holds for a missing name and a listing: a directory made later by the run may reuse the number."""
+        folder = self.root / "reused"; folder.mkdir()
+        name, inside = readset._canonical(folder), readset._canonical(folder / "x.cfg")
+        for moment, recorded in ((99.0, 1), (101.0, 0)):
+            with self.subTest(moment=moment):
+                rec = self.recorder()
+                rec._apply({"type": "dir_made", "id": [7, 1], "t": 100.0})
+                rec._apply({"type": "read", "path": inside, "absent": True, "born": None, "id": [7, 1], "t": moment})
+                rec._apply({"type": "listing", "path": name, "ok": True, "error": None, "born": None, "id": [7, 1], "t": moment, "entries": []})
+                rec.stop(); data = rec.as_dict()
+                self.assertEqual((len(data["repo_reads"]), len(data["listings"])), (recorded, recorded))
 
     def test_listing_of_directory_created_during_run_is_not_an_input(self):
         rec = self.recorder()
@@ -1074,6 +1106,12 @@ class ReadsetTests(unittest.TestCase):
             "exclusive open cleaned": (complete, exclusive_cleaned),
             "own descriptor": (complete, own_descriptor),
         }
+        if os.name != "nt":
+            # Here the directory, not the file's mode, decides a removal: the read-only file is
+            # removed (partial too), and a directory is what makes an unlink fail.
+            cases["removal of a read-only file"] = (partial, lambda: os.unlink(readonly))
+            cases["failed removal of a directory"] = (partial, failing(os.unlink, existing))
+            del cases["failed removal of a read-only file"]
         if os.name == "nt":
             def rename_kept():
                 (base / "src-r.cfg").write_text("s", encoding="utf-8")
@@ -1093,7 +1131,8 @@ class ReadsetTests(unittest.TestCase):
                                             for r in rec.as_dict()["outside_reads"]), rec.as_dict()["outside_reads"])
         finally:
             os.close(early)
-            os.chmod(readonly, 0o644)
+            if readonly.exists():
+                os.chmod(readonly, 0o644)
         with self.subTest(case="child mkdir kept"):
             rec = self.recorder()
             done = subprocess.run([sys.executable, "-c", "import os, sys; os.mkdir(sys.argv[1])", str(base / "child-dir")],
@@ -1149,12 +1188,26 @@ class ReadsetTests(unittest.TestCase):
         made.unlink()
         (area / "sub").mkdir()
         os.rmdir(area / "sub")
-        (area / "tree").mkdir()
-        (area / "tree" / "f.cfg").write_text("x", encoding="utf-8")
-        shutil.rmtree(area / "tree")
+        def own_tree(parent):
+            (parent / "tree").mkdir()
+            (parent / "tree" / "f.cfg").write_text("x", encoding="utf-8")
+            shutil.rmtree(parent / "tree")
+
+        # Where rmtree works relative to directory descriptors (not on Windows), its paths are
+        # not resolved (6th review R604) and the read set is partial for that reason alone.
+        by_descriptor = shutil.rmtree.avoids_symlink_attacks
+        if not by_descriptor:
+            own_tree(area)
         os.rmdir(area)  # 14th review: an own directory left outside the run's area would be partial
         own.stop()
         self.assertTrue(own.as_dict()["complete"], own.partial_samples)
+        if by_descriptor:
+            unresolved = self.recorder()
+            area.mkdir()
+            own_tree(area)
+            os.rmdir(area)
+            unresolved.stop()
+            self.assertEqual(set(unresolved.partial_reasons), {"PATH_UNNORMALIZABLE"}, unresolved.partial_samples)
         if os.name == "nt":
             held = base / "held.cfg"
             held.write_text("kept", encoding="utf-8")
@@ -1364,7 +1417,9 @@ class ReadsetTests(unittest.TestCase):
                         import shutil
                         for leftover in ("made", "dir"):  # 14th review: own directories cleaned up
                             if (old / leftover).exists():
-                                shutil.rmtree(old / leftover)
+                                # Off Windows rmtree works through directory descriptors, which the
+                                # recorder reports as partial by design; both directories are empty.
+                                (shutil.rmtree if os.name == "nt" else os.rmdir)(old / leftover)
                         rec.stop()
                         data = rec.as_dict()
                         aliases = [a["path"] for a in data["aliases"]]

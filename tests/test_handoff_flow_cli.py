@@ -226,6 +226,12 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
         blob = git(tree, "hash-object", "-w", "src/MixedCase.py").strip()
         git(tree, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo",
             f"100644,{blob},src/MIXEDCASE.py")
+        if os.name != "nt":
+            # Names differing in case are two files here, so the staged name alone is no alias
+            # of the candidate's file. A known limit, not a wish: a name that is only staged,
+            # with no file on disk, is not seen. Once the file exists it is an extra change.
+            self.assertEqual([self.prepare(request, task="ORCA")[0] for request in (review, report)], [0, 0])
+            (tree / "src/MIXEDCASE.py").write_text("fixture = 1\n", encoding="utf-8")
         self.assertEqual([self.prepare(request, task="ORCA")[0] for request in (review, report)], [3, 3])
 
     def test_completed_report_uses_approved_candidate_and_rejects_stale_evidence(self):
