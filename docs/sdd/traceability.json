@@ -106,7 +106,8 @@
     "docs/plans/vault-unify.md",
     "docs/adr/ADR-VAULT-001.md",
     "docs/tasks/TASK-VAULT-001.md",
-    "docs/tasks/TASK-SELECT-001.md"
+    "docs/tasks/TASK-SELECT-001.md",
+    "docs/tasks/TASK-WIKIMEM-001.md"
   ],
   "features": [
     {
@@ -4099,6 +4100,227 @@
             {
               "file": "tests/test_credential_registry.py",
               "symbol": "AuthorTests.test_registered_keys_do_not_change_the_billing_checks"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "WIKIMEM-001",
+      "spec": "docs/specs/WIKIMEM-001.md",
+      "requirements": [
+        {
+          "id": "WIKIMEM-001-REQ-01",
+          "acs": [
+            "WIKIMEM-001-AC-01",
+            "WIKIMEM-001-AC-02"
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-REQ-02",
+          "acs": [
+            "WIKIMEM-001-AC-03",
+            "WIKIMEM-001-AC-04",
+            "WIKIMEM-001-AC-05"
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-REQ-03",
+          "acs": [
+            "WIKIMEM-001-AC-06",
+            "WIKIMEM-001-AC-07"
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-REQ-04",
+          "acs": [
+            "WIKIMEM-001-AC-08",
+            "WIKIMEM-001-AC-09",
+            "WIKIMEM-001-AC-10"
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-REQ-05",
+          "acs": [
+            "WIKIMEM-001-AC-11",
+            "WIKIMEM-001-AC-12"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "WIKIMEM-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_notes_come_back_as_unconfirmed_memory"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_only_an_approved_draft_becomes_a_page_and_its_notes_are_put_away"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_notes_come_back_as_unconfirmed_memory"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_a_draft_with_open_conflicts_or_wrong_evidence_stays_a_draft"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_the_folder_comes_from_the_settings_the_old_layout_or_the_default"
+            },
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_evidence_outside_the_allowed_folders_is_refused"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_every_worktree_reads_the_wiki_of_the_original_folder"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_pages_that_may_not_be_used_are_counted_with_the_reason"
+            },
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_a_page_the_database_does_not_confirm_is_shown_but_never_inserted_by_itself"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_a_task_gets_reviewed_pages_only_when_it_asks"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_a_page_that_no_longer_holds_is_not_inserted"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_a_note_needs_its_id_and_present_revision"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_the_knowledge_gives_way_and_the_task_material_does_not"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_missing_knowledge_does_not_stop_the_task"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_notes_come_back_as_unconfirmed_memory"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "InTasks.test_a_failed_save_leaves_the_result_as_it_is"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_a_cleanup_task_holds_every_note_of_its_topic_as_registered"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_too_many_notes_are_refused_and_never_cut"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_only_an_approved_draft_becomes_a_page_and_its_notes_are_put_away"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_a_note_another_worker_holds_waits_for_the_next_run"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_a_stop_between_publishing_and_putting_away_can_be_finished"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_notes_stay_when_their_page_no_longer_holds"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_knowledge.py",
+              "symbol": "KnowledgeTests.test_words_are_found_with_particles_and_the_closest_first"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-11",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Documents.test_the_original_documents_are_found_part_by_part"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Documents.test_private_unlisted_and_wiki_files_are_left_out"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Documents.test_a_private_title_does_not_stand_over_the_other_parts"
+            }
+          ]
+        },
+        {
+          "id": "WIKIMEM-001-AC-12",
+          "tests": [
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Promotion.test_what_was_shown_is_what_is_published"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Documents.test_a_page_holds_on_a_checkout_with_other_line_endings"
+            },
+            {
+              "file": "tests/test_wiki_memory.py",
+              "symbol": "Documents.test_an_approved_page_reaches_another_checkout_through_git"
             }
           ]
         }

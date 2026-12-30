@@ -79,7 +79,7 @@ def main(argv=None, *, workspace=None):
     from .memory_cli import parser as memory_parser
     memory_parser(sub)
     from .knowledge import SOURCES
-    s = sub.add_parser("knowledge", help="Search shared memory, the wiki and the R&D history together, read-only")
+    s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
     s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
     s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
@@ -183,7 +183,7 @@ def main(argv=None, *, workspace=None):
             result = OrcaCLI().doctor()
             print(encode(result))
             return 0 if result["available"] else 3
-        if args.command == "wiki":
+        if args.command == "wiki" and args.wiki_command not in {"draft", "promote"}:
             from .wiki_cli import run as wiki_run
             result = wiki_run(args, root)
             print(encode(result))
@@ -214,6 +214,11 @@ def main(argv=None, *, workspace=None):
         from .providers import create_providers
         providers = create_providers(codex_bin=args.codex_bin)
         runner = Orchestrator(store, providers)
+        if args.command == "wiki":
+            from .wiki_cli import run_shared
+            result = run_shared(args, store)
+            print(encode(result))
+            return 3 if result["blocking"] else 0
         if args.command == "runtime":
             from .runtime import ingest, dispatch, reconcile
             if args.runtime_command == "review":

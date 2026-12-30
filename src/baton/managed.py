@@ -213,6 +213,8 @@ def validate(body, root, *, for_registration=False, saved=False):
             raise HarnessError("unsafe_safety_policy")
         if type(execution.get("author_report", False)) is not bool: raise HarnessError("invalid_author_report")
         if execution.get("author_report") and execution["runtime"] != "local": raise HarnessError("author_report_requires_local_runtime")
+        from .knowledge_use import settle as settle_knowledge
+        settle_knowledge(execution)
         deps = body.get("depends_on", [])
         if not isinstance(deps, list) or body["task_id"] in deps:
             raise HarnessError("invalid_dependencies")
@@ -374,6 +376,8 @@ class ManagedStore:
             if old and old[0] != digest(body) and previous != body:
                 raise HarnessError("task_id_conflict")
             if not old:
+                from .knowledge_use import check_topic
+                check_topic(self.root, body["execution"])
                 from .planning import build_plan
                 try:
                     build_plan([json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")] + [body])
