@@ -718,6 +718,7 @@ class Orchestrator:
                     if owed_modules(validation):
                         kept.update(owed_modules(validation))
                         self.store.update(task_id, lease, "VALIDATING", result=owed_modules(validation))
+                        kept.pop("deferred_modules")  # stored; the next author run keeps only what it settles itself
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
                     if task["execution"].get("review_providers"):
                         review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
