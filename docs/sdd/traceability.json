@@ -105,7 +105,8 @@
     "docs/specs/VAULT-001.md",
     "docs/plans/vault-unify.md",
     "docs/adr/ADR-VAULT-001.md",
-    "docs/tasks/TASK-VAULT-001.md"
+    "docs/tasks/TASK-VAULT-001.md",
+    "docs/tasks/TASK-REALWORK-001.md"
   ],
   "features": [
     {
