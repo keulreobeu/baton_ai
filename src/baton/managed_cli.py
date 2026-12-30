@@ -97,8 +97,11 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
     s = routes.add_parser("preview"); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
-    for name in ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate"):
-        s = sub.add_parser(name); s.add_argument("--task", required=True)
+    task_commands = ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate")
+    for name in task_commands:
+        s = sub.add_parser(name)
+        s.add_argument("task_name", nargs="?", metavar="TASK", help="Name of the Task; the same as --task TASK.")
+        s.add_argument("--task", action="append", help="Name of the Task, if it is not given alone.")
         if name == "approve": s.add_argument("--reviewer", required=True)
         if name == "provider":
             s.add_argument("--name", choices=tuple(PROVIDERS), required=True)
@@ -152,6 +155,13 @@ def main(argv=None, *, workspace=None):
     options.add_argument("--task")
     s = sub.add_parser("worker"); s.add_argument("--once", action="store_true")
     args = p.parse_args(argv)
+    if args.command in task_commands:
+        # Every --task is compared with TASK; without TASK the last --task counts, as it always did.
+        named = args.task or [args.task_name]
+        if named[-1] is None: sub.choices[args.command].error("a Task name is required: TASK or --task TASK")
+        if args.task_name is not None and any(name != args.task_name for name in named):
+            sub.choices[args.command].error("TASK and --task name two different Tasks")
+        args.task = named[-1]
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
             raise HarnessError("memory_invalid_arguments")

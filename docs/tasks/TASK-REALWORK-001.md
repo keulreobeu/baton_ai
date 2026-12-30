@@ -47,3 +47,5 @@ Route C, L1. 기존 계약 안에서 고치는 작은 작업을 BATON 자신에�
 ## 기록
 
 작업을 맡은 AI가 한 줄씩 더한다.
+
+- 작업 5: `run`, `report`, `pause`, `cancel`, `resume`, `retry`, `approve`, `provider`, `priority`, `validate`가 `--task` 없이 작업 이름만 적어도 받는다. 이름이 없거나 두 방식으로 서로 다른 이름을 적으면 저장소를 열기 전에 사용법과 종료 코드 2로 끝난다.
