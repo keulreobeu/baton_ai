@@ -258,7 +258,7 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 code = broken(ids, record) if broken else 0
                 if code is not None:
                     Path(argv[5]).write_text(json.dumps(record), encoding="utf-8")
-                return (code or 0, "", "", None)
+                return (code or 0, "", "".join(f"FAIL: {i.rsplit('.', 1)[1]} ({i})\n" for i in record["failed"]), None)
             return (0, "", "Ran 2 tests in 0.1s\nOK", None)
         return run
 
@@ -350,7 +350,11 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                     stored.update({"ladder_due": None, "last_failure": None, name: failure})
                     self.assertEqual(validate()[1], sorted([*quick, *kept]))
         # A Task without steps has only the checks themselves.
-        stored.update(last_failure=None, validation=[{"argv": ["python"], "exit_code": 1, "planner": {"executed_checks": [{"failures": 1, "failed_tests": [slow[2]]}]}}])
+        stored.update(last_failure=None); self.plan.update(selected_ids=slow, selected_modules=slow, effective_tier="V2")
+        def fails(batch, record):
+            record.update(passed=[i for i in batch if i != slow[2]], failed=[slow[2]], failures=1, successful=False); return 1
+        stored["validation"], _ = self.run_validation(self.batched_runner(fails), stage="checkpoint", target_base="b" * 40)
+        self.plan.update(effective_tier="V1", selected_ids=[*quick, *slow])
         self.assertEqual(validate()[1], sorted([*quick, slow[2]])); del stored["validation"]
         self.plan.update(selected_ids=slow)
         plan, tests = validate()

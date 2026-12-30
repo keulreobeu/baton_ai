@@ -200,9 +200,13 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         with patch.object(Orchestrator, "validate", side_effect=[left, planned()]):
             state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", CHANGES, PASS))
         self.assertEqual((state, result["auto_review"]["status"], result["deferred_modules"]), ("REVIEW_REQUIRED", "passed", ["tests.test_rd"]))
-        with patch.object(Orchestrator, "validate", return_value=[{**left[0], "stop_reason": "timeout"}]):
-            state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
-        self.assertEqual((state, result["deferred_modules"]), ("INTERRUPTED", ["tests.test_rd"]))
+        for control, ended in ((None, "INTERRUPTED"), ("pause", "PAUSED"), ("cancel", "CANCELLED")):
+            def stopped(runner, task, *args, **options):
+                if control: self.store.control(task["task_id"], control)
+                return [{**left[0], "stop_reason": control or "timeout"}]
+            with self.subTest(control=control), patch.object(Orchestrator, "validate", stopped):
+                state, result, _ = self.go(claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
+                self.assertEqual((state, result["reason"], result["deferred_modules"]), (ended, control or "timeout", ["tests.test_rd"]))
 
     def test_an_author_that_changes_nothing_ends_the_loop(self):
         class Once(Scripted):

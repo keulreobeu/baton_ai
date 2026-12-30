@@ -247,7 +247,8 @@ def settled_validation(checks, *, stopped=False):
     null, the official V3 flag left as it was. Otherwise the status and V3 flag come
     from the checks; callers decide validation_passed from their own criteria."""
     if stopped or checks is None:
-        return {"validation_passed": False, "validation_status": None}
+        owed = owed_modules(checks)  # a stopped validation settles nothing, but what it left out is still owed
+        return {"validation_passed": False, "validation_status": None, **(owed if owed.get("deferred_modules") else {})}
     if validation_stop_reason(checks):
         # Callers route a stopped validation to their stop branch first (5th review R502);
         # this keeps the status empty and the V3 flag unchanged if one reaches here.
@@ -698,9 +699,6 @@ class Orchestrator:
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
-                # Kept now: a review that asks for changes, a pause or a cancel ends this pass without storing its result.
-                if owed_modules(validation).get("deferred_modules"):
-                    self.store.update(task_id, lease, "VALIDATING", result=owed_modules(validation))
                 if metrics:
                     self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started)
                 reason = stop() or validation_stop_reason(validation)
@@ -716,6 +714,10 @@ class Orchestrator:
                     raise HarnessError("validation_state_changed")
                 passed = all(c["exit_code"] == 0 for c in validation)
                 if passed:
+                    # Kept now: a review that asks for changes or is stopped ends this pass without storing its result.
+                    if owed_modules(validation):
+                        kept.update(owed_modules(validation))
+                        self.store.update(task_id, lease, "VALIDATING", result=owed_modules(validation))
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
                     if task["execution"].get("review_providers"):
                         review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
@@ -1175,7 +1177,7 @@ class Orchestrator:
                             "test_count": int(counts[-1]) if counts else 0, "skipped": skipped, "expected_failures": expected, "unexpected_successes": unexpected,
                             "output": persisted_text(output)[-6000:], "stop_reason": reason,
                             **({"record_unreadable": True} if check.get("recorded") and record is None and not reason else {})})
-            if "ladder" in task["execution"]:
+            if "ladder" in task["execution"] or local_plan is not None and not check.get("official"):  # the next V1 runs what failed here
                 if check.get("official"):
                     counted = summary if summary and suite and all(type(summary.get(key)) is int for key in ("tests_run", "failures", "errors")) else None
                     if counted is None and not reason: results[-1]["record_unreadable"] = True
@@ -1427,8 +1429,6 @@ class Orchestrator:
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
             checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"))
-            if owed_modules(checks).get("deferred_modules"):
-                self.store.update(task_id, lease, "VALIDATING", result=owed_modules(checks))
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
