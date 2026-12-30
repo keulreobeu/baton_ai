@@ -31,6 +31,8 @@ def request_text(report: dict) -> str:
     rows.sort(key=lambda row: row["멈춘 이유"] is None)
     rows += [{"실험": item["experiment"], "목표": item["objective"][:300], "상태": item["status"], "멈춘 이유": item["reason"]}
              for item in report["pending_experiments"]]
+    rows += [{"묶음": item["group"], "목표": item["objective"][:300], "상태": item["status"], "멈춘 이유": item["reason"]}
+             for item in report["groups"] if item["reason"]]
     return "\n".join([
         "아래는 BATON 작업 현황이다. 도구를 쓰지 말고, 명령을 실행하거나 파일을 읽고 쓰지 마라.",
         "사용자가 무엇을 먼저 결정하면 좋은지 한국어 문장 세 개 이내로 요약하라. 표에 없는 것은 추측하지 마라.",

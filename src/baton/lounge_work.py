@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import dashboard, inbox, rd
+from . import dashboard, group, inbox, rd
 from .contracts import HarnessError, identifier
 from .isolation import process_alive
 from .lounge_projects import ACTIVE, ARCHIVED, ProjectError
@@ -92,7 +92,7 @@ class LoungeWork:
             tasks = store.tasks()
             experiments = rd.Experiments(store)
             trials = [experiments.get(name) for name in experiments.names()]
-            return {**row, "record": "ok", "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)),
+            return {**row, "record": "ok", "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)) + len(group.pending(store)),
                     "running": sum(is_running(row) for row in [store.get(item["id"]) for item in tasks] + trials),
                     "queued": sum(item["state"] == "READY" for item in tasks),
                     "worker": lock_held(root, "worker", "parallel")}
@@ -127,7 +127,7 @@ class LoungeWork:
 
     def answer(self, project_id, body: dict) -> dict:
         """One answer to the state that was shown, by the same function as `baton inbox`."""
-        subject = {key: body[key] for key in ("task", "experiment") if key in body}
+        subject = {key: body[key] for key in ("task", "experiment", "group") if key in body}
         given = {**subject, **{key: body[key] for key in ("answer", "token", "text") if key in body}}
         if (len(subject) != 1 or set(body) != set(given) or not {"answer", "token"} <= set(given)
                 or any(not isinstance(value, str) or not value for value in given.values())):

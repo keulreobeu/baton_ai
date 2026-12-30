@@ -19,6 +19,7 @@ from baton.lounge_setup import SetupError
 from baton.lounge_work import STATE_DIR, LoungeWork, is_running
 from baton.managed import ManagedStore
 from baton.runtime import execution_lock, lock_held
+from tests import test_group
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,7 +129,7 @@ const settings = {last_selected: "A"}, requests = [], timers = [];
 const reply = (status, data) => ({ok: status === 200, status, json: async () => data});
 const entry = {task: "T1", state: "BLOCKED", reason: "author_question", objective: "o", question: "q", attempt: 1, max_attempts: 2, changed_files: null,
   answers: {answer: "글로 답"}, unavailable: {}, token: "t"};
-const report = {record: "ok", by: "me", pending: [entry], pending_experiments: [], tasks: [], tasks_hidden: 0};
+const report = {record: "ok", by: "me", pending: [entry], pending_experiments: [], tasks: [], groups: [], tasks_hidden: 0};
 let respond = async (path, opts) => path === "/api/projects" ? reply(200, {projects: rows, settings}) : path === "/api/overview" ? reply(200, {projects: rows})
   : path.endsWith("/report") ? reply(200, report) : reply(404, {error: "x"});
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -173,7 +174,39 @@ assert.ok(nodes.message.textContent);
 """)
 
 
+    def test_the_plan_of_a_group_is_shown_and_answered_as_a_group(self):
+        self.page(r"""
+report.pending = [];
+report.groups = [{group: "G", status: "planned", paused: false, reason: "group_plan_ready", where: null, objective: "o", runs: 0, run_limit: 6, run_limit_after: null,
+  plan: [{task: "G-a", objective: "write a", acceptance_criteria: ["AC1"], depends_on: [], allowed_paths: ["src/a.py"], checks: [["python", "-m", "unittest"]], ai: ["claude opus medium"], reviewers: ["codex"]}],
+  final_checks: [["python", "-m", "unittest"]], cancels: [], stopped_tasks: [], tasks: [], changed_files: [], changed_file_count: 0, changed_tests: [], branch: null, final: null,
+  whole_review_impossible: false, answers: {accept_plan: "계획대로 실행", cancel: "취소"}, unavailable: {}, token: "t"}];
+const sent = [], before = respond;
+respond = (path, opts) => path.endsWith("/answer") ? (sent.push(JSON.parse(opts.body)), reply(200, {group: "G", answer: "accept_plan"})) : before(path, opts);
+await nodes["menu-report"].fire("click"); await flush();
+assert.ok(all(nodes["report-items"]).some(e => e.textContent.includes("나눈 작업 G-a: write a") && e.textContent.includes("src/a.py")));
+assert.ok(nodes["report-title"].textContent.includes("1건"));
+find("report-items", "계획 승인").fire("click");
+await find("report-items", "계획 승인 확정").fire("click"); await flush();
+assert.deepEqual(sent, [{group: "G", answer: "accept_plan", token: "t"}]);
+""")
+
+
 class ReportTests(WorkCase):
+    def test_a_group_waits_in_the_report_and_is_answered_through_the_inbox(self):
+        fixture = test_group.GroupTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.create(test_group.item("a"), test_group.item("b"))
+        project = self.registry.register(str(fixture.root))["project_id"]
+        self.work.store = lambda root: fixture.store  # the fixture keeps its record elsewhere
+        self.registry.set_answer_name("me")
+        self.assertEqual(self.work.overview()["projects"][0]["decisions"], 1)
+        shown = self.work.report(project)["groups"][0]
+        self.assertEqual(shown["reason"], "group_plan_ready")
+        self.work.answer(project, {"group": "G", "answer": "cancel", "token": shown["token"]})
+        self.assertEqual(self.work.overview()["projects"][0]["decisions"], 0)
+
     def test_the_report_is_the_inbox_and_an_answer_goes_through_it(self):
         root, project = self.project("p")
         store = self.task(root, "T1", "BLOCKED", reason="validation_failed",

@@ -126,7 +126,7 @@
   }
 
   function done(data, name) {
-    const subject = (data.task || data.experiment) + ": " + (words.answer[name] || name) + " 처리했습니다.";
+    const subject = (data.task || data.experiment || data.group) + ": " + (words.answer[name] || name) + " 처리했습니다.";
     if (!data.commit) return subject;
     return subject + (data.commit.status === "committed" ? " " + data.commit.branch + " 브랜치에 커밋했습니다. 병합은 직접 하세요."
       : data.commit.error ? " 커밋은 하지 못했습니다: " + reason(data.commit.error) : "");
@@ -169,6 +169,36 @@
     return card;
   }
 
+  // One goal split into Tasks (PARALLEL-001): enough of the plan or the result to decide about it.
+  function groupCard(entry, project) {
+    const card = item("article", "card");
+    const run = (check) => check.argv.join(" ") + ": " + (check.exit_code === 0 ? "통과" : "통과하지 않음");
+    const review = entry.final && entry.final.review;
+    card.append(item("h2", "", entry.group + " (묶음)"), item("p", "", word("reason", entry.reason) + (entry.where ? " (" + entry.where + ")" : "")),
+      item("p", "muted", entry.objective), facts([
+        "상태: " + (entry.paused ? "일시 정지" : word("state", entry.status)) + ", AI 실행 " + entry.runs + "/" + entry.run_limit + "회",
+        ...entry.plan.map((task) => "나눈 작업 " + task.task + ": " + task.objective + " / 완료 기준: " + task.acceptance_criteria.join(", ")
+          + " / 먼저 끝나야 할 작업: " + (task.depends_on.join(", ") || "없음") + " / 경로: " + task.allowed_paths.join(", ")
+          + " / 검사: " + task.checks.map((argv) => argv.join(" ")).join(", ") + " / AI: " + task.ai.join(" → ")
+          + (task.reviewers.length ? " / 검토: " + task.reviewers.join(", ") : "")),
+        entry.plan.length && "마지막에 한 번 더 돌릴 검사: " + entry.final_checks.map((argv) => argv.join(" ")).join(", "),
+        entry.run_limit_after && "승인하면 AI 실행 상한: " + entry.run_limit_after + "회",
+        entry.cancels.length && "승인하면 취소되는 작업: " + entry.cancels.join(", "),
+        entry.stopped_tasks.length && "결정이 필요한 작업: " + entry.stopped_tasks.join(", "),
+        ...entry.tasks.map((task) => task.task + ": " + word("state", task.state) + ", 테스트 " + (task.tests_passed ? "통과" : "없음")
+          + ", 검토 " + (task.review ? word("check", task.review) : "없음")),
+        ...entry.tasks.flatMap((task) => (task.review === "passed" ? [] : task.findings.map((f) => task.task + " 검토 지적: " + f.file + " " + f.problem))),
+        entry.changed_file_count && "바뀐 파일 " + entry.changed_file_count + "개: " + entry.changed_files.join(", "),
+        entry.changed_tests.length && "고친 테스트: " + entry.changed_tests.join(", "),
+        entry.branch && "브랜치: " + entry.branch,
+        entry.whole_review_impossible && "전체 변경이 너무 커서 전체 검토를 할 수 없습니다",
+        ...(entry.final ? entry.final.checks.map((check) => "마지막 검사 " + run(check)) : []),
+        review && "전체 검토: " + (review.reason === "no_independent_reviewer" ? "작성하지 않은 AI가 남지 않아 하지 않음" : word("check", review.status)),
+        ...((review && review.findings) || []).map((f) => "전체 검토 지적: " + f.file + " " + f.problem),
+      ]), answers(entry, { group: entry.group }, null, project));
+    return card;
+  }
+
   function taskLine(task) {
     return item("li", "", task.task + ": " + word("state", task.state) + when(task.resume_at) + (task.running ? ", 실행 중" : "")
       + ", 시도 " + task.attempt + "/" + task.max_attempts);
@@ -189,12 +219,14 @@
     if (!result.ok) { clearReport("보고함을 읽지 못했습니다"); if (result.code !== "network") say(reason(result.code)); return; }
     const data = result.data;
     if (data.record === "none") { clearReport(project.name + ": 맡긴 작업이 아직 없습니다"); return; }
-    const entries = data.pending.length + data.pending_experiments.length;
+    const groups = data.groups.filter((entry) => entry.reason);
+    const entries = data.pending.length + data.pending_experiments.length + groups.length;
     $("report-title").textContent = project.name + (entries ? ": 결정할 일 " + entries + "건" : ": 결정할 일이 없습니다");
     $("name-form").hidden = Boolean(data.by) || entries === 0;
     const tasks = new Map(data.tasks.map((task) => [task.task, task]));
     $("report-items").replaceChildren(...data.pending.map((entry) => taskCard(entry, tasks.get(entry.task), project)),
-      ...data.pending_experiments.map((entry) => experimentCard(entry, project)));
+      ...data.pending_experiments.map((entry) => experimentCard(entry, project)),
+      ...groups.map((entry) => groupCard(entry, project)));
     $("report-tasks").replaceChildren(...data.tasks.map(taskLine));
     if (data.tasks_hidden) $("report-tasks").append(item("li", "muted", data.tasks_hidden + "건은 표시하지 않았습니다."));
   }
