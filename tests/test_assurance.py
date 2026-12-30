@@ -226,6 +226,8 @@ class AssuranceTests(AutoReviewTests):
         put(pid=999999999, started=time.time() - 50)
         self.assertEqual((self.item(task)["reason"], self.item(task)["next_step"]), ("worker_stopped", "validate"))
         self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED"); self.assertGreaterEqual(self.store.get(task)["elapsed"], 50)
+        self.store.claim(task, validation_only=True); put(pid=999999999); self.answered(task, "recover")  # no author has started since
+        self.assertEqual(self.again(task)[0], "REVIEW_REQUIRED")
         with patch.object(Orchestrator, "validate", lambda *a, **k: [{"argv": ["x"], "acs": [], "exit_code": -1, "stop_reason": "pause"}]):
             self.assertEqual(self.again(task)[0], "PAUSED")
         self.assertEqual((self.again(task)[0], author.writes), ("REVIEW_REQUIRED", 1))

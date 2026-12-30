@@ -706,12 +706,15 @@ class ManagedStore:
     def _repeatable(self, c, r):
         """A `validate` that was stopped, or whose process is gone, may start again on the files the author finished."""
         if not self._only_validating(c, r["id"]): return False
-        if not r["lease"]: return r["state"] == "INTERRUPTED" and not r["control"] or r["state"] == "PAUSED" and r["control"] in {None, "pause"}
+        if not r["lease"]: return r["state"] in {"INTERRUPTED", "READY"} and not r["control"] or r["state"] == "PAUSED" and r["control"] in {None, "pause"}
         from .isolation import process_alive
         return not r["control"] and json.loads(r["body"])["execution"].get("runtime") != "orca" and not process_alive(r["pid"])
 
     def _author_finished(self, c, r):
-        """Whether the files may be checked as they are: no author is at work, was stopped halfway or is still to run."""
+        """Whether the files may be checked as they are: no author is at work, was stopped halfway or is still to run.
+
+        FAILED and BLOCKED count as finished, also after a restart that never reached the author: a person may complete those by hand.
+        """
         if not r["worktree"]: return False
         idle = not r["lease"] and not r["control"] and r["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}
         return idle or self._repeatable(c, r)
