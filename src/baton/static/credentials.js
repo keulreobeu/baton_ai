@@ -10,7 +10,7 @@
   const keyInput = document.getElementById("api-key");
   const saveButton = document.getElementById("save-key");
   const dialog = document.getElementById("edit-dialog");
-  let state = { folders: [], credentials: [], secure_storage_ready: false };
+  let state = { folders: [], credentials: [], providers: [], secure_storage_ready: false };
 
   function appendTextCell(row, value, className = "") {
     const cell = document.createElement("td");
@@ -86,6 +86,20 @@
     }
   }
 
+  function renderProviders() {
+    for (const [select, kept] of [[providerSelect, 0], [editProvider, 1]]) {
+      const chosen = select.value;
+      while (select.options.length > kept) select.remove(kept);
+      for (const provider of state.providers) {
+        const option = document.createElement("option");
+        option.value = provider.id;
+        option.textContent = provider.name;
+        select.append(option);
+      }
+      select.value = chosen || (kept ? "" : "generic");
+    }
+  }
+
   function renderStorageStatus() {
     const ready = renderStorageBadge(state);
     keyInput.disabled = !ready;
@@ -94,6 +108,7 @@
 
   function render() {
     renderFolders();
+    renderProviders();
     renderCredentials();
     renderStorageStatus();
   }

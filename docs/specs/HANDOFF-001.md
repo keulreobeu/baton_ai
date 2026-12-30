@@ -12,7 +12,7 @@ approval_ref = "2026-11-03 집담 승인본을 2026-11-06 사용자 요청 '이�
 ```
 
 집담 `28_handoff_spec.md` revision 2를 옮겼다. 그 문서의 REQ-01/AC-01(DEFERRED_GMS)은 제외했다.
-BATON에서는 [GMS-001](GMS-001.md)이 GMS 실행 조건을 정한다. 번호는 집담 기록과 맞추려고 유지한다.
+BATON의 GMS 실행은 [VAULT-001](VAULT-001.md)로 없어졌다. 번호는 집담 기록과 맞추려고 유지한다.
 
 ## HANDOFF-001-REQ-02 중단과 로컬 보존
 

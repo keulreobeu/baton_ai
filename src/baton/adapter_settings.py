@@ -28,9 +28,9 @@ def _read(path, allowed) -> dict:
     except (OSError, ValueError, RecursionError):
         raise HarnessError("invalid_adapter_settings") from None
     from .knowledge import SOURCES
-    from .providers import PROVIDERS
+    from .providers import PROVIDERS, REMOVED_PROVIDERS
     # A misspelled name would silently leave the wrong thing on.
-    if set(value.get("knowledge_sources", ())) - set(SOURCES) or set(value.get("disabled_ais", ())) - set(PROVIDERS):
+    if set(value.get("knowledge_sources", ())) - set(SOURCES) or set(value.get("disabled_ais", ())) - set(PROVIDERS) - REMOVED_PROVIDERS:
         raise HarnessError("unknown_adapter_name")
     return value
 

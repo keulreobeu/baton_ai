@@ -10,7 +10,8 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-gms = ["cryptography>=42"]
+credentials = ["cryptography>=42"]
+gms = ["cryptography>=42"]  # earlier name of `credentials`, kept for existing install commands
 
 [project.scripts]
 baton = "baton.__main__:main"
