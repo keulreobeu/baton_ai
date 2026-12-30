@@ -18,7 +18,7 @@ import uuid
 
 from . import quota_wait
 from .auto_review import (COPY_ERRORS, _raw, _remove, fill, json_answer, material_problem, review_copy)
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe, spelled_path
 from .execution import RunRequest, redact, run_process, run_prompt
 from .isolation import check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
@@ -91,8 +91,8 @@ def validate(body, root):
             raise HarnessError("invalid_metric")
         if set(scope) - {"allowed_paths", "forbidden_paths"} or not isinstance(scope["allowed_paths"], list) or not scope["allowed_paths"]:
             raise HarnessError("empty_scope")
-        scope = {"allowed_paths": [canonical_path(root, p) for p in scope["allowed_paths"]],
-                 "forbidden_paths": [canonical_path(root, p) for p in scope.get("forbidden_paths", [])]}
+        scope = {"allowed_paths": [spelled_path(root, p) for p in scope["allowed_paths"]],
+                 "forbidden_paths": [spelled_path(root, p) for p in scope.get("forbidden_paths", [])]}
         if any(overlaps(a, f) for a in scope["allowed_paths"] for f in scope["forbidden_paths"]):
             raise HarnessError("conflicting_scope")
         if set(evaluation) - {"argv", "files", "timeout_seconds"}:

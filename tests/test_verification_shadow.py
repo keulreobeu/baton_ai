@@ -20,7 +20,8 @@ from baton.execution import ExecutionResult
 from baton.isolation import git, snapshot
 from baton.managed import ManagedStore
 from baton.orchestrator import BATON_MARKERS, Orchestrator, baton_development_root
-from baton.verification_shadow import Observation, StoreView, generic_base, shadow_snapshot, windows_tree_name
+from baton.verification_shadow import (PINNED_OBJECT_OPTIONS, Observation, StoreView, generic_base,
+                                       pinned_object_options, shadow_snapshot, windows_tree_name)
 from tests.test_flow_evidence import FlowFixture
 
 
@@ -623,6 +624,23 @@ class ShadowTests(FlowFixture, unittest.TestCase):
             self.assertIsNone(generic_base(self.root, missing))
             git(self.root, "replace", baton, ordinary)
             self.assertIs(generic_base(self.root, tree(f"100644 blob {baton}\tpyproject.toml")), False)
+
+    def test_git_without_the_lazy_fetch_option_reads_only_complete_clones(self):
+        supported = "baton.verification_shadow.lazy_fetch_option_supported"
+        with patch(supported, return_value=True):
+            self.assertEqual(pinned_object_options(self.root), PINNED_OBJECT_OPTIONS)
+        with patch(supported, return_value=False):
+            self.assertEqual(pinned_object_options(self.root), ("--no-replace-objects",))
+            self.assertIs(generic_base(self.root, self.base), True)
+            for key, value in (("remote.origin.promisor", "true"), ("remote.origin.partialCloneFilter", "blob:none"),
+                               ("extensions.partialClone", "origin")):
+                with self.subTest(key=key):
+                    git(self.root, "config", key, value)
+                    with self.assertRaises(Observation) as held:
+                        generic_base(self.root, self.base)
+                    self.assertEqual((held.exception.status, held.exception.reason),
+                                     ("UNKNOWN", "lazy_fetch_unconfirmed"))
+                    git(self.root, "config", "--unset", key)
 
     def test_shadow_reports_unsupported_base_alongside_official_receipt(self):
         (self.root / "extra notes.txt").write_text("tracked at B", encoding="utf-8")

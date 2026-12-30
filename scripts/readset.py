@@ -285,7 +285,10 @@ def _link_items(observed):
                 getattr(stat, "st_file_attributes", 0) & getattr(_stat_mod, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
                 and getattr(stat, "st_reparse_tag", 0) in (0xA000000C, 0xA0000003))  # symlink, mount point
             if link:
-                links.append([current, _stamp_of(stat), _id_list(_ident_of(stat))])
+                # Without birth times (Linux) the link's change time bounds its birth from above:
+                # before the run it proves the link older; later it stays "made during the run".
+                born = _stamp_of(stat)
+                links.append([current, stat.st_ctime if born is None else born, _id_list(_ident_of(stat))])
         parent = os.path.dirname(current)
         if parent == current:
             return links
@@ -362,15 +365,15 @@ def _ancestor_chain(canonical):
     return current, missing, kind, _stamp_of(stat), _ident_of(stat)
 
 
-def _ancestor_born(path):
-    """Birth time of the nearest existing ancestor directory (None if unknown)."""
+def _ancestor_stat(path):
+    """(birth time, object id) of the nearest existing ancestor directory (None if unknown)."""
     current = os.path.dirname(path)
     while current and not os.path.exists(current):
         parent = os.path.dirname(current)
         if parent == current:
-            return None
+            return None, None
         current = parent
-    return _born(current) if current else None
+    return (_born(current), _file_id(current)) if current else (None, None)
 
 
 def _entry_kind(entry):
@@ -541,6 +544,9 @@ class Recorder:
         # history (names a recorded process created); _created holds the names currently
         # claimed by this process; _owned_ids the objects whose creation was observed.
         self._owned_ids = set()
+        # Path or object id -> when its first recorded creation was attempted. Without birth
+        # times (Linux) a child's read, merged later, is ordered against it.
+        self._first_made = {}
         # 10th review R1001: every exempted observation (name, object id) -> path, so a later
         # object at the same name is verified on its own.
         self._presumed = {}
@@ -826,7 +832,7 @@ class Recorder:
 
     def _record_read(self, path, via="open", section_only=False, digest=None, born=None, relayed=False, alias=None,
                      absent=False, isdir=False, precreate=False, seen_absent=False, seen=None, ident=None,
-                     links=_UNSET):
+                     links=_UNSET, moment=None):
         """precreate: a child's absence seen only to create the file (8th review R804);
         seen_absent: the absence seen when a creation that then failed was attempted
         (8th review R801), kept even if another writer has made the path since; seen: that
@@ -848,10 +854,10 @@ class Recorder:
             # every recorder applies its own start time (nested recorders).
             if seen_absent or not os.path.exists(canonical):
                 with self._quiet():
-                    parent_born = _ancestor_born(canonical)
+                    parent_born, parent_id = _ancestor_stat(canonical)
                 found = seen[1] if seen else self._alias_of(path, canonical)
                 event = {"type": "read", "path": canonical, "via": via, "absent": True, "born": parent_born,
-                         **self._alias_event(found)}
+                         "id": _id_list(parent_id), **self._alias_event(found)}
                 if precreate:
                     event["precreate"] = True
                 self._emit(event)
@@ -873,7 +879,7 @@ class Recorder:
                 digest, born, ident = _sha(canonical), _born(canonical), _file_id(canonical)
             found = self._alias_of(path, canonical)
             self._emit({"type": "read", "path": canonical, "via": via, "section_only": bool(section_only),
-                        "sha256": digest, "born": born, **self._alias_event(found), "id": _id_list(ident)})
+                        "sha256": digest, "born": born, **self._alias_event(found), "id": _id_list(ident), "t": _now()})
             return
         if relayed and precreate:
             # 8th review R804: the absence a child saw only to create the file is compared
@@ -899,14 +905,17 @@ class Recorder:
             # 7th review R702: the child saw content born before the run, so it was an input
             # whatever this recorder later created at the path (log merge order is not time
             # order). Without a birth time, the created-path exemption cannot be ordered.
-            if not absent and ident is not None and ident in self._owned_ids:
+            if (not absent and ident is not None and ident in self._owned_ids
+                    and not (born is None and self._read_before_made(ident, moment))):
                 exempt = True  # 9th review R901: an object a recorded process created
             elif born is not None:
                 exempt = born >= self._started_epoch
                 if exempt and not absent:
                     self._presumed.setdefault((canonical, ident), path)  # verified at stop (R1001)
+            elif absent and ident is not None and ident in self._owned_ids:
+                exempt = True  # no birth times (Linux): the nearest ancestor is the run's own directory
             else:
-                exempt = canonical in self._created
+                exempt = canonical in self._created and not self._read_before_made(canonical, moment)
                 if exempt and not absent:
                     self._partial("OUTPUT_OWNERSHIP_UNCERTAIN", path)
             self._keep_alias(alias, path, exempt=exempt, links=links)  # 10th review R1002
@@ -919,9 +928,12 @@ class Recorder:
             if seen_absent or not os.path.exists(canonical):
                 # A path probed but absent is an input too (it may appear later),
                 # unless its nearest existing ancestor was created by this run.
-                parent_born = _ancestor_born(canonical)
+                parent_born, parent_id = _ancestor_stat(canonical)
                 self._reobserved(scope, canonical, path, absent=True)
                 exempt = canonical in self._created or (parent_born is not None and parent_born >= self._started_epoch)
+                if not exempt and parent_born is None:
+                    # No birth times (Linux): the ancestor's identity tells whether the run made it.
+                    exempt = parent_id is not None and parent_id in self._owned_ids
                 # The observed path may reach the absent target through a symlink/junction:
                 # its retarget is a change too (10th review R1002: also when the absence is
                 # exempt, for a link that existed before the run).
@@ -1008,11 +1020,24 @@ class Recorder:
             # cannot be reused (the run itself is not judged unstable).
             self._partial("INPUT_UNHASHABLE", path)
 
+    def _note_made(self, moment, *keys):
+        if not isinstance(moment, (int, float)):
+            moment = float("-inf")  # unknown: never later than a read
+        for key in keys:
+            if key is not None:
+                self._first_made[key] = min(moment, self._first_made.get(key, moment))
+
+    def _read_before_made(self, key, moment):
+        """The read ended before the first recorded creation of this path or object was even
+        attempted: it saw something else (a reused Linux inode number, or the earlier file at
+        a name the run recreated), so that creation exempts nothing."""
+        return isinstance(moment, (int, float)) and moment < self._first_made.get(key, float("-inf"))
+
     def _attempt(self, op, **meta):
         """Hold a creation/rename/removal attempt; the previous one of this thread is settled first."""
         self._settle_pending(threading.get_ident())
         self._pending_ops[threading.get_ident()] = op
-        self._pending_meta[threading.get_ident()] = meta
+        self._pending_meta[threading.get_ident()] = dict(meta, t=_now())
 
     def _settle_by_call(self, kind, paths, ok, handle=None):
         """7th review R701: the wrapped call returned (ok) or raised: that is the outcome."""
@@ -1103,6 +1128,7 @@ class Recorder:
         if op[0] == "create":
             self._made.add(op[1])
             self._created.add(op[1])
+            self._note_made(meta.get("t"), op[1], ident)
             if not self._is_child and "path" in meta:
                 self._keep_alias(meta.get("alias"), meta["path"], exempt=True)  # 10th review R1002
             if ident is not None:
@@ -1113,7 +1139,7 @@ class Recorder:
                 # seen), and its handle reads whatever is there: not reusable.
                 self._partial("OUTPUT_OWNERSHIP_UNCERTAIN", op[1])
             if self._is_child:
-                self._emit({"type": "created", "path": op[1], "id": _id_list(ident)})
+                self._emit({"type": "created", "path": op[1], "id": _id_list(ident), "t": meta.get("t")})
             return
         src, dst = op[1], op[2]
         moves = self._move_aliases(meta, exempt=True)
@@ -1131,6 +1157,7 @@ class Recorder:
             # the moved output right after is an output read.
             self._made.add(dst)
             self._created.add(dst)
+            self._note_made(meta.get("t"), dst)
         else:
             # 8th review R802: the destination now holds content this process did not make,
             # so an earlier output there no longer exempts its reads (they are inputs again).
@@ -1397,7 +1424,8 @@ class Recorder:
         # output read goes through the same observation, so its alias is not skipped.
         self._record_read(path, section_only=self._section_depth.get(canonical, 0) > 0)
 
-    def _listing(self, path, ok, entries, error=None, born=None, relayed=False, alias=None, links=_UNSET):
+    def _listing(self, path, ok, entries, error=None, born=None, relayed=False, alias=None, links=_UNSET,
+                 ident=None):
         canonical = _canonical(path)
         if canonical is None:
             self._partial("PATH_UNNORMALIZABLE", path)
@@ -1409,16 +1437,18 @@ class Recorder:
             return
         if self._is_child:
             with self._quiet():
-                born = _born(canonical)
+                born, ident = _born(canonical), _file_id(canonical)
             found = self._alias_of(path, canonical)
             self._emit({"type": "listing", "path": canonical, "ok": bool(ok), "error": error, "born": born,
+                        "id": _id_list(ident),
                         **self._alias_event(found),
                         "entries": sorted([[str(n), str(k)] for n, k in entries]) if ok else []})
             return
         # 10th review R1002: the alias is kept apart from the exemption of a listing of the
         # run's own directory.
         if relayed:
-            exempt = canonical in self._created or (born is not None and born >= self._started_epoch)
+            exempt = canonical in self._created or (born is not None and born >= self._started_epoch) or (
+                born is None and ident is not None and ident in self._owned_ids)  # no birth times (Linux)
             self._keep_alias(alias, path, exempt, links=links)
         else:
             exempt = self._is_created(canonical)
@@ -2046,6 +2076,7 @@ class Recorder:
             if not (isinstance(event.get("path"), str) and event["path"]):
                 raise ValueError("created event without path")  # READSET_LOG_CORRUPT
             self._made.add(event["path"])
+            self._note_made(event.get("t"), event["path"], _id_tuple(event.get("id")))
             if _id_tuple(event.get("id")):
                 self._owned_ids.add(_id_tuple(event.get("id")))  # 9th review R901
         elif kind == "removed":
@@ -2098,11 +2129,12 @@ class Recorder:
                               event.get("sha256"), born=event.get("born"), relayed=True, alias=event.get("alias"),
                               absent=event.get("absent") is True, isdir=event.get("isdir") is True,
                               precreate=event.get("absent") is True and event.get("precreate") is True,
-                              ident=_id_tuple(event.get("id")), links=event.get("links", _UNSET))
+                              ident=_id_tuple(event.get("id")), links=event.get("links", _UNSET),
+                              moment=event.get("t"))
         elif kind == "listing":
             self._listing(event["path"], event["ok"], event.get("entries", []), event.get("error"),
                           born=event.get("born"), relayed=True, alias=event.get("alias"),
-                          links=event.get("links", _UNSET))
+                          links=event.get("links", _UNSET), ident=_id_tuple(event.get("id")))
         elif kind == "trust_store":
             self._trust_store = True
         elif kind == "exit":

@@ -4,6 +4,8 @@
 
 [TASK-REALWORK-001](TASK-REALWORK-001.md) in_progress. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적는다.
 
+7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고친다.
+
 ## API 보관함 일원화
 
 [TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.

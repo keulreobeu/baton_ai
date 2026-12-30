@@ -88,12 +88,21 @@ def overlaps(a: str, b: str) -> bool:
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
-def canonical_path(root: Path, name: str) -> str:
+def spelled_path(root: Path, name: str) -> str:
+    """The path inside `root` with its letters as on disk, or as written when it does not exist yet.
+
+    For what an AI reads: on Windows it would otherwise create README.md as readme.md. Compare with `overlaps`.
+    """
     relative_path(name)
     path = (root / name).resolve()
     if not path.is_relative_to(root.resolve()):
         raise HarnessError("scope_escape")
-    return os.path.normcase(path.relative_to(root.resolve()).as_posix()).replace("\\", "/")
+    return path.relative_to(root.resolve()).as_posix()
+
+
+def canonical_path(root: Path, name: str) -> str:
+    """The key for comparing paths: lower case on Windows."""
+    return os.path.normcase(spelled_path(root, name)).replace("\\", "/")
 
 
 def file_hash(root: Path, name: str) -> str:

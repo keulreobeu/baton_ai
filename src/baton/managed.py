@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe, spelled_path
 from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question, readable_answer
@@ -144,6 +144,11 @@ def _require_orca_model(execution):
         raise HarnessError("orca_effort_requires_model")
 
 
+def _comparable(body):
+    """A Task without the case of its scope on Windows: older Tasks were stored in lower case there."""
+    return {**body, "scope": {key: [os.path.normcase(name).replace("\\", "/") for name in names] for key, names in body["scope"].items()}}
+
+
 def validate(body, root, *, for_registration=False, saved=False):
     safe(body)
     if not isinstance(body, dict):
@@ -159,8 +164,8 @@ def validate(body, root, *, for_registration=False, saved=False):
         allowed = scope["allowed_paths"]
         if not isinstance(allowed, list) or not allowed:
             raise HarnessError("empty_scope")
-        scope = {"allowed_paths": [canonical_path(root, p) for p in allowed],
-                 "forbidden_paths": [canonical_path(root, p) for p in scope.get("forbidden_paths", [])]}
+        scope = {"allowed_paths": [spelled_path(root, p) for p in allowed],
+                 "forbidden_paths": [spelled_path(root, p) for p in scope.get("forbidden_paths", [])]}
         for path in scope["allowed_paths"]:
             if any(overlaps(path, p) for p in scope["forbidden_paths"]):
                 raise HarnessError("conflicting_scope")
@@ -373,7 +378,7 @@ class ManagedStore:
             previous = validate(json.loads(old[1]), self.root, saved=True) if old else None
             if not old or "routing" in body["execution"] or "routing_selection" in body["execution"]:
                 body = _registration(body, self.root, previous=previous["execution"] if previous else None)
-            if old and old[0] != digest(body) and previous != body:
+            if old and old[0] != digest(body) and _comparable(previous) != _comparable(body):
                 raise HarnessError("task_id_conflict")
             if not old:
                 from .knowledge_use import check_topic
