@@ -13,6 +13,8 @@ import uuid
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
 from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
+from .ladder import MAX_QUESTIONS, attempt_limit, open_question, readable_answer
+
 PAYLOAD_LIMIT = 128_000  # contracts.safe's size limit
 
 ACTIVE = {"PLANNING", "RUNNING", "VALIDATING", "RETRYING"}
@@ -46,9 +48,25 @@ def _entries(entries, error):
     return names
 
 
+def _pending_route(execution):
+    """SELECT-001: a direct run that only names its role. Registration fills in everything that is refused here."""
+    if (any(key in execution for key in ("providers", "review_providers", "ladder", "model", "effort", "preferred_provider", "fallback_provider", "session_id"))
+            or execution.get("allow_fallback", False) is not False):
+        raise HarnessError("routing_conflicts_with_explicit_execution")
+    from .assurance import LEVELS
+    if "assurance" in execution and execution["assurance"] not in LEVELS: raise HarnessError("invalid_assurance")
+    if type(execution.setdefault("continue_partial", False)) is not bool: raise HarnessError("invalid_continue_partial")
+    if type(execution.get("wait_for_quota", False)) is not bool: raise HarnessError("invalid_wait_for_quota")
+    execution.setdefault("max_attempts", 3)
+
+
 def _provider_chain(execution):
     """PROVIDER-001: the approved local providers in switching order; None without `providers`."""
     from .assurance import settle
+    routed = execution.get("runtime", "local") == "local" and "routing" in execution
+    if routed and "routing_selection" not in execution: return _pending_route(execution)
+    if "ladder" in execution and not (routed and isinstance(execution["ladder"], list) and execution["ladder"] and "providers" in execution):
+        raise HarnessError("ladder_is_read_only")
     settle(execution)  # POLICY-001: may name the reviewers
     if "providers" not in execution:
         if "continue_partial" in execution:
@@ -61,7 +79,7 @@ def _provider_chain(execution):
     chain = execution["providers"]
     if execution.get("runtime", "local") != "local":
         raise HarnessError("provider_chain_requires_local_runtime")
-    if "routing" in execution or "routing_selection" in execution:
+    if ("routing" in execution or "routing_selection" in execution) and not (routed and "ladder" in execution):
         raise HarnessError("routing_conflicts_with_explicit_execution")
     names = _entries(chain, "invalid_provider_chain")
     # REVIEW-001: the only possible author can never be the only reviewer.
@@ -271,8 +289,9 @@ def _registration(body, root, *, previous=None):
     if "routing_selection" in execution:
         raise HarnessError("routing_selection_is_read_only")
     if "routing" in execution:
-        from .routing import prepare
+        from .routing import is_local, prepare
         body = prepare(root, body, previous)
+        if is_local(body["execution"]): _provider_chain(body["execution"])
     _require_orca_model(body["execution"])
     safe(body)
     return body
@@ -412,7 +431,7 @@ class ManagedStore:
             for dep in body["depends_on"]:
                 if self.row(c, dep)["state"] != "COMPLETED":
                     raise HarnessError("dependency_not_completed")
-            if (not validation_only and r["attempt"] >= body["execution"]["max_attempts"]) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
+            if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
                 raise HarnessError("execution_budget_exhausted")
             # A removed AI never starts, so finding that out must not use up a try.
             counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
@@ -487,6 +506,7 @@ class ManagedStore:
                 raise HarnessError("terminal_task")
             self._decide(c, r, decision)
             values = json.loads(r["result"])
+            if action == "pause" and not r["lease"] and open_question(values): raise HarnessError("author_question")
             review, wait = values.get("review_runtime", {}), values.get("quota_wait")
             if decision and r["lease"]:
                 # LIMIT-001: the inbox shows a leased Task only when its local worker is gone, so nobody would settle this.
@@ -520,6 +540,7 @@ class ManagedStore:
             if automatic and (r["state"] != "RETRYING" or r["control"]):
                 raise HarnessError("automatic_retry_interrupted")
             values = json.loads(r["result"])
+            if open_question(values): raise HarnessError("author_question")
             wait = values.get("quota_wait")
             if not automatic and isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"}:
                 # LIMIT-001: a person resumes now, so the state kept for the automatic resume no longer binds.
@@ -547,6 +568,35 @@ class ManagedStore:
             self.event(c, task, "READY", {"recovered": recover})
         return self.observe_idle_state(task)
 
+    def answer_question(self, task, text, *, by, decision=None):
+        """SELECT-001: store a person's answer and queue the Task again, all in one step or not at all."""
+        identifier(by); text = readable_answer(text)
+        from .isolation import git, snapshot
+        from .runtime import execution_lock
+        with execution_lock(self.root, "task", task):
+            row = self.get(task); question = open_question(row["result"])
+            if question is None or not row["worktree"]: raise HarnessError("no_open_question")
+            tree = Path(row["worktree"])
+            with execution_lock(self.root, "worktree", tree.resolve()):
+                with self.tx() as c:
+                    r = self.row(c, task); values = json.loads(r["result"]); execution = json.loads(r["body"])["execution"]
+                    self._decide(c, r, decision)
+                    if r["lease"] or r["state"] in TERMINAL or open_question(values) != question: raise HarnessError("no_open_question")
+                    answered = values.get("answered_questions", [])
+                    if len(answered) >= MAX_QUESTIONS: raise HarnessError("question_limit_reached")
+                    if r["elapsed"] >= execution["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
+                    try: same = (git(tree, "rev-parse", "HEAD").strip() == values.get("base_commit")
+                                 and digest(snapshot(tree)) == question["files_hash"])
+                    except (HarnessError, OSError): same = False
+                    if not same: raise HarnessError("question_workspace_changed")
+                    values.update(author_question=None, extra_attempts=values.get("extra_attempts", 0) + 1, retry_cause="answered", reason=None,
+                                  answered_questions=[*answered, {"question": question["text"], "answer": text, "by": by,
+                                                                  "provider": question["provider"], "at": time.time()}])
+                    safe(values)
+                    c.execute("UPDATE managed_tasks SET state='READY',control=NULL,result=? WHERE id=?", (encode(values), task))
+                    self.event(c, task, "READY", {"reason": "question_answered"})
+        return self.observe_idle_state(task)
+
     def configure(self, task, *, priority=None, provider=None, model=None, effort=None, assurance=None):
         from .runtime import execution_lock
         if provider is None and (model is not None or effort is not None):
@@ -557,6 +607,7 @@ class ManagedStore:
             r = self.row(c, task)
             if r["lease"] or r["state"] in TERMINAL:
                 raise HarnessError("task_busy_or_terminal")
+            if open_question(json.loads(r["result"])): raise HarnessError("author_question")
             body = json.loads(r["body"])
             route_change = {}
             if priority is not None:
@@ -577,6 +628,10 @@ class ManagedStore:
                 elif model is not None or effort is not None:
                     raise HarnessError("orca_settings_require_orca_runtime")
                 body["execution"]["preferred_provider"] = provider
+                values = json.loads(r["result"])
+                if values.get("retry_cause") == "answered":  # a person's later choice counts, not who asked
+                    values["retry_cause"] = None
+                    c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
                 if route_change:
                     _require_orca_model(body["execution"])
             if assurance is not None:
@@ -641,6 +696,7 @@ class ManagedStore:
             r = self.row(c, task)
             if r["lease"] or r["control"] or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"} or not r["worktree"]:
                 raise HarnessError("validation_not_ready")
+            if open_question(json.loads(r["result"])): raise HarnessError("author_question")
             review = json.loads(r["result"]).get("review_runtime", {})
             if review and not review.get("settled"):
                 # claim() clears control, so READY here would lose a later cancel.

@@ -17,6 +17,7 @@ from . import assurance, inbox, rd
 from .contracts import HarnessError, identifier
 from .http_helpers import MAX_REQUEST_BYTES, STATIC_ROOT, LocalPageHandler, discard_rejected_body
 from .isolation import process_alive
+from .ladder import attempt_limit
 from .managed import TERMINAL
 from .observability import count_usage
 
@@ -63,7 +64,8 @@ def _task(row, usage, lost):
     review, clean, wait = (result.get(key) if isinstance(result.get(key), dict) else {} for key in ("auto_review", "clean_check", "quota_wait"))
     return {"task": row["id"], "state": row["state"], "objective": row["task"]["objective"][:SHOWN_TEXT],
             "assurance": execution.get("assurance"), "providers": [entry["provider"] for entry in execution.get("providers", [])] or [execution["preferred_provider"]],
-            "authors": result.get("author_providers") or [], "attempt": row["attempt"], "max_attempts": execution["max_attempts"],
+            "authors": result.get("author_providers") or [], "attempt": row["attempt"], "max_attempts": attempt_limit(execution, result),
+            "step": [result.get("ladder_index", 0) + 1, len(execution["ladder"])] if execution.get("ladder") else None,
             "running": bool(row["lease"]) and (execution.get("runtime") == "orca" or process_alive(row["pid"])),
             "tests_passed": result.get("validation_passed") is True, "review": review.get("status"), "clean_check": assurance.standing(clean or None, result),
             "resume_at": wait.get("resume_at") if wait.get("status") == "waiting" else None,
@@ -149,7 +151,7 @@ class _Handler(LocalPageHandler):
         if body is None:
             self._json(400, {"error": "요청 형식이 올바르지 않습니다."}); return
         self._reply(lambda: inbox.respond(self.server.store, self.server.experiments, by=self.server.by, task=body.get("task"),
-                                          experiment=body.get("experiment"), choice=body["answer"], token=body["token"]))
+                                          experiment=body.get("experiment"), choice=body["answer"], token=body["token"], text=body.get("text")))
 
     def _body(self):
         try:
@@ -159,7 +161,7 @@ class _Handler(LocalPageHandler):
         except (ValueError, OSError, RecursionError):
             return None
         names = {"answer", "token"}
-        if not isinstance(value, dict) or set(value) not in (names | {"task"}, names | {"experiment"}): return None
+        if not isinstance(value, dict) or set(value) not in (names | {"task"}, names | {"task", "text"}, names | {"experiment"}): return None
         return value if all(isinstance(item, str) and item for item in value.values()) else None
 
     def _reply(self, work):

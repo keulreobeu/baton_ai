@@ -171,11 +171,32 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 대기는 최대 3회, 24시간이고 재개할 때마다 실행 횟수를 하나 쓰므로 `max_attempts`(기본 2, 최대 5)를 함께 늘린다.
 앞 공급자가 파일을 쓰다가 한도에 걸렸을 때도 이어 가려면 `continue_partial`도 켠다.
 
+### 배정표로 AI를 고르고 막히면 올리기 (SELECT-001)
+
+`providers` 대신 작업 역할과 허용한 모델을 적으면 배정표에서 AI, 모델, 사고 수준을 골라 등록할 때 고정한다.
+
+```json
+"execution": {
+  "continue_partial": true,
+  "author_report": true,
+  "routing": {"author": "implement-local", "approved": ["codex <모델 ID> medium normal", "codex <모델 ID> high normal"]}
+}
+```
+
+- 배정표의 `[ladders]`에 역할별 단계를 적어 두면 테스트가 실패하거나 검토 지적이 나올 때 다음 단계로 올라간다. 같은 실패가 되풀이되면 다른 모델이나 AI로 간다. 올리기는 최대 2회다.
+- 실행된 테스트가 없거나 기록을 읽을 수 없는 것처럼 AI 탓으로 볼 수 없는 실패는 올리지 않고 사람에게 보낸다.
+- `author_report`를 켜면 작성 AI가 모호한 요구를 질문할 수 있다. Task는 멈추고 승인함에서 글로 답하면 이어 간다. 질문은 Task마다 두 번까지 답할 수 있다.
+- `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 준다. 배정표는 직접 고친다.
+
+배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
+[계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
+
 ### 결정할 일만 모아 보기
 
 ```powershell
 baton inbox
 baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
+baton inbox --task TASK-1 --answer answer --text "질문에 대한 답" --token 보여준-token --by my-name
 ```
 
 `baton inbox`는 멈춘 이유, 바뀐 파일, 검사와 검토 결과, 고를 수 있는 답을 보여 준다. 보여 준 뒤 상태나 파일이 바뀌었으면 답을
