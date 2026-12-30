@@ -19,6 +19,14 @@ MANY_FILES, MANY_LINES, MAX_COUNTED_BYTES = 3, 80, 4 * 1024 * 1024
 _AUTH = {"auth", "oauth", "login", "logout", "password", "credential", "credentials", "permission", "permissions", "security", "token", "tokens"}
 _DATABASE = {"db", "database", "databases", "migration", "migrations", "schema", "schemas", "sql", "sqlite"}
 _CI = {"ci", "jenkinsfile", "pipelines"}
+# POLICY-001 AC-11: the only files of BATON itself that a small change may touch. Everything else, also a
+# new module, is a contract or can take part in validating, approving, committing, paying or signing in.
+_SMALL_FILES = {"readme.md", "setup.md", *("src/baton/" + name + ".py" for name in (
+    "cli", "managed_cli", "input_check", "input_check_cli", "memory", "memory_cli", "memory_mcp", "metrics_cli", "notify", "observability", "planning", "wiki_cli"))}
+_SMALL_FOLDERS = ("docs/", "tests/test_")
+_CONTRACTS = ("docs/specs/", "docs/adr/", "docs/sdd", "docs/templates/",
+              *("tests/test_" + name for name in ("adapt_docs", "assurance", "auto_review", "ci_", "flow_evidence", "gms", "harness_operations", "managed_harness",
+                                                  "quota_wait", "run_tests_fast", "scope_path", "sdd", "verif")))
 
 
 def settle(execution):
@@ -29,6 +37,7 @@ def settle(execution):
     if execution.get("runtime", "local") != "local": raise HarnessError("assurance_requires_local_runtime")
     if level == "fast":
         if "review_providers" in execution: raise HarnessError("fast_excludes_review_providers")
+    elif "ladder" in execution and "review_providers" not in execution: raise HarnessError("registered_route_requires_new_task")
     elif "providers" not in execution: raise HarnessError("assurance_requires_providers")
     else: execution.setdefault("review_providers", execution["providers"])  # whoever writes it is left out later
 
@@ -62,19 +71,47 @@ def _reviewers(execution, result):
     return eligible(execution.get("review_providers", []), result.get("author_providers") or [])
 
 
+def _small(row):
+    """Whether a change to BATON itself is one that a person may complete with one answer.
+
+    The review by another provider must have passed for these files, and each file must be on the list above
+    and not ask for more than an ordinary Task in the SDD checker of the running BATON.
+    """
+    from .orchestrator import validation_planner
+    files = row["result"].get("changed_files")
+    if (row["task"]["execution"]["assurance"] == "fast" or not isinstance(files, dict) or not files
+            or standing(row["result"].get("auto_review"), row["result"]) != "passed"): return False
+    try: level = validation_planner().sdd.required_level
+    except (HarnessError, AttributeError): return False
+    names = [name.replace("\\", "/").lower() for name in files]
+    return all(level(name) == 1 and (name in _SMALL_FILES or name.startswith(_SMALL_FOLDERS)) and not name.startswith(_CONTRACTS) for name in names)
+
+
+def unverified(root, row):
+    """AC-11: a change to BATON itself also needs a complete, passing V3 of the same files. A run ends with V1."""
+    from .orchestrator import baton_development_root, official_v3_fields
+    if baton_development_root(root) is False or official_v3_fields(row["result"].get("validation")) == {"official_v3_unresolved": False}: return None
+    return "official_v3_required"
+
+
 def direct(root, row):
     """Whether one answer of a person completes this Task, without separately recorded evidence.
 
-    Only where a level was chosen. BATON's own repository, or one that may be it, keeps its rules:
-    judged by the checkout and by the commit the Task started from, which an unfinished edit cannot change.
+    Only where a level was chosen. In BATON's own repository only for a small change, and never in one that
+    may be it: judged by the checkout and by the commit the Task started from, which an unfinished edit
+    cannot change.
     """
     from .orchestrator import baton_development_root
-    if row["task"]["execution"].get("assurance") not in LEVELS or baton_development_root(root) is not False: return False
+    if row["task"]["execution"].get("assurance") not in LEVELS: return False
+    own = baton_development_root(root)
+    if own is None: return False
     base = row["result"].get("base_commit") or "HEAD"
     try:
-        if not git(root, "ls-tree", "--name-only", base, "--", "pyproject.toml").strip(): return True
-        return tomllib.loads(git(root, "show", base + ":pyproject.toml").lstrip("\ufeff")).get("project", {}).get("name") != "baton-ai"
+        started = (bool(git(root, "ls-tree", "--name-only", base, "--", "pyproject.toml").strip())
+                   and tomllib.loads(git(root, "show", base + ":pyproject.toml").lstrip("\ufeff")).get("project", {}).get("name") == "baton-ai")
     except (HarnessError, ValueError, AttributeError, RecursionError): return False
+    if own != started: return False
+    return _small(row) if own else True
 
 
 def next_step(task, result):

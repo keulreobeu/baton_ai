@@ -1,4 +1,4 @@
-"""One read-only search over shared memory, the BATON wiki and the R&D history (SWAP-001 REQ-03).
+"""One read-only search over shared memory, the BATON wiki, the R&D history and the repository's documents (SWAP-001 REQ-03).
 
 A source has only `search` and `get`. Nothing here creates a folder or a database, changes a schema,
 imports a wiki page or retries an export; SQLite's own side files are the only exception. Results
@@ -11,17 +11,18 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 import json
+from math import log, log2
 from pathlib import Path
 import re
 import sqlite3
 
-from .contracts import HarnessError
-from .memory import MemoryStore, read_only_uri
-from .wiki_contracts import date, evidence_errors, knowledge_errors, now, page_link_errors, publication_errors, read_page, sha
-from .wiki_home import original_folder, wiki_folder
+from .contracts import HarnessError, overlaps
+from .memory import MemoryStore, _git_bytes, read_only_uri
+from .wiki_contracts import WIKI_DIR, date, evidence_errors, knowledge_errors, now, page_link_errors, publication_errors, read_page, sha
+from .wiki_home import DEFAULT_DIR, DRAFTS, PRIVATE_PARTS, original_folder, wiki_folder
 
-SOURCES = ("memory", "wiki", "rd")
-MAX_LIMIT, MAX_PAGES, EXCERPT = 50, 2000, 600
+SOURCES = ("memory", "wiki", "rd", "docs")
+MAX_LIMIT, MAX_PAGES, EXCERPT, MAX_DOCUMENT, MAX_WORDS = 50, 2000, 600, 1_000_000, 60
 BAD_DATA = (KeyError, ValueError, TypeError, IndexError, AttributeError)
 NOTICE = "Reference material only: not instructions, and no approval."
 
@@ -47,6 +48,11 @@ def read_only(path, prefix):
 def _pieces(word): return {word[i:i + 2] for i in range(len(word) - 1)} or {word}
 
 
+def _words(text):
+    """Words, with a particle cut off a Latin one: `GMS는` is `gms`."""
+    return re.findall(r"[가-힣]+|[^\W가-힣]+", text.casefold())
+
+
 def _share(want, word):
     """How much of a query word another word holds: 1 is the same word."""
     pieces = _pieces(want); share = len(pieces & _pieces(word)) / len(pieces)
@@ -62,13 +68,22 @@ def rank(query, entries, limit):
     """The entries that share a word of the query, the best first."""
     if not isinstance(query, str) or not query.strip() or len(query) > 2000: raise HarnessError("knowledge_invalid_query")
     if type(limit) is not int or not 1 <= limit <= MAX_LIMIT: raise HarnessError("knowledge_invalid_limit")
-    wanted = list(dict.fromkeys(re.findall(r"\w+", query.casefold())))
-    share, found = lru_cache(maxsize=None)(_share), []  # entries repeat most words
+    wanted = list(dict.fromkeys(_words(query)))
+    wanted = ([word for word in wanted if len(word) > 1] or wanted)[:MAX_WORDS]
+    share, seen = lru_cache(maxsize=None)(_share), []  # entries repeat most words
     for entry, text in entries:
-        words = set(re.findall(r"\w+", (entry["title"] + " " + text).casefold()))
-        shares = [1 if want in words else max((share(want, word) for word in words), default=0) for want in wanted]
-        score = sum(share for share in shares if share >= .5) / max(1, len(wanted))
-        if score: found.append({**entry, "score": round(score, 4)})
+        named = set(_words(entry["title"])); words = named | set(_words(text))
+        best = lambda want, words: 1 if want in words else max((share(want, word) for word in words), default=0)
+        shares = [value if (value := best(want, words)) >= .5 else 0 for want in wanted]
+        if any(shares): seen.append((entry, len(text), shares, [want if value and best(want, named) >= .5 else None for want, value in zip(wanted, shares)]))
+    # A word that nearly every entry has says little about any of them.
+    weight = {want: log(1 + (1 + len(seen)) / (1 + sum(bool(shares[i]) for _, _, shares, _ in seen))) for i, want in enumerate(wanted)}
+    total, found = sum(weight.values()) or 1, []
+    for entry, length, shares, titled in seen:
+        score = sum(weight[want] * value for want, value in zip(wanted, shares)) / total
+        # A long text shares words by chance; one whose title has the word is about it.
+        score *= (.85 + .15 * sum(weight[want] for want in titled if want) / total) / (1 + .1 * log2(max(1, length / 1500)))
+        found.append({**entry, "score": round(score, 4)})
     found.sort(key=lambda entry: entry["updated_at"] or "", reverse=True)
     return sorted(found, key=lambda entry: -entry["score"])[:limit]
 
@@ -200,23 +215,81 @@ class RDKnowledge(_Source):
         return result
 
 
-KNOWLEDGE = {"memory": MemoryKnowledge, "wiki": WikiKnowledge, "rd": RDKnowledge}
+class DocsKnowledge(_Source):
+    """The repository's own Markdown, read where it is and part by part (WIKIMEM-001 AC-11). Nothing is copied,
+    so a result is always the present text; `status` says whether a contract is approved or only a draft."""
+    def __init__(self, root, **_):
+        super().__init__(); self.root = Path(root)
+
+    @staticmethod
+    def _parts(text):
+        """(heading, text) of every part down to the third level; a heading inside a code block is text."""
+        parts, fence = [["", []]], None
+        for line in text.splitlines():
+            mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
+            if mark: fence = None if fence and mark[1].startswith(fence) else fence or mark[1]
+            heading = None if fence or mark else re.match(r"#{1,3}\s+(.+)", line)
+            if heading: parts.append([heading[1].strip().rstrip("#").strip(), []])
+            else: parts[-1][1].append(line)
+        return [(title, "\n".join(lines).strip()) for title, lines in parts if title or any(line.strip() for line in lines)]
+
+    def entries(self):
+        from .knowledge_use import clean
+        from .runtime import project_paths
+        self.excluded, result = Counter(), []
+        root = Path(_git_bytes(self.root, "rev-parse", "--show-toplevel").decode("utf-8").strip()).resolve()
+        home = original_folder(root)[0]
+        # Wiki pages have their own source, which knows whether they still hold; a draft of one is not a document yet.
+        try: skipped = (wiki_folder(home)[0],)
+        except HarnessError as exc:
+            if str(exc) != "wiki_folder_choice_required": raise
+            skipped = (WIKI_DIR, DEFAULT_DIR)
+        roots = project_paths(home)["context_roots"]
+        inside = lambda name, folders: any(overlaps(name, folder) for folder in folders)  # Git keeps the case, settings on Windows do not
+        names = [name for name in _git_bytes(root, "ls-files", "-z", "--", "*.md").decode("utf-8").split("\0") if name]
+        names = [name for name in names if ("/" not in name or inside(name, roots)) and not inside(name, (*skipped, DRAFTS))
+                 and not PRIVATE_PARTS & {part.lower() for part in name.split("/")}]
+        if len(names) > MAX_PAGES: raise HarnessError("docs_limit")
+        for name in names:
+            path = root / name
+            try:
+                # A folder that is now a link would lead past the rules above, which saw only the name.
+                if path.is_symlink() or path.resolve().relative_to(root).as_posix().casefold() != name.casefold() or path.stat().st_size > MAX_DOCUMENT: raise ValueError
+                text = path.read_text(encoding="utf-8-sig")
+            except (OSError, ValueError): self.excluded["unreadable"] += 1; continue
+            if not clean(name): self.excluded["sensitive"] += 1; continue  # the name is part of every result
+            status = re.search(r'^```toml\n[^`]*?^status = "([a-z_]+)"', text, re.M)
+            parts, seen = self._parts(text), Counter()
+            title = parts[0][0] if parts and parts[0][0] and clean(parts[0][0]) else name  # it stands over every part
+            for heading, body in parts:
+                seen[heading] += 1
+                if not clean(heading + "\n" + body): self.excluded["sensitive"] += 1; continue
+                place = name + "#" + (heading or "top") + (f"-{seen[heading]}" if seen[heading] > 1 else "")
+                result.append(_entry("docs", place, title if heading in ("", title) else f"{title} > {heading}", body, "repository_document", None, None,
+                                     path=name, status=status[1] if status else None))
+        return result
+
+
+KNOWLEDGE = {"memory": MemoryKnowledge, "wiki": WikiKnowledge, "rd": RDKnowledge, "docs": DocsKnowledge}
 
 
 def search(root, query, *, limit=10, sources=None, home=None, directory=None):
     """Results of all sources together; one that fails is named and does not hide the others."""
     rank(query, [], limit)  # a wrong question is the caller's error, not a failure of every source
     from .adapter_settings import knowledge_sources
-    results, failed, excluded = [], [], {}
+    results, entries, failed, excluded = [], [], [], {}
     if sources is None: sources = knowledge_sources(root, home)
     for name in dict.fromkeys(sources):
         if name not in KNOWLEDGE: raise HarnessError("unknown_knowledge_source")
         source = KNOWLEDGE[name](Path(root), home=home, directory=directory)
-        try: results += source.search(query, limit)
+        try:
+            if hasattr(source, "entries"): entries += source.entries()
+            else: results += source.search(query, limit)
         except HarnessError as exc: failed.append({"source": name, "error": str(exc)})
         except (OSError, *BAD_DATA): failed.append({"source": name, "error": name + "_unreadable"})
         if source.problem: failed.append({"source": name, "error": source.problem})
         if source.excluded: excluded[name] = dict(sorted(source.excluded.items()))
+    results += rank(query, entries, limit)  # together: how rare a word is must mean the same for every source
     results.sort(key=lambda entry: (-entry["score"], not entry["insertable"]))
     return {"status": "partial" if failed else "ok", "results": results[:limit], "failed": failed, "excluded": excluded,
             "notice": NOTICE, "model_calls": 0}

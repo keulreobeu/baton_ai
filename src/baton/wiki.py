@@ -192,7 +192,7 @@ class Wiki:
             files.append({"path": path.relative_to(self.root).as_posix(), "sha256": sha(path)})
             if len(files) > 2000:
                 raise HarnessError("wiki_catalog_limit")
-        docs = [{k: p[k] for k in ("id", "key", "title", "module", "environment", "version", "status", "revision")} for p in self._pages(c)]
+        docs = [{k: p[k] for k in ("id", "key", "title", "module", "owner", "environment", "version", "status", "revision")} for p in self._pages(c)]
         return {"documents": docs, "files": files, "hash": digest([docs, files]), "complete": True}
 
     def catalog(self):
@@ -290,12 +290,14 @@ class Wiki:
             similar = [p for p in pages if p["key"] != k["key"] and p["module"] == k["module"] and SequenceMatcher(None, p["title"].casefold(), k["title"].casefold()).ratio() > .72]
             if similar and event.get("review", {}).get("independent_topic") is not True:
                 return dict(result, reason="similar_documents_require_resolution", documents=[p["id"] for p in similar])
-        fields = ("sections", "sources", "owner", "kind", "risk", "expires_at")
+        fields = ("title", "project", "module", "sections", "sources", "owner", "kind", "risk", "expires_at")
         if old and all(old.get(f) == k.get(f) for f in fields) and self._usable(c, old):
             return dict(result, action="LINK_EXISTING", reason="existing_document_sufficient", documents=[old["id"]], execution="DONE", blocking=False)
         if old and event.get("expected_revision") != old["revision"]:
             return dict(result, reason="expected_revision_required", documents=[old["id"]])
         review = event.get("review", {})
+        if old and old["owner"] != k["owner"] and review.get("publication_approved_by") != old["owner"]:
+            return dict(result, reason="owner_approval_required", documents=[old["id"]])  # naming oneself owner is no approval
         approved = (review.get("publication_approved") is True and review.get("publication_approved_by") == k["owner"]
                     and bool(review.get("approval_ref")))
         status = "ACTIVE" if k["risk"] == "low" or approved else "DRAFT"

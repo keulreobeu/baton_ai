@@ -238,7 +238,7 @@ class Tasks(Base):
         good = {"question": "Which one?", "notes": ["a", "b"]}
         self.plan("claude", text="x" * 13_000 + "\n" + block(json.dumps(good)), write="tests/new.txt")
         state, result = self.go("claude", author_report=True)
-        self.assertEqual((state, result["author_report"]), ("REVIEW_REQUIRED", {"status": "received", **good, "provider": "claude"}))
+        self.assertEqual((state, result["author_report"]), ("BLOCKED", {"status": "received", **good, "provider": "claude"}))
         self.assertIn(author_report.GUIDE, self.runs("claude")[0]["stdin"])
         for text, status in ((block(json.dumps({"notes": ["mail someone@example.invalid"]})), "sensitive"), (block('{"notes": "someone@example.invalid"}'), "invalid")):
             with self.subTest(status=status):
@@ -283,7 +283,7 @@ class Tasks(Base):
         self.assertEqual(self.runs("claude"), [])
 
     def test_a_person_chooses_the_knowledge_sources(self):
-        self.assertEqual(knowledge_sources(self.root), ("memory", "wiki", "rd"))
+        self.assertEqual(knowledge_sources(self.root), ("memory", "wiki", "rd", "docs"))
         self.personal({"knowledge_sources": ["wiki"]}, project=True); self.assertEqual(knowledge_sources(self.root), ("wiki",))
         self.personal({"knowledge_sources": ["rd", "memory"]}); self.assertEqual(knowledge_sources(self.root), ("rd", "memory"))
         with patch.dict(KNOWLEDGE, wiki=lambda *a, **k: self.fail("asked")): self.assertEqual(search(self.root, "word")["status"], "ok")

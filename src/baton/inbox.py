@@ -11,6 +11,8 @@ from pathlib import Path
 from . import assurance
 from .contracts import HarnessError, digest, identifier
 from .isolation import process_alive, snapshot
+from .ladder import MAX_QUESTIONS, attempt_limit, open_question
+from .managed import TERMINAL
 from .quota_wait import expired
 
 SHOWN_FILES = 50
@@ -18,6 +20,7 @@ DIRECT = "완료로 승인하고 변경을 별도 브랜치에 커밋. 병합은
 ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 승인",
            "retry": "남은 실행 횟수 안에서 다시 실행",
            "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
+           "answer": "작성 AI의 질문에 글로 답하고 이어서 실행",
            "cancel": "이 Task를 취소"}
 _STOPPED = {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL", "WAITING_FOR_PROVIDER", "FAILED", "BLOCKED", "INTERRUPTED",
             "RETRYING", "QUOTA_EXHAUSTED"}  # the last two without a lease: the process ended between two steps
@@ -29,20 +32,24 @@ def _stored(row):
 
 def _exhausted(row):
     execution = row["task"]["execution"]
-    return row["attempt"] >= execution["max_attempts"] or row["elapsed"] >= execution["total_timeout_seconds"]
+    return row["attempt"] >= attempt_limit(execution, row["result"]) or row["elapsed"] >= execution["total_timeout_seconds"]
 
 
-def _options(row, direct=False):
+def _options(row, direct=False, unverified=None):
     """(answers that can be given, {answer: why it cannot})"""
     state, result = row["state"], row["result"]
     if row["task"]["execution"].get("runtime") == "orca":
         return [], {"all": "orca_runtime_commands_required"}
     if row["lease"]:
         return (["cancel"], {"recover": "uncertain_dispatch_requires_review"}) if result.get("uncertain_dispatch") else (["recover", "cancel"], {})
+    if open_question(result):
+        refused = ("question_limit_reached" if len(result.get("answered_questions", [])) >= MAX_QUESTIONS else
+                   "execution_budget_exhausted" if row["elapsed"] >= row["task"]["execution"]["total_timeout_seconds"] else None)
+        return (["cancel"], {"answer": refused}) if refused else (["answer", "cancel"], {})
     if state == "REVIEW_REQUIRED":
         missing = ("validation_required" if result.get("validation_passed") is not True else
                    "official_v3_unresolved" if result.get("official_v3_unresolved") is True else
-                   assurance.gap(row["task"], result) if direct or assurance.gap(row["task"], result) else
+                   assurance.gap(row["task"], result) or unverified if direct or assurance.gap(row["task"], result) else
                    "independent_review_required" if not result.get("review_evidence") else
                    "integration_evidence_required" if not result.get("integration_evidence") else None)
         return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
@@ -72,6 +79,7 @@ def _stuck(store, row):
 def _pending(store, row):
     if row["lease"]:  # only a local worker that no longer exists
         return row["task"]["execution"].get("runtime") != "orca" and not process_alive(row["pid"])
+    if open_question(row["result"]) and row["state"] not in TERMINAL: return True  # also after a pause that came at the same moment
     if row["state"] == "READY":
         return bool(_stuck(store, row)) or _overdue(row)
     if row["state"] not in _STOPPED:
@@ -82,7 +90,7 @@ def _pending(store, row):
 
 
 def _reason(store, row):
-    return ("worker_stopped" if row["lease"] else "quota_wait_expired" if _overdue(row) else
+    return ("worker_stopped" if row["lease"] else "author_question" if open_question(row["result"]) else "quota_wait_expired" if _overdue(row) else
             _stuck(store, row) if row["state"] == "READY" else
             "review_required" if row["state"] == "REVIEW_REQUIRED" else row["result"].get("reason") or row["state"].lower())
 
@@ -95,11 +103,12 @@ def _describe(store, row):
         files = None
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
     direct = assurance.direct(store.root, row)
-    answers, refused = _options(row, direct)
+    unverified = assurance.unverified(store.root, row) if direct else None
+    answers, refused = _options(row, direct, unverified)
     return {"task": row["id"], "state": row["state"], "reason": _reason(store, row),
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
-            "attempt": row["attempt"], "max_attempts": row["task"]["execution"]["max_attempts"],
+            "attempt": row["attempt"], "max_attempts": attempt_limit(row["task"]["execution"], result),
             "changed_files": None if files is None else sorted(files)[:SHOWN_FILES],
             "changed_file_count": None if files is None else len(files),
             "validation_passed": result.get("validation_passed") is True,
@@ -108,12 +117,14 @@ def _describe(store, row):
                        for check in result.get("validation") or [] if isinstance(check, dict)],
             "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
             if isinstance(review, dict) else None,
+            "question": open_question(result) and open_question(result)["text"],
+            "answered_questions": [{key: item[key] for key in ("question", "answer")} for item in result.get("answered_questions", [])],
             "assurance": row["task"]["execution"].get("assurance"),
             "clean_check": {"status": assurance.standing(clean, result), "reason": clean.get("reason")} if isinstance(clean, dict) else None,
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
             "quota_wait": {key: wait.get(key) for key in ("status", "reason", "count")} if isinstance(wait, dict) else None,
-            "next_step": assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
+            "next_step": "validate" if unverified and refused.get("approve") == unverified else assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None,
             "answers": {name: DIRECT if direct and name == "approve" else ANSWERS[name] for name in answers}, "unavailable": refused,
             "token": digest({"stored": _stored(row), "files": files})[:16]}
 
@@ -131,11 +142,12 @@ def waiting(store):
             for row in rows if _pending(store, row)]
 
 
-def answer(store, task, choice, token, by):
+def answer(store, task, choice, token, by, text=None):
     """Apply one answer to the state shown with `token`; a changed state is refused."""
     identifier(by)
     if choice not in ANSWERS:
         raise HarnessError("unknown_answer")
+    if (choice == "answer") != (text is not None): raise HarnessError("answer_text_required" if text is None else "answer_text_not_expected")
     row = store.get(task)
     if not _pending(store, row):
         raise HarnessError("no_decision_required")
@@ -147,15 +159,18 @@ def answer(store, task, choice, token, by):
     decision = {"answer": choice, "by": by, "token": token, "stored": _stored(row)}
     if choice == "approve":
         return store.approve(task, by, decision=decision)
+    if choice == "answer":
+        return store.answer_question(task, text, by=by, decision=decision)
     if choice == "cancel":
         return store.control(task, "cancel", decision=decision)
     return store.ready(task, recover=choice == "recover", decision=decision)
 
 
-def respond(store, experiments, *, task=None, experiment=None, choice, token, by):
+def respond(store, experiments, *, task=None, experiment=None, choice, token, by, text=None):
     """One answer from the command or the screen, with the same rules: never a merge or push."""
     from . import rd
     if experiment:
+        if text is not None: raise HarnessError("answer_text_not_expected")
         row = rd.answer(experiments, experiment, choice, token, by)
         return {"experiment": experiment, "answer": choice, "state": row["status"], "draft": row["result"].get("draft")}
     if choice == "approve":
@@ -163,9 +178,9 @@ def respond(store, experiments, *, task=None, experiment=None, choice, token, by
         from .autocommit import auto_commit_task
         from .isolation import repository_lock
         with repository_lock(store.root):
-            answer(store, task, choice, token, by)
+            answer(store, task, choice, token, by, text)
             row = auto_commit_task(store, task)
-    else: row = answer(store, task, choice, token, by)
+    else: row = answer(store, task, choice, token, by, text)
     return {"task": task, "answer": choice, "state": row["state"], **({"commit": commit(row["result"])} if choice == "approve" else {})}
 
 

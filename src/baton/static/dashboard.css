@@ -22,3 +22,4 @@ body { word-break: keep-all; }
 .kept { color: var(--green-dark); font-weight: 750; }
 .number { font-variant-numeric: tabular-nums; }
 button:focus-visible { outline: 3px solid rgba(64, 135, 104, .45); outline-offset: 2px; }
+.answers textarea { flex-basis: 100%; min-height: 96px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: var(--ink); resize: vertical; }

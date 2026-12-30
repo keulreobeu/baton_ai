@@ -4,13 +4,21 @@
 
 [TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
 
-## 승인함 알림
+## 위키 공유 메모리
 
-[TASK-NOTIFY-001](TASK-NOTIFY-001.md) verified. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. Windows CI와 사용자 PC 확인을 마쳤다.
+[TASK-WIKIMEM-001](TASK-WIKIMEM-001.md) in_progress. 작업에 지식을 넣고 메모를 돌려받으며, 메모와 요약 초안을 사람이 승인하면 위키에 올린다. 저장소 문서 원본도 검색된다. 목표, 구조, 주요 결정, SDD 절차의 요약 4개를 올렸다. Windows CI가 남았다.
 
 ## 교체 규격
 
-[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI를 기다린다. AI 자동 선택과 위키 공유 메모리는 사용자가 정한 뒤에 시작한다.
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI(`7c920c3`)를 통과해 PR 35로 병합했다. AI 자동 선택은 아래 Task에서 이어 간다.
+
+## AI 자동 선택
+
+[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). 구현했고 독립 검토와 Windows CI, 첫 실제 실행이 남았다.
+
+## 승인함 알림
+
+[TASK-NOTIFY-001](TASK-NOTIFY-001.md) verified. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. Windows CI와 사용자 PC 확인을 마쳤다.
 
 ## 세 공급자 직접 실행과 순차 전환
 
