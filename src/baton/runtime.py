@@ -42,8 +42,8 @@ def _repository_mark(root):
 def _folder_mark(key):
     try:
         info = os.stat(key)
-        return (info.st_dev, info.st_ino) if info.st_ino and (key / "HEAD").is_file() else None
-    except OSError:
+        return (info.st_dev, info.st_ino) if info.st_ino and key.resolve() == key and (key / "HEAD").is_file() else None
+    except (OSError, RuntimeError):
         return None
 
 
