@@ -70,12 +70,12 @@ SAMPLE_TESTS = (
     *("tests.test_assurance.AssuranceTests.test_" + name for name in (
         "a_change_that_cannot_be_committed_is_not_approved", "a_clean_check_that_just_failed_is_shown_as_failed",
         "a_dependent_task_waits_until_the_change_is_merged", "direct_approval_keeps_the_other_conditions",
-        "strict_repeats_the_checks_in_a_new_folder", "the_page_shows_experiments_and_their_tokens",
-        "the_page_takes_an_answer_to_a_question", "token_counts_never_guess",
+        "strict_repeats_the_checks_in_a_new_folder", "the_page_takes_an_answer_to_a_question", "token_counts_never_guess",
         "upper_case_names_are_reviewed_and_committed_as_git_spells_them")),
     *("tests.test_auto_review.AutoReviewTests.test_" + name for name in (
         "a_reviewer_that_changes_files_is_void", "hidden_or_masked_content_is_never_passed", "the_fix_count_survives_an_automatic_retry")),
-    *("tests.test_rd.RDTests.test_" + name for name in ("only_recorded_files_reach_the_evaluation", "the_critic_is_blind_first_and_reads_only")))
+    *("tests.test_rd.RDTests.test_" + name for name in (
+        "only_recorded_files_reach_the_evaluation", "promotion_writes_a_draft_and_never_merges", "the_critic_is_blind_first_and_reads_only")))
 
 
 def split_slow(ids, failures=()):

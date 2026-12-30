@@ -146,6 +146,8 @@ class InterpreterCacheSnapshotTests(unittest.TestCase):
 
     def test_a_known_repository_is_not_asked_again_until_it_changes(self):
         from baton import runtime
+        environment = patch.dict(os.environ); environment.start(); self.addCleanup(environment.stop)
+        for name in runtime._ELSEWHERE: os.environ.pop(name, None)  # an AI app may set one, and Git is then always asked
         key = lambda root: runtime.repository_key(root)
         common = (self.root / ".git").resolve()
         tree = self.root.parent / (self.root.name + "-tree"); self.addCleanup(shutil.rmtree, tree, True)
