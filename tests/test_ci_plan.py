@@ -1695,7 +1695,7 @@ class RemoteTests(unittest.TestCase):
                 plan_log, env = self.planned(self.remote_env(directory, name, event, ref=ref))
                 code, gate_log, raw = self.remote_step("gate", dict(env, BATON_CI_NEEDS=needs))
                 self.assertEqual(code, 0, gate_log)
-                payload = json.loads(cp.zlib.decompress(cp.base64.b64decode(env["BATON_CI_PLAN"])))
+                with self.context(): payload = cp.unpack_remote(self.root, env["BATON_CI_PLAN"])
                 for step, emitted in (("plan", plan_log), ("gate", gate_log)):
                     self.assertEqual(emitted["log_step"], step)
                     self.assertEqual((emitted["event_name"], emitted["event_kind"], emitted["activity"]),
@@ -1724,6 +1724,60 @@ class RemoteTests(unittest.TestCase):
                 for secret in ("private PR", "someone-private", "private@example.invalid", "private-label",
                                "private-branch", "s3cr3t-value", "refs/pull"):
                     self.assertNotIn(secret, text)
+
+    def test_plan_fits_the_transport_for_a_large_suite_and_stays_exact(self):
+        # Hashes do not compress: as varied as thousands of real test names.
+        names = {"tests.test_m%02d" % m: sorted("tests.test_m%02d.T.test_%s" % (m, cp.fingerprint([m, n])) for n in range(100)) for m in range(50)}
+        inv = {"modules": names, "tests": {t: {} for tests in names.values() for t in tests}, "complete": True, "issues": []}
+        self.full.update(selected_ids=sorted(inv["tests"]), selected_modules=sorted(names), required_ids=[names["tests.test_m00"][0]])
+        with self.context(), patch.object(cp, "inventory", return_value=inv):
+            payload = cp.remote_plan(self.root, self.facts); digest = cp.fingerprint(payload)
+            raw = cp.pack_remote(self.root, payload)
+            self.assertLess(len(raw), 30000); self.assertGreater(len(cp.base64.b64encode(cp.zlib.compress(json.dumps(payload).encode()))), 30000)
+            self.assertEqual(cp.unpack_remote(self.root, raw), payload)
+            cp.validate_remote(self.root, cp.unpack_remote(self.root, raw), self.facts, digest)
+            # A list that does not follow from the modules is never sent.
+            with self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_SELECTION"):
+                cp.pack_remote(self.root, {**payload, "selected_ids": payload["selected_ids"][1:]})
+            # Nor is a plan accepted that brings its own list or names an unknown module.
+            for change in ({"selected_ids": []}, {"selected_modules": ["tests.other"]}, {"selected_modules": None}):
+                body = {k: v for k, v in payload.items() if k != "selected_ids"}; body.update(change)
+                with self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_SELECTION"):
+                    cp.unpack_remote(self.root, cp.base64.b64encode(cp.zlib.compress(json.dumps(body).encode())).decode())
+        # A checkout with one test less rebuilds another list: refused.
+        less = deepcopy(inv); less["modules"]["tests.test_m49"].pop()
+        with self.context(), patch.object(cp, "inventory", return_value=less), self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_DIGEST"):
+            cp.validate_remote(self.root, cp.unpack_remote(self.root, raw), self.facts, digest)
+
+    def test_transport_limit_and_the_margin_of_this_repository(self):
+        with self.context(), self.assertRaisesRegex(cp.PlanError, "REMOTE_TRANSPORT_LIMIT"):
+            payload = cp.remote_plan(self.root, self.facts)
+            cp.pack_remote(self.root, {**payload, "required_ids": [cp.fingerprint(n) for n in range(1000)]})
+        # The real suite, with every test that any AC names required at once.
+        root = Path(__file__).resolve().parents[1]
+        trace = json.loads((root / "docs/sdd/traceability.json").read_text(encoding="utf-8"))
+        named, stack = set(), [trace]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict) and isinstance(item.get("symbol"), str) and str(item.get("file", "")).startswith("tests/"):
+                named.add(item["file"][:-3].replace("/", ".") + "." + item["symbol"])
+            stack.extend(item.values() if isinstance(item, dict) else item if isinstance(item, list) else [])
+        self.assertGreater(len(named), 100)
+        with self.context(): payload = cp.remote_plan(self.root, self.facts)
+        modules = sorted(cp.inventory(root)["modules"])
+        raw = cp.pack_remote(root, {**payload, "selected_modules": modules, "selected_ids": cp.expand_modules(root, modules), "required_ids": sorted(named)})
+        self.assertLess(len(raw), 25000, "the CI plan nears its transport limit of 30000")
+
+    def test_a_wrong_checkout_is_named_before_the_list_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, env = self.planned(self.remote_env(directory, "pull_request", self.event))
+            for name, value, code in (("commit", "e" * 40, "STALE_REMOTE_HEAD"), ("git", " M tests/test_value.py", "DIRTY_REMOTE_CHECKOUT")):
+                import os
+                out = io.StringIO()
+                with self.context(), patch.dict(os.environ, env), patch.object(cp.sdd, name, return_value=value), \
+                     patch.object(cp, "inventory", side_effect=AssertionError), redirect_stdout(out):
+                    self.assertEqual(cp.main(["--remote", "gate"]), 1)
+                self.assertIn(code, out.getvalue())
 
     def test_merge_parent_witness_is_actual_git_tied_to_checked_head(self):
         event = deepcopy(self.event); event["pull_request"]["head"] = {"sha": "d" * 40}

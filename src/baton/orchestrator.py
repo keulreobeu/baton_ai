@@ -5,14 +5,21 @@ import json
 import hashlib
 import os
 import re
-from pathlib import Path
+import shutil
 import sys
+import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, wait
+from pathlib import Path
+from threading import Event
 
 from .contracts import HarnessError, safe, digest, encode
 from .isolation import check_scope, git, pack_context, prepare_worktree, repository_lock, snapshot
+from .execution import RunRequest
+from . import ladder as steps
 from .managed import ACTIVE, ManagedStore
+from .providers import PROVIDERS, REFUSED, check_provider
 
 
 # CI-VTIER-001 re-review N01: planner unittest checks record what actually ran through
@@ -49,6 +56,28 @@ with open(out, "w", encoding="utf-8") as stream:
     json.dump(record, stream)
 sys.exit(0 if result.wasSuccessful() else 1)
 '''
+
+
+# VERIFY-LITE-001: V1 batches run at the same time. Four keeps room for other work on the PC.
+FAST_WORKERS = min(4, os.cpu_count() or 1)
+
+
+def fast_batches(ids, workers=None, limit=24000):
+    """Deal the selected V1 test IDs out in turn, so slow neighbours in one module spread.
+
+    Every ID lands in exactly one batch. A batch over the Windows argv bound is split."""
+    count = workers or FAST_WORKERS
+    batches = []
+    for dealt in (ids[start::count] for start in range(min(count, len(ids)))):
+        batch, size = [], 0
+        for test in dealt:
+            if batch and size + len(test) + 1 > limit:
+                batches.append(batch)
+                batch, size = [], 0
+            batch.append(test)
+            size += len(test) + 1
+        batches.append(batch)
+    return batches
 
 
 def read_unittest_record(path):
@@ -286,9 +315,8 @@ class Orchestrator:
     def __init__(self, store: ManagedStore, providers=None, runtime_client=None):
         self.store = store
         if providers is None:
-            # GMS is an opt-in extension: it is registered only by an explicit --enable-gms.
-            from .execution import CodexCLIProvider, MockProvider
-            providers = {"codex": CodexCLIProvider(), "mock": MockProvider()}
+            from .providers import create_providers
+            providers = create_providers()
         self.providers = providers
         self.runtime_client = runtime_client
 
@@ -299,6 +327,19 @@ class Orchestrator:
 
     def finish(self, task, lease, state, **result):
         wiki_due = False
+        if "changed_files" in result and "auto_review" not in result:
+            # REVIEW-001: a review speaks only for the files it saw. Open findings stay for the unfinished fix.
+            from .auto_review import outdated
+            stored = self.store.get(task)["result"]
+            review = stored.get("auto_review")
+            if isinstance(review, dict) and (review.get("status") != "changes_requested" or result.get("validation_passed") is True):
+                stale = outdated(review, result["changed_files"], stored.get("base_commit"))
+                if stale: result["auto_review"] = stale
+        waited = self.store.get(task)["result"].get("quota_wait")
+        if "quota_wait" not in result and isinstance(waited, dict) and waited.get("status") == "resuming":
+            # LIMIT-001: the resumed run stopped before it began.
+            from .quota_wait import close
+            result["quota_wait"] = close(waited, result.get("reason") or "not_resumed")
         if result.get("validation_passed") is True and result.get("validation_status") == "not_run":
             # 3rd review R03: no planner test ran, so nothing is recorded as verified.
             result["wiki"] = {"action": "SKIP", "reason": "validation_not_run", "blocking": False}
@@ -312,7 +353,7 @@ class Orchestrator:
             # CI-VTIER-001 9th review R901: as on the Orca path, a first step that keeps the
             # lease for the Wiki outcome reserves that outcome's space.
             row = self.store.update(task, lease, state, result=result, release=not wiki_due, yield_to_control=True,
-                                    headroom=SETTLEMENT_HEADROOM if wiki_due else 0)
+                                    headroom=SETTLEMENT_HEADROOM if wiki_due else steps.ANSWER_ROOM if result.get("author_question") else 0)
         except HarnessError as exc:
             if str(exc) != "unsafe_payload": raise
             row, wiki_due = self._settle_unrecordable(task, lease, result, None, "result_unrecordable"), False
@@ -368,9 +409,11 @@ class Orchestrator:
     def _run(self, task_id):
         row = self.store.claim(task_id)
         lease, task = row["lease"], row["task"]
+        limit = steps.attempt_limit(task["execution"], row["result"])
         started = time.monotonic()
         metrics = None
         closed = False
+        kept = {}  # SELECT-001: what this run already settled; a pause or an error on the way to storing it must not lose it
         def close_metrics():
             nonlocal closed
             if metrics and not closed:
@@ -395,57 +438,186 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
-            context = pack_context(task, tree, row["result"].get("validation"))
-            provider_name = task["execution"]["preferred_provider"]
+            packed = pack_context(task, tree, row["result"].get("validation"), keys=True)
+            from . import author_report, knowledge_use
+            plain, used, given = packed, None, False
+            if task["execution"].get("knowledge"):
+                packed, used = knowledge_use.attach(task, self.store.root, packed, extra=author_report.GUIDE if task["execution"].get("author_report") is True else "")
+                self.store.update(task_id, lease, "PLANNING", result={"knowledge": used})
+            # PROVIDER-001: an automatic retry, or a workspace that already holds changes, stays on the
+            # provider last reached. Only a clean operator resume starts from the first one again.
+            ladder = task["execution"].get("ladder")
+            chain = ladder or task["execution"].get("providers")
+            position = row["result"].get("ladder_index", 0) if ladder else row["result"].get("provider_index", 0) if chain and (row["result"].get("retry_cause") or before) else 0
+            provider_name = chain[position]["provider"] if chain else task["execution"]["preferred_provider"]
+            if not chain and row["result"].get("retry_cause") == "answered":
+                provider_name = row["result"].get("provider") or provider_name  # whoever asked goes on
+            authors = list(row["result"].get("author_providers", []))
+            history = list(row["result"].get("provider_attempts", []))
+            switched, searched = False, len(history)
+            from . import quota_wait
+            from .routing import check_local
+            reports = task["execution"].get("author_report") is True
+            waited = row["result"].get("quota_wait")
+            if chain and isinstance(waited, dict) and waited.get("status") == "resuming":
+                # LIMIT-001: an automatic resume continues only the state that was stopped, inside its time limit.
+                reason = ("quota_wait_expired" if quota_wait.expired(waited) else
+                          "quota_wait_workspace_changed" if digest(before) != waited["files_hash"] else None)
+                if reason:
+                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=reason, quota_wait=quota_wait.close(waited, reason))
+                position = waited["provider_index"]; provider_name = chain[position]["provider"]
+                self.store.update(task_id, lease, "PLANNING", result={"quota_wait": {**waited, "status": "resumed"}, "reason": None})
+            from .auto_review import fix_note
+            review = row["result"].get("auto_review")
+
+            def handover():
+                """Tell a provider about unfinished files of an earlier one. Their HEAD and scope are checked."""
+                if not chain or not before or not set(authors) - {provider_name}: return ""
+                return ("\n\nUnfinished changes from an earlier attempt are already in this "
+                        "workspace; inspect and continue them instead of starting over: " + ", ".join(list(before)[:50]))
+
+            def exhausted(blocked):
+                """No listed provider can go on: wait for the subscription window when the Task allows it."""
+                if not task["execution"].get("wait_for_quota"):
+                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason=blocked)
+                scope = {}
+                if ladder:
+                    # SELECT-001: only this search, from the confirmed step on. Earlier steps and searches do not count.
+                    first = self.store.get(task_id)["result"].get("ladder_index", 0)
+                    scope = {"names": list(dict.fromkeys(step["provider"] for step in ladder[first:])), "first": first}
+                record = quota_wait.plan(task, waited, history[searched if ladder else 0:], position, before, blocked, attempt=row["attempt"],
+                                         limit=steps.attempt_limit(task["execution"], row["result"]), **scope, elapsed=row["elapsed"] + time.monotonic() - started)
+                return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", quota_wait=record,
+                                   reason="quota_wait" if record["status"] == "waiting" else blocked)
+
+            def leave(cause, detail, reset_at=None):
+                """Move to the next listed provider: None, or the reason for stopping instead."""
+                nonlocal position, provider_name, switched
+                history.append({"attempt": row["attempt"], "provider": provider_name, "outcome": cause, "detail": detail,
+                                "at": quota_wait.now(), **({"reset_at": reset_at} if reset_at else {})})
+                # Any change in the workspace is unfinished work of an earlier provider, whichever attempt wrote it.
+                following = steps.next_provider(ladder, position) if ladder else position + 1 if position + 1 < len(chain) else None
+                blocked = ("provider_chain_exhausted" if following is None else
+                           "partial_changes_require_review" if before and not task["execution"]["continue_partial"] else None)
+                moved = {} if blocked else {"previous_provider": provider_name,
+                                            "switch_reason": cause + ("_partial_changes" if before else "_no_new_changes")}
+                self.store.update(task_id, lease, "RUNNING", result={"provider_attempts": history, "retry_cause": None, **moved})
+                if blocked: return blocked
+                position = following
+                provider_name, switched = chain[position]["provider"], True
+                return None
+
             while True:
                 reason = stop()
                 if reason:
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason)
-                provider = self.providers.get(provider_name)
-                if provider is None:
-                    if provider_name == "gms":
-                        return self.finish(task_id, lease, "BLOCKED", reason="provider_disabled")
+                if ladder:
+                    stored = self.store.get(task_id)["result"]
+                    change = steps.apply(ladder, stored, row["attempt"], quota_wait.now())
+                    if change:
+                        self.store.update(task_id, lease, "RUNNING", result=change)
+                        if "ladder_index" in change:
+                            position, searched, row["result"]["session_id"] = change["ladder_index"], len(history), None
+                            provider_name, switched = ladder[position]["provider"], False
+                provider, spec = self.providers.get(provider_name), PROVIDERS.get(provider_name)
+                if provider is None or spec is None:
+                    if spec is None:  # a saved Task may name an AI that BATON no longer has; a person picks another
+                        return self.finish(task_id, lease, "BLOCKED", reason="provider_removed", blocked_provider=provider_name)
                     return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="provider_unavailable")
-                # Set before dispatch so a crash, Ctrl+C or late error still blocks a plain resume.
-                self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None, **({"uncertain_dispatch": True} if provider_name == "gms" else {})})
-                request = json.loads(json.dumps(task))
-                request["_attempt"] = row["attempt"]
-                request["_fallback"] = provider_name != task["execution"]["preferred_provider"]
-                if (provider_name == "codex" and row["result"].get("provider") == "codex"
+                checked = check_provider(provider_name, provider, tree, stop, self.store.root)
+                kind, detail = checked.refused, checked.detail
+                if kind and not stop():  # a control or timeout during the check is handled above
+                    detail = persisted_text(detail)[:500]
+                    if chain and kind in {"not_installed", "auth"}:
+                        blocked = leave(kind, detail)
+                        if not blocked: continue
+                        return exhausted(blocked)
+                    state = "WAITING_FOR_PROVIDER" if kind in {"not_installed", "unavailable"} else "BLOCKED"
+                    return self.finish(task_id, lease, state, reason=REFUSED[kind], blocked_provider=provider_name, provider_check=detail)
+                if kind: continue
+                if ladder: check_local(self.store.root, task["execution"], "author", position)
+                earlier_authors = list(authors)
+                if provider_name not in authors: authors.append(provider_name)
+                if review and review.get("status") not in {"changes_requested", "stale"}:
+                    review = {**review, "status": "stale"}  # the author is about to change what it covered
+                self.store.update(task_id, lease, "RUNNING", result={"provider": provider_name, "retry_cause": None,
+                                  **({"blocked_provider": None, "provider_check": None} if row["result"].get("blocked_provider") else {}),
+                                  "author_providers": authors, **({"auto_review": review} if review else {}),
+                                  **({"provider_index": position} if chain else {}),
+                                  # A session belongs to one provider and must not be resumed by another.
+                                  **({} if row["result"].get("provider") == provider_name and not switched else {"session_id": None})})
+                fallback_run = provider_name != task["execution"]["preferred_provider"]
+                values = {"attempt": row["attempt"], "fallback": fallback_run}
+                if chain:
+                    values.update(model=chain[position].get("model"), effort=chain[position].get("effort"))
+                if (spec.resumes and not switched and row["result"].get("provider") == provider_name
                         and row["result"].get("session_id") and task["execution"].get("resume_session", True)):
-                    request["execution"]["session_id"] = row["result"]["session_id"]
+                    values["session_id"] = row["result"]["session_id"]
                 remaining = int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started))
-                request["execution"]["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
+                values["timeout_seconds"] = min(task["execution"]["timeout_seconds"], max(1, remaining))
                 cause = row["result"].get("retry_cause")
-                purpose = ("fallback" if request["_fallback"] else "initial" if row["attempt"] == 1
+                purpose = ("fallback" if (switched if chain else fallback_run) else "repair" if fix_note(review) else "initial" if row["attempt"] == 1
                            else "repair" if cause == "validation_failed" else "retry" if cause in {"network", "rate_limit"} else "unknown")
+                extra = handover() + fix_note(review) + steps.answers_note(row["result"]) + (author_report.GUIDE if reports else "")
+                if used and used["items"] and not knowledge_use.fits(packed + extra):
+                    if used.get("topic"): raise HarnessError("context_too_large")  # a cleanup never goes on with part of its notes
+                    packed, used = plain, {**used, "items": used["items"] if given else [], "dropped": "no_room"}  # findings or a handover need the room; the notes are only reference
+                    self.store.update(task_id, lease, "RUNNING", result={"knowledge": used})
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
-                    request["_usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
+                    values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = provider.execute(request, context, tree, stop)
+                outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values)); given = True
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
+                if ladder and outcome.status == "success":
+                    # This step's model ran to its end, so a later start or search begins here.
+                    stored = self.store.get(task_id)["result"]; confirmed = stored.get("ladder_index", 0)
+                    if position != confirmed:
+                        kept.update(ladder_index=position, session_id=outcome.session_id, ladder_history=[
+                            *stored.get("ladder_history", []), steps.moved(confirmed, position, history[-1]["outcome"], row["attempt"], quota_wait.now())])
+                    searched = len(history)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
-                # A definite outcome clears the marker; an uncertain one outlives pause, timeout and cancel.
-                uncertain = {"uncertain_dispatch": outcome.error == "uncertain" or outcome.status == "draft"} if provider_name == "gms" else {}
-                if uncertain.get("uncertain_dispatch"):
-                    uncertain["summary"] = persisted_text(outcome.summary)[:12000]
+                # Provider output is sanitized a second time at the persistence boundary.
+                # The report is read before the summary is cut: it stands at the end of the answer.
+                report = author_report.read(outcome.summary) if reports else None
+                summary = persisted_text(author_report.without_dropped(outcome.summary, report) if report else outcome.summary)[:12000]
+                ran = {"session_id": outcome.session_id, "usage": outcome.usage, "summary": summary, "changed_files": after,
+                       "provider_events": outcome.events[-100:], **({"author_report": {**report, "provider": provider_name}} if report else {})}
+                asked = outcome.status == "success" and report and report.get("question")
+                if asked: kept["author_question"] = {"text": asked, "provider": provider_name, "files_hash": digest(after)}
+                if kept: kept.update(ran)
+                if report:
+                    notes = knowledge_use.keep_notes(self.store.root, task_id, provider_name, report, self.store.get(task_id)["result"].get("memory_notes"))
+                    try:
+                        if notes: self.store.update(task_id, lease, "RUNNING", result={"memory_notes": notes})
+                    except HarnessError as exc:
+                        if str(exc) != "unsafe_payload": raise
+                        # A full record cannot hold the list; the Task goes on and its history says so.
+                        with self.store.tx() as c: self.store.event(c, task_id, "memory_notes", {"saved": len(notes["saved"]), "error": notes["error"] or "record_full"})
                 reason = stop()
                 if reason:
-                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", changed_files=after, reason=reason, **uncertain)
-                # Provider output is sanitized a second time at the persistence boundary.
-                summary = persisted_text(outcome.summary)[:12000]
-                self.store.update(task_id, lease, "RUNNING", result={"session_id": outcome.session_id,
-                                  "usage": outcome.usage, "summary": summary, "changed_files": after,
-                                  "provider_events": outcome.events[-100:], **uncertain})
-                if outcome.status == "draft":
-                    return self.finish(task_id, lease, "WAITING_FOR_APPROVAL", reason="draft_requires_manual_apply_and_validation", validation_passed=False,
-                                       **({"uncertain_dispatch": False} if uncertain else {}))
+                    return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED",
+                                       reason=reason, **{"changed_files": after, **kept})
+                if asked:
+                    return self.finish(task_id, lease, "BLOCKED", reason="author_question", **kept)
+                self.store.update(task_id, lease, "RUNNING", result={**ran, **kept})
+                kept.clear()
                 if outcome.status != "success":
                     error = outcome.error or "unknown"
+                    if chain and error in {"quota", "quota_exhausted", "auth", "not_installed"}:
+                        if error == "not_installed":
+                            # The program vanished after the check: no process ran, so it wrote nothing.
+                            authors[:] = earlier_authors
+                            self.store.update(task_id, lease, "RUNNING", result={"author_providers": authors})
+                        elif error != "auth":
+                            self.store.update(task_id, lease, "QUOTA_EXHAUSTED", result={"reason": error})
+                        before = after
+                        blocked = leave(error, "during_run", outcome.reset_at)
+                        if not blocked: continue
+                        return exhausted(blocked)
                     if error in {"quota", "quota_exhausted"}:
                         self.store.update(task_id, lease, "QUOTA_EXHAUSTED", result={"reason": error})
                         fallback = task["execution"]["fallback_provider"]
@@ -459,13 +631,13 @@ class Orchestrator:
                         if task["execution"]["allow_fallback"] and fallback not in self.providers and fallback != "none":
                             return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="fallback_provider_disabled")
                         return self.finish(task_id, lease, "WAITING_FOR_PROVIDER", reason="quota_or_changes_require_review")
-                    if error in {"rate_limit", "network"} and provider_name != "gms" and after == before:
-                        if row["attempt"] < task["execution"]["max_attempts"]:
+                    if error in {"rate_limit", "network"} and after == before:
+                        if row["attempt"] < limit:
                             self.store.update(task_id, lease, "RETRYING", result={"reason": error, "retry_cause": error}, release=True)
                             close_metrics()
                             self.store.ready(task_id, automatic=True)
                             return self._run(task_id)
-                    return self.finish(task_id, lease, "WAITING_FOR_PROVIDER" if provider_name == "gms" else "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error, **uncertain)
+                    return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started = time.monotonic()
                 validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
@@ -475,7 +647,7 @@ class Orchestrator:
                 if reason:
                     # 3rd review R02/R03: a stopped validation is no result; stale status is cleared.
                     return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
-                                       **settled_validation(validation, stopped=True))
+                                       **settled_validation(validation, stopped=True), **self._confirmed_failure(task, validation, tree, base, after))
                 final_changes = snapshot(tree); check_scope(task, final_changes)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 if final_changes != after:
@@ -485,33 +657,251 @@ class Orchestrator:
                 passed = all(c["exit_code"] == 0 for c in validation)
                 if passed:
                     state = "REVIEW_REQUIRED"  # Completion always requires independent evidence.
+                    if task["execution"].get("review_providers"):
+                        review = self._auto_review(task_id, lease, task, tree, base, final_changes, validation, authors,
+                                                   review, stop, metrics, lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
+                        reason = stop()
+                        if reason in {"pause", "cancel"}:
+                            return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION,
+                                               **self._open_findings(task, review, tree, base, final_changes))
+                        if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
+                        if snapshot(tree) != final_changes: raise HarnessError("validation_state_changed")
+                        if review["status"] == "changes_requested" and not reason:
+                            # The author that wrote last fixes the findings; the checks then run again.
+                            before = final_changes
+                            continue
+                        if task["execution"].get("assurance") == "strict" and review["status"] == "passed":
+                            stopped = self._clean_check(task_id, lease, task, tree, base, final_changes, stop, "in_progress")
+                            if stopped: return stopped
                     return self.finish(task_id, lease, state, validation=validation, validation_passed=True,
                                        changed_files=final_changes, **settled_validation(validation))
-                if row["attempt"] < task["execution"]["max_attempts"]:
-                    self.store.update(task_id, lease, "RETRYING", result={"validation": validation, "validation_passed": False,
+                due = {}
+                if ladder:
+                    failure, unclear = steps.verdict(validation)
+                    again = failure and steps.stuck(ladder, self.store.get(task_id)["result"], failure)
+                    if unclear or again:
+                        # Not the model's fault as far as anyone can tell, or nothing left to try: a person decides.
+                        return self.finish(task_id, lease, "FAILED", reason=unclear or "ladder_exhausted", validation=validation,
+                                           validation_passed=False, changed_files=final_changes,
+                                           **({"last_failure": failure} if failure else {}), **settled_validation(validation))
+                    due = {"ladder_due": failure}
+                    kept.update(due)
+                if row["attempt"] < limit:
+                    self.store.update(task_id, lease, "RETRYING", result={"validation": validation, "validation_passed": False, **due,
                                                                       "retry_cause": "validation_failed",
                                                                       **settled_validation(validation)}, release=True)
                     close_metrics()
                     self.store.ready(task_id, automatic=True)
                     return self._run(task_id)
-                return self.finish(task_id, lease, "FAILED", reason="validation_failed", validation=validation, validation_passed=False,
+                return self.finish(task_id, lease, "FAILED", reason="validation_failed", validation=validation, validation_passed=False, **due,
                                    **settled_validation(validation))
         except HarnessError as exc:
             if self.store.get(task_id)["lease"] != lease:
                 return self.store.export(task_id)
             reason = self.control(task_id, lease)
             return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "BLOCKED", reason=str(exc),
-                               **CLEARED_VALIDATION)
+                               **CLEARED_VALIDATION, **kept)
         except BaseException as exc:
             # No reflected exception text or provider diagnostics in state.
             try:
                 self.finish(task_id, lease, "INTERRUPTED" if isinstance(exc, (KeyboardInterrupt, SystemExit)) else "BLOCKED", reason="runtime_error",
-                            **CLEARED_VALIDATION)
+                            **CLEARED_VALIDATION, **kept)
             finally:
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)): raise
             return self.store.export(task_id)
         finally:
             close_metrics()
+
+    def _same_files(self, tree, base, files):
+        try: return snapshot(tree) == files and git(tree, "rev-parse", "HEAD").strip() == base
+        except (HarnessError, OSError): return False
+
+    def _confirmed_failure(self, task, checks, tree, base, files):
+        """SELECT-001: a stop that comes after the checks ended does not undo the failure they confirmed."""
+        if "ladder" not in task["execution"] or validation_stop_reason(checks) or not self._same_files(tree, base, files): return {}
+        failure = steps.verdict(checks)[0]
+        return {"ladder_due": failure} if failure else {}
+
+    def _open_findings(self, task, review, tree, base, files):
+        """The same for a review that ended with findings."""
+        if "ladder" not in task["execution"] or review["status"] != "changes_requested" or not self._same_files(tree, base, files): return {}
+        return {"auto_review": review, "ladder_due": steps.review_failure(review["findings"])}
+
+    def _auto_review(self, task_id, lease, task, tree, base, manifest, checks, authors, previous, stop, metrics, remaining):
+        """REVIEW-001: the stored `auto_review` record of one review round.
+
+        `changes_requested` asks for a fix. Every other status ends the loop and leaves the
+        result to a person: `passed`, `unresolved` (fix limit) or `stopped` with its reason.
+        """
+        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, eligible, manifest_hash, prompt_problem, readable, review_copy, review_material
+        previous = previous if isinstance(previous, dict) else {}
+        history = list(previous.get("history", []))
+        fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
+        identity = manifest_hash(manifest, base)
+
+        def settle(status, reason=None, entry=None, findings=()):
+            record = {"status": status, "reason": reason, "fixes": fixes, "manifest_hash": identity,
+                      "reviewer_provider": entry and entry["provider"], "reviewer_model": entry and entry.get("model"),
+                      "author_providers": list(authors), "findings": list(findings), "history": history[-20:]}
+            if stop() not in {"pause", "cancel"}:
+                due = {"ladder_due": steps.review_failure(findings)}
+                try:
+                    self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
+                        due if status == "changes_requested" and "ladder" in task["execution"] else {})})
+                except HarnessError as exc:
+                    if str(exc) != "control_requested": raise  # a pause or cancel just now: the caller stops next
+            return record
+
+        if previous.get("status") == "changes_requested" and previous.get("manifest_hash") == identity:
+            return settle("stopped", "no_changes_after_findings", findings=previous["findings"])
+        if validation_status(checks) == "not_run":
+            return settle("stopped", "validation_not_run")
+        if not manifest:
+            return settle("stopped", "no_changes_to_review")
+        for entry in eligible(task["execution"]["review_providers"], authors):
+            name = entry["provider"]
+            if (reason := stop()): return settle("stopped", reason)
+            note = lambda outcome: history.append({"round": fixes, "provider": name, "outcome": outcome})
+            provider, reviewer = self.providers.get(name), REVIEWERS["cli"]
+            named = reviewer.uses(entry)
+            if not named or name not in named or set(named) & set(authors):
+                note("reviewer_not_independent"); continue
+            if provider is None:
+                note("not_installed"); continue
+            def unsupported():
+                """Why this registered reviewer may no longer run, or None."""
+                if "ladder" not in task["execution"]: return None
+                from .routing import check_local
+                try: check_local(self.store.root, task["execution"], "reviewer", task["execution"]["review_providers"].index(entry))
+                except HarnessError as exc: return str(exc)
+            if reason := unsupported():
+                note(reason); return settle("stopped", reason, entry)
+            ended, runs, touched, shown = None, 0, False, False
+
+            def ask(objective, context):
+                """The answer of one checked, read-only run in the copy. The first failure ends the review, whatever the reviewer returns."""
+                nonlocal ended, runs, touched, shown
+                if ended: return None
+                if problem := prompt_problem(objective, context):
+                    ended = (problem, problem, False); return None
+                checked = check_provider(name, provider, copy, stop, self.store.root)
+                if checked.refused:
+                    ended = (checked.refused, REFUSED[checked.refused] + ":" + persisted_text(checked.detail)[:300], checked.refused in {"not_installed", "auth"})
+                    return None
+                if problem := unsupported():  # the copy and the checks above took time
+                    ended = (problem, problem, False); return None
+                invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
+                record_usage = (lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)) if invocation else None
+                request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
+                                     entry.get("model"), entry.get("effort"), review=True, listed=True, usage_sink=record_usage)
+                began = time.monotonic(); runs += 1
+                outcome = checked.run(request)
+                if invocation:
+                    self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
+                # After every run: a later one could put back what this one changed.
+                touched = touched or snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base
+                if touched: ended = ("changed_files", "reviewer_changed_files", False); return None
+                if outcome.status == "success":
+                    shown = shown or material.shown_in(objective + "\n" + context)
+                    return outcome.summary
+                error = outcome.error or "unknown"
+                shown = error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown"
+                ended = (shown, "review_failed:" + shown, error in NEXT_REVIEWER)
+                return None
+            try:
+                with review_copy(self.store, task_id, tree, base, manifest) as (copy, diff):
+                    material, missing = review_material(task, manifest, diff, checks)
+                    if missing: return settle("stopped", missing)
+                    answer = reviewer.review(material, ask)
+            except (HarnessError, OSError) as exc:
+                if isinstance(exc, HarnessError) and str(exc) not in COPY_ERRORS: raise
+                reason = str(exc) if str(exc).startswith("review_material_") else "review_copy_unavailable"
+                note(reason)
+                return settle("stopped", reason, entry)
+            if touched:
+                note("changed_files")
+                return settle("stopped", "reviewer_changed_files", entry)
+            if ended:
+                outcome, reason, move_on = ended
+                if outcome.startswith("review_material_"): return settle("stopped", reason)
+                note(outcome)
+                if move_on: continue
+                return settle("stopped", reason, entry)
+            answer = readable(answer) if runs else None  # a verdict needs a run of the AI it is recorded for
+            if answer is None:
+                note("unreadable_verdict")
+                return settle("stopped", "unreadable_verdict", entry)
+            verdict, findings = answer
+            if verdict == "PASS" and not shown:
+                note("review_material_not_shown")  # an AI that never saw the whole change cannot pass it
+                return settle("stopped", "review_material_not_shown", entry)
+            findings = [{**item, "file": persisted_text(item["file"]), "problem": persisted_text(item["problem"])} for item in findings]
+            if any("[diagnostic redacted]" in item.values() for item in findings):
+                note("findings_redacted")
+                return settle("stopped", "findings_redacted", entry)
+            note(verdict)
+            if verdict == "PASS": return settle("passed", None, entry)
+            return settle("changes_requested" if fixes < MAX_FIX_ROUNDS else "unresolved",
+                          None if fixes < MAX_FIX_ROUNDS else "fix_limit_reached", entry, findings)
+        return settle("stopped", "no_independent_reviewer")
+
+    def _clean_check(self, task_id, lease, task, tree, base, manifest, stop, stage):
+        """POLICY-001: run the Task's checks again in a new worktree that holds only the change.
+
+        Stores the `clean_check` record. Returns the finished Task when the run must end here: on a
+        pause or cancel, or when the checks fail without the files left in the author's workspace.
+        """
+        from .auto_review import COPY_ERRORS, manifest_hash, review_copy
+        checks, reason = [], None
+        try:
+            with review_copy(self.store, task_id, tree, base, manifest, patch=True) as (copy, _):
+                git(copy, "reset", "--quiet")  # `git diff --check` must see the change, as in the author's workspace
+                checks = self.validate(task, copy, stop, stage=stage, target_base=base)
+                if snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
+        except HarnessError as exc:
+            if str(exc) not in COPY_ERRORS: raise
+            reason = "clean_copy_unavailable"
+        halted = stop() or validation_stop_reason(checks)
+        if halted in {"pause", "cancel"}:
+            return self.finish(task_id, lease, "PAUSED" if halted == "pause" else "CANCELLED", reason=halted, **CLEARED_VALIDATION)
+        failed = any(check["exit_code"] != 0 for check in checks) and not halted
+        status = "failed" if failed else "stopped" if halted or reason or not checks or validation_status(checks) == "not_run" else "passed"
+        record = {"status": status, "reason": None if status in {"passed", "failed"} else halted or reason or "validation_not_run",
+                  "manifest_hash": manifest_hash(manifest, base),
+                  "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")} for check in checks][:20]}
+        if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
+        if failed:
+            return self.finish(task_id, lease, "FAILED", reason="clean_check_failed", validation=checks, validation_passed=False,
+                               clean_check=record, changed_files=manifest, **settled_validation(checks))
+        self.store.update(task_id, lease, "VALIDATING", result={"clean_check": record})
+        return None
+
+    def _assure(self, task_id, lease, task, tree, base, manifest, checks, stop, stage, remaining):
+        """The review and the clean check a chosen level still lacks for these files, on a person's `validate`."""
+        level = task["execution"].get("assurance")
+        if level not in {"standard", "strict"}: return None
+        from .auto_review import manifest_hash
+        stored = self.store.get(task_id); review = stored["result"].get("auto_review")
+        if (not isinstance(review, dict)
+                # Findings the author left unchanged are still open for the same files.
+                or review.get("status") == "stale"
+                or review.get("status") == "stopped" and review.get("reason") != "no_changes_after_findings"
+                or review.get("manifest_hash") != manifest_hash(manifest, base)):
+            metrics = self.store.observe(task_id, "begin", stored, tree); began = time.monotonic()
+            if metrics: self.store.update(task_id, lease, "VALIDATING", result={"metrics_run_id": metrics["run_id"]})
+            try:
+                review = self._auto_review(task_id, lease, task, tree, base, manifest, checks,
+                                           list(stored["result"].get("author_providers", [])), review, stop, metrics, remaining)
+            finally:
+                if metrics: self.store.observe(task_id, "end_attempt", metrics, self.store.get(task_id), time.monotonic() - began)
+            reason = stop()
+            if reason in {"pause", "cancel"}:
+                return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED", reason=reason, **CLEARED_VALIDATION,
+                                   **self._open_findings(task, review, tree, base, manifest))
+            if snapshot(tree) != manifest or git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("validation_state_changed")
+        if level == "strict" and review["status"] == "passed":
+            return self._clean_check(task_id, lease, task, tree, base, manifest, stop, stage)
+        return None
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         from .execution import redact, run_process
@@ -561,8 +951,11 @@ class Orchestrator:
                 internal.append({"argv": [sys.executable, "-X", "utf8", str(tree / "scripts/verify_environment.py"), "--base", target_base],
                                  "acs": [], "official": True})
             else:
-                if local_plan["selected_ids"]:
-                    targets = local_plan.get("selected_modules", local_plan["selected_ids"]) if tier == "V2" else local_plan["selected_ids"]
+                if local_plan["selected_ids"] and tier == "V1":
+                    internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
+                                     "parallel": True} for batch in fast_batches(local_plan["selected_ids"]))
+                elif local_plan["selected_ids"]:
+                    targets = local_plan.get("selected_modules", local_plan["selected_ids"])
                     # Bound argv size on Windows, preserving the entire selection.
                     batches, batch, size = [], [], 0
                     for target in targets:
@@ -597,43 +990,78 @@ class Orchestrator:
                                     "expected_failures": 0, "unexpected_successes": 0,
                                     "output": "direct_file_passed" if code == 0 else "direct_file_failed",
                                     "stop_reason": bounded_stop(), "_planner_internal": True})
+                    if "ladder" in task["execution"]: results[-1].update(steps.failed_checks(results[-1]["argv"], code, ""))
             # Retain every declared Task/AC check, including generic commands.
             checks.extend(internal)
         internal_ids = {id(check) for check in internal}
-        executed_ids, duplicate_ids = set(), set()
-        for check in checks:
+        executed_ids, duplicate_ids, batch_runs, room = set(), set(), {}, steps.MAX_NAMES_BYTES
+        from .runtime import project_paths
+        source_paths = os.pathsep.join(str(tree / p) for p in project_paths(tree)["source_roots"] + ["."])
+
+        def execute(check, stop_now=bounded_stop if local_plan else stop):
             argv = list(check["argv"])
             if argv[0] == "python": argv[0] = sys.executable
             if argv[1:3] == ["-m", "pytest"]:
                 argv[3:3] = ["-o", "addopts=", "-p", "no:cacheprovider"]
-            from .runtime import project_paths
-            source_paths = os.pathsep.join(str(tree / p) for p in project_paths(tree)["source_roots"] + ["."])
+            timeout = min(300, task["execution"]["timeout_seconds"])
+            if check.get("official") or id(check) in internal_ids:
+                # CI-VTIER-001 review P2: planner checks (a V2 module run can exceed 300 s)
+                # are bounded by the Task's remaining total time, like the official V3.
+                timeout = max(0.05, total - (time.monotonic() - started))
+            overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"}
+            if not check.get("recorded"):
+                return *run_process(argv, tree, "", timeout, stop_now,
+                                    env_overrides=overrides), None
+            record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
+            try:
+                record_path = os.path.join(record_dir, "record.json")
+                argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
+                ran = run_process(argv, tree, "", timeout, stop_now, env_overrides=overrides)
+                return *ran, read_unittest_record(record_path)
+            finally:
+                shutil.rmtree(record_dir, ignore_errors=True)
+
+        def execute_together(group):
+            """A stop or an error in one batch, or Ctrl+C here, ends the other batches too."""
+            halt, reasons = Event(), []
+
+            def one(check):
+                try:
+                    ran = execute(check, lambda: (reasons or ["cancel"])[0] if halt.is_set() else bounded_stop())
+                    if ran[3]:  # also run_process's own time limit, which bounded_stop does not know
+                        reasons.append(ran[3])
+                        halt.set()
+                    return ran
+                except BaseException:
+                    halt.set()
+                    raise
+
+            with ThreadPoolExecutor(max_workers=FAST_WORKERS) as pool:
+                try:
+                    futures = [pool.submit(one, check) for check in group]
+                    # A timed wait: Windows does not deliver Ctrl+C during an untimed one.
+                    while wait(futures, timeout=0.2).not_done:
+                        pass
+                    return {id(check): future.result() for check, future in zip(group, futures)}
+                except BaseException:
+                    halt.set()
+                    raise
+
+        for check in checks:
+            argv = check["argv"]
             if local_plan is not None and bounded_stop():
                 results.append({"argv": check["argv"], "acs": check["acs"], "exit_code": -1,
                                 "test_count": 0, "skipped": 0, "expected_failures": 0, "unexpected_successes": 0,
                                 "output": "validation_stopped", "stop_reason": bounded_stop(),
                                 "_planner_internal": id(check) in internal_ids})
                 break
-            timeout = min(300, task["execution"]["timeout_seconds"])
-            if check.get("official") or id(check) in internal_ids:
-                # CI-VTIER-001 review P2: planner checks (a V2 module run can exceed 300 s)
-                # are bounded by the Task's remaining total time, like the official V3.
-                timeout = max(0.05, total - (time.monotonic() - started))
-            record = None
-            if check.get("recorded"):
-                import shutil
-                import tempfile
-                record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
-                record_path = os.path.join(record_dir, "record.json")
-                argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
-            try:
-                rc, out, err, reason = run_process(argv, tree, "", timeout, bounded_stop if local_plan else stop,
-                                                  env_overrides={"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1"})
-                if check.get("recorded"):
-                    record = read_unittest_record(record_path)
-            finally:
-                if check.get("recorded"):
-                    shutil.rmtree(record_dir, ignore_errors=True)
+            if check.get("parallel"):
+                # VERIFY-LITE-001: the V1 batches run together; the first one starts them all.
+                if not batch_runs:
+                    batch_runs = execute_together([c for c in checks if c.get("parallel")])
+                rc, out, err, reason, record = batch_runs[id(check)]
+            else:
+                rc, out, err, reason, record = execute(check)
             output = out + "\n" + err
             counts = re.findall(r"Ran (\d+) tests?", output) if argv[1:3] == ["-m", "unittest"] else re.findall(r"(\d+) passed", output) if argv[1:3] == ["-m", "pytest"] else []
             skipped = sum(int(n) for n in re.findall(r"(?:skipped[= ]|skip=)(\d+)", output))
@@ -675,7 +1103,17 @@ class Orchestrator:
                 code = code or 2
             results.append({"argv": check["argv"], "acs": check["acs"], "exit_code": code,
                             "test_count": int(counts[-1]) if counts else 0, "skipped": skipped, "expected_failures": expected, "unexpected_successes": unexpected,
-                            "output": persisted_text(output)[-6000:], "stop_reason": reason})
+                            "output": persisted_text(output)[-6000:], "stop_reason": reason,
+                            **({"record_unreadable": True} if check.get("recorded") and record is None and not reason else {})})
+            if "ladder" in task["execution"]:
+                if check.get("official"):
+                    counted = summary if summary and suite and all(type(summary.get(key)) is int for key in ("tests_run", "failures", "errors")) else None
+                    if counted is None and not reason: results[-1]["record_unreadable"] = True
+                    # The verifier prints unittest's own output; its summary gives the counts.
+                    shown = steps.failed_checks(["python", "-m", "unittest"], rc, output, counted) if counted else {"failures": 0, "failed_tests": []}
+                else: shown = steps.failed_checks(check["argv"], rc, output, record)
+                room -= len(encode(shown["failed_tests"]).encode())
+                results[-1].update(shown if room >= 0 else {**shown, "failed_tests": steps.storable(shown["failed_tests"], 0)})
             if check.get("official"):
                 results[-1]["suite"] = suite
             if local_plan is not None:
@@ -857,6 +1295,7 @@ class Orchestrator:
         row = self.store.get(task_id)
         if row["lease"] or row["state"] in {"COMPLETED", "CANCELLED"} or row["control"] or not row["worktree"]:
             raise HarnessError("base_adoption_requires_idle_source")
+        if steps.open_question(row["result"]): raise HarnessError("author_question")
         review = row["result"].get("review_runtime", {})
         external = row["result"].get("runtime", {})
         if review and not review.get("settled") or external and not external.get("settled"):
@@ -877,6 +1316,9 @@ class Orchestrator:
         if len(history) > 20: raise HarnessError("base_history_limit")
         for key in ("candidate", "review_evidence", "integration_evidence", "review_runtime"):
             result.pop(key, None)
+        from .auto_review import outdated
+        stale = outdated(result.get("auto_review"), changes, base_sha)
+        if stale: result["auto_review"] = stale
         result.update(base_commit=base_sha, changed_files=changes, validation_passed=False, validation_status=None,
                       base_history=history, reason="base_adopted_requires_revalidation")
         safe(result)
@@ -894,10 +1336,17 @@ class Orchestrator:
         started = time.monotonic()
         try:
             tree = prepare_worktree(self.store, row)
-            before = snapshot(tree); check_scope(task, before)
+            from .auto_review import outdated
+            def mark(files):
+                # REVIEW-001: before any check that can stop here. Open findings stay for the unfinished fix, as in finish().
+                review = row["result"].get("auto_review")
+                stale = outdated(review, files, row["result"].get("base_commit"))
+                return {"auto_review": stale} if stale and review["status"] != "changes_requested" else {}
+            before = snapshot(tree)
             # 4th review R402: a new validation replaces the previous result even when it
             # ends by an error or an interruption.
-            self.store.update(task_id, lease, "VALIDATING", result=dict(CLEARED_VALIDATION))
+            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **mark(before)})
+            check_scope(task, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
             checks = self.validate(task, tree, stop, stage=stage,
@@ -905,15 +1354,29 @@ class Orchestrator:
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
-                                   **settled_validation(checks, stopped=True))
-            changes = snapshot(tree); check_scope(task, changes)
+                                   **settled_validation(checks, stopped=True),
+                                   **self._confirmed_failure(task, checks, tree, row["result"].get("base_commit"), before))
+            changes = snapshot(tree)
+            if mark(changes): self.store.update(task_id, lease, "VALIDATING", result=mark(changes))
+            check_scope(task, changes)
             if git(tree, "rev-parse", "HEAD").strip() != row["result"].get("base_commit"):
                 raise HarnessError("worktree_head_changed")
             if changes != before:
                 raise HarnessError("validation_state_changed")  # 8th review R801, as in _run.
             passed = bool(checks) and all(check["exit_code"] == 0 for check in checks)
+            due = {}
+            if "ladder" in task["execution"]:
+                # The next author run answers for this failure; a pass settles an open one but keeps it on record.
+                failure = None if passed else steps.verdict(checks)[0]
+                opened = row["result"].get("ladder_due")
+                due = {"ladder_due": failure, **({"last_failure": opened} if passed and opened else {})}
+                if passed: self.store.update(task_id, lease, "VALIDATING", result=due); due = {}
+            if passed and stage == "task_complete":
+                done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
+                                    lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
+                if done: return done
             return self.finish(task_id, lease, "REVIEW_REQUIRED" if passed else "FAILED", validation=checks, validation_passed=passed,
-                               changed_files=changes, **settled_validation(checks))
+                               changed_files=changes, **due, **settled_validation(checks))
         except HarnessError as exc:
             return self.finish(task_id, lease, "BLOCKED", reason=str(exc), **CLEARED_VALIDATION)
         except BaseException as exc:
@@ -923,7 +1386,10 @@ class Orchestrator:
             return self.store.export(task_id)
 
     def worker(self, *, once=False, poll_seconds=2):
+        from .quota_wait import resume_due, still_valid
         from .wiki import Wiki
+        from .rd import Experiments, run_ready
+        experiments = Experiments(self.store)
         last_maintenance = 0
         while True:
             if time.monotonic() - last_maintenance >= 3600:
@@ -933,13 +1399,16 @@ class Orchestrator:
                 except (HarnessError, OSError):
                     with self.store.tx() as c:
                         self.store.event(c, "MANAGEMENT", "wiki_maintenance_failed", {"reason": "wiki_storage_or_export_unavailable"})
+            resume_due(self.store)
             for task in self.store.tasks("READY"):
                 if not once and self.store.get(task["id"])["task"]["execution"].get("runtime") == "orca":
                     continue  # Delegated tasks are advanced by coordinator notifications, not this polling daemon.
+                if not still_valid(self.store, task["id"]): continue
                 try:
                     self.run(task["id"])
                 except HarnessError as exc:
-                    if str(exc) not in {"worker_busy", "dependency_not_completed", "unknown_task", "execution_budget_exhausted", "task_not_ready",
+                    if str(exc) not in {"worker_busy", "dependency_not_completed", "dependency_not_merged", "unknown_task", "execution_budget_exhausted", "task_not_ready",
                                         "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            run_ready(experiments, self.providers)
             if once: return self.store.tasks()
             time.sleep(poll_seconds)

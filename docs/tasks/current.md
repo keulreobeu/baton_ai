@@ -1,5 +1,49 @@
 # BATON 현재 개발
 
+## API 보관함 일원화
+
+[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
+
+## 위키 공유 메모리
+
+[TASK-WIKIMEM-001](TASK-WIKIMEM-001.md) in_progress. 작업에 지식을 넣고 메모를 돌려받으며, 메모와 요약 초안을 사람이 승인하면 위키에 올린다. 저장소 문서 원본도 검색된다. 목표, 구조, 주요 결정, SDD 절차의 요약 4개를 올렸다. Windows CI가 남았다.
+
+## 교체 규격
+
+[TASK-SWAP-001](TASK-SWAP-001.md) in_progress. AI 실행, 검토, 지식 검색의 교체 규격(S1~S5)을 구현했고 Windows CI(`7c920c3`)를 통과해 PR 35로 병합했다. AI 자동 선택은 아래 Task에서 이어 간다.
+
+## AI 자동 선택
+
+[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). 구현했고 독립 검토와 Windows CI, 첫 실제 실행이 남았다.
+
+## 승인함 알림
+
+[TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
+
+## 세 공급자 직접 실행과 순차 전환
+
+[TASK-PROVIDER-001](TASK-PROVIDER-001.md) in_progress. Claude·Codex·Antigravity를 구독 로그인으로 실행하고 Task에 적힌 순서로만 전환한다. Windows CI와 첫 실제 실행을 통과했다.
+
+## 자동 교차 검토
+
+[TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 첫 실제 교차 검토를 통과했다.
+
+## 한도 대기와 재개, 승인함
+
+[TASK-LIMIT-001](TASK-LIMIT-001.md) in_progress. 모두 한도에 걸리면 최대 3회, 24시간 안에서 기다렸다 재개하고 결정할 일은 `baton inbox`에 모은다. Windows CI를 통과했다.
+
+## R&D 모드
+
+[TASK-RD-001](TASK-RD-001.md) in_progress. 숫자 지표 하나로 최대 30회 실험하고 한 공급자가 제안하면 다른 공급자가 반박한다. 반영은 사람이 고른다. Windows CI를 통과했다.
+
+## 검증 강도 선택과 관제 화면
+
+[TASK-POLICY-001](TASK-POLICY-001.md) in_progress. Task마다 빠름, 표준, 엄격을 고르고 `baton dashboard`로 진행 상황과 승인함을 본다. Windows CI를 통과했다.
+
+## 구현 전 문서 검토 상한과 V1 나눠 돌리기
+
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. Windows CI와 사용자 PC의 V1 재측정이 남았다.
+
 ## 다음 Task 모델 라우팅
 
 [TASK-FLOW-MODEL-ROUTING-001](TASK-FLOW-MODEL-ROUTING-001.md) · 활성 프리셋과 상세 역할을 [모델 라우팅](../../skills/baton-flow/references/model-routing.md)에서 확인한다. 새 Orca Task 등록 전에 지원과 승인 tuple을 대조한다. 독립 검토와 게시 상태는 Task에서 추적한다.

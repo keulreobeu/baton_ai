@@ -10,7 +10,7 @@ import sqlite3
 import uuid
 
 from .contracts import HarnessError, encode
-from .memory import AUTHORS, KINDS, TRUST
+from .memory import KINDS, TRUST, authors
 from .memory_cli import error_payload
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -56,6 +56,8 @@ TOOLS = [
                      "properties": {"topic": _string}}},
     {"name": "memory_export", "description": "Markdown summary of active entries.",
      "inputSchema": {"type": "object", "additionalProperties": False, "properties": {"topic": _string}}},
+    {"name": "credentials_list", "description": "Names of the API keys the user registered in the BATON vault. Values are never available.",
+     "inputSchema": {"type": "object", "additionalProperties": False, "properties": {}}},
 ]
 _ALLOWED = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in TOOLS}
 _SCHEMAS = {tool["name"]: tool["inputSchema"]["properties"] for tool in TOOLS}
@@ -126,6 +128,9 @@ def call_tool(store, name, arguments, *, author, session):
         return {"claim": store.renew(a["topic"], ttl_seconds=a.get("ttl_seconds"), **who)}
     if name == "memory_release":
         return {"release": store.release(a["topic"], **who)}
+    if name == "credentials_list":
+        from .credential_registry import registered
+        return registered()
     return {"markdown": store.export(topic=a.get("topic"))}
 
 
@@ -219,7 +224,7 @@ def _parse(raw):
 
 def serve(store, *, author=None, session=None, stdin, stdout):
     """Serve newline-delimited frames; a bad frame is answered and the session continues."""
-    if author is not None and author not in AUTHORS:
+    if author is not None and author not in authors():
         raise HarnessError("memory_invalid_author")
     session = session or "mcp-" + uuid.uuid4().hex[:8]
     for raw in _frames(stdin):

@@ -134,6 +134,136 @@ wheel에는 `share/baton/scripts`, `share/baton/skills`의 같은 상대 배치�
 
 </details>
 
+## 여러 공급자로 이어서 실행 (PROVIDER-001)
+
+로컬 Task에 공급자 순서를 적으면 앞 공급자의 한도가 끝났거나, CLI가 없거나, 로그인이 만료됐을 때만 다음으로 넘어간다.
+Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 로그인으로 실행하며 API 키나 외부 주소 설정이
+있으면 시작하지 않는다.
+
+```json
+"execution": {
+  "providers": [{"provider": "claude"}, {"provider": "codex", "effort": "high"}, {"provider": "antigravity"}],
+  "continue_partial": false
+}
+```
+
+`model`과 `effort`는 선택이며 비우면 그 CLI의 기본값을 쓴다. `continue_partial`을 켜야만 작업 중이던 변경을 다음 공급자가
+이어받는다. 사용자 설정에서 작업 폴더 밖 쓰기나 모든 명령을 미리 허용해 두었으면 그 공급자는 시작하지 않으며, 막은
+설정 이름을 결과의 `provider_check`에 남긴다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
+[계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
+
+### 다른 공급자가 자동으로 검토 (REVIEW-001)
+
+위 `execution`에 검토자 목록을 더하면, 테스트를 통과한 뒤 작성에 참여하지 않은 첫 공급자가 읽기 전용으로 검토한다.
+
+```json
+"review_providers": [{"provider": "codex"}, {"provider": "antigravity"}]
+```
+
+변경에 비밀값처럼 보이는 글자(`password: str` 포함), 바이너리, LFS 파일이 있거나 80KB를 넘으면 검토하지 않고 사람에게 넘긴다.
+지적이 있으면 마지막 작성자가 고치고 테스트와 검토를 다시 받는다. 왕복은 최대 2회다. 결과는 `auto_review`에 남으며 통과해도
+완료로 바꾸지 않는다. 승인은 계속 사람이 한다. [계약](docs/specs/REVIEW-001.md), [검증](docs/validation/auto-review.md).
+
+### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
+
+위 `execution`에 `"wait_for_quota": true`를 더하면, 목록의 공급자가 모두 한도에 걸렸을 때 CLI가 알려 준 초기화 시각까지
+기다린다. 시각을 모르면 5시간 뒤에 시도한다. 켜 둔 `baton worker`가 재개하며 PC를 깨우거나 예약을 등록하지 않는다.
+대기는 최대 3회, 24시간이고 재개할 때마다 실행 횟수를 하나 쓰므로 `max_attempts`(기본 2, 최대 5)를 함께 늘린다.
+앞 공급자가 파일을 쓰다가 한도에 걸렸을 때도 이어 가려면 `continue_partial`도 켠다.
+
+### 배정표로 AI를 고르고 막히면 올리기 (SELECT-001)
+
+`providers` 대신 작업 역할과 허용한 모델을 적으면 배정표에서 AI, 모델, 사고 수준을 골라 등록할 때 고정한다.
+
+```json
+"execution": {
+  "continue_partial": true,
+  "author_report": true,
+  "routing": {"author": "implement-local", "approved": ["codex <모델 ID> medium normal", "codex <모델 ID> high normal"]}
+}
+```
+
+- 배정표의 `[ladders]`에 역할별 단계를 적어 두면 테스트가 실패하거나 검토 지적이 나올 때 다음 단계로 올라간다. 같은 실패가 되풀이되면 다른 모델이나 AI로 간다. 올리기는 최대 2회다.
+- 실행된 테스트가 없거나 기록을 읽을 수 없는 것처럼 AI 탓으로 볼 수 없는 실패는 올리지 않고 사람에게 보낸다.
+- `author_report`를 켜면 작성 AI가 모호한 요구를 질문할 수 있다. Task는 멈추고 승인함에서 글로 답하면 이어 간다. 질문은 Task마다 두 번까지 답할 수 있다.
+- `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 준다. 배정표는 직접 고친다.
+
+배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
+[계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
+
+### 결정할 일만 모아 보기
+
+```powershell
+baton inbox
+baton inbox --task TASK-1 --answer retry --token 보여준-token --by my-name
+baton inbox --task TASK-1 --answer answer --text "질문에 대한 답" --token 보여준-token --by my-name
+```
+
+`baton inbox`는 멈춘 이유, 바뀐 파일, 검사와 검토 결과, 고를 수 있는 답을 보여 준다. 보여 준 뒤 상태나 파일이 바뀌었으면 답을
+거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
+[계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
+
+새로 결정할 일을 Windows 알림으로 받으려면 프로젝트마다 한 번 켠다.
+
+```powershell
+baton notify --test
+baton notify --enable
+```
+
+`baton worker`, `baton run`, `baton rd run`, `baton dashboard`가 실행 중일 때만 확인하며 같은 일은 한 번만 알린다. 알림에는 폴더 이름, 건수,
+Task 이름, 짧은 이유만 나온다. 보낸 앱은 Windows PowerShell로 표시된다. 끄려면 `baton notify --disable`을 실행한다.
+[계약](docs/specs/NOTIFY-001.md), [검증](docs/validation/inbox-notify.md).
+
+## 숫자 지표로 반복 실험 (RD-001)
+
+속도나 정확도처럼 숫자 하나로 비교할 수 있는 일을 실험한다. 한 공급자가 고치고 다른 공급자가 결과를 반박하며, 가장 좋은 기록보다
+잡음 폭을 넘게 좋아진 변경만 남긴다.
+
+```json
+{
+  "experiment_id": "EXP-1", "objective": "추론 시간을 줄인다",
+  "metric": {"name": "latency_ms", "direction": "min", "noise": 2.0},
+  "scope": {"allowed_paths": ["src/model"]},
+  "evaluation": {"argv": ["python", "bench/latency.py"], "timeout_seconds": 300},
+  "proposer": {"provider": "claude"}, "critic": {"provider": "codex"},
+  "limits": {"experiments": 10}
+}
+```
+
+```powershell
+baton rd start --request exp.json
+baton rd run --experiment EXP-1
+baton inbox --experiment EXP-1 --answer promote --token 보여준-token --by my-name
+```
+
+평가 스크립트는 커밋돼 있고 `allowed_paths` 밖에 있어야 하며, 마지막 줄에 `{"latency_ms": 12.3}`처럼 점수를 출력한다. 작업 폴더에
+파일을 남기면 안 된다. 에이전트가 고친 코드가 PC에서 실행되므로 테스트처럼 믿을 수 있는 프로젝트에서만 쓴다. 켜 둔 `baton worker`도
+등록된 실험을 진행한다. 실험 하나에 모델을 보통 3~4번, 최대 6번 부른다. 측정이 의심되는 변경은 승인함에서 `discard`로 버리고 이어 갈 수 있다. `promote`는 일반 Task 초안과 patch를 파일로 저장할 뿐
+등록, 병합, push를 하지 않는다. [계약](docs/specs/RD-001.md), [검증](docs/validation/rd-mode.md).
+
+## 검증 강도와 관제 화면 (POLICY-001)
+
+`providers`를 적은 Task에 `"assurance"`를 더해 강도를 고른다. 적지 않으면 지금까지와 똑같이 동작한다.
+
+| 값 | 승인 전에 하는 일 |
+|---|---|
+| `fast` (빠름) | Task의 테스트 |
+| `standard` (표준) | 테스트, 작성하지 않은 공급자의 검토 |
+| `strict` (엄격) | 표준에 더해 변경만 옮긴 새 폴더에서 테스트 반복. 둘 다 통과해야 승인 가능 |
+
+```powershell
+baton dashboard --by my-name
+baton assurance --task TASK-1 --value strict
+baton validate --task TASK-1
+```
+
+`dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
+`assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
+강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
+BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate`의 전체 테스트를 통과한 변경에만 적용된다. Claude 데스크톱 앱
+안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
+[계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며
@@ -141,13 +271,30 @@ Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATO
 topic `claim`은 "작업 중" 표시이고 30분 뒤 만료된다. 내용은 참고 데이터이며 승인·실행 허가가 아니다.
 
 ```powershell
-baton memory add --author claude --topic gms --kind decision --body "요청 없으면 GMS를 켜지 않는다"
+baton memory add --author claude --topic api-keys --kind decision --body "키 값은 환경 변수로만 받는다"
 baton memory list
 baton memory claim --author codex --topic flow
 baton memory mcp --print-config claude   # 설정 예시만 출력, 등록은 사용자가 직접
 ```
 
 [계약](docs/specs/MEMORY-001.md), [검증](docs/validation/memory.md).
+
+### 위키와 함께 쓰기 (WIKIMEM-001)
+
+확정된 결정과 절차는 위키에, 작업 중 메모는 공유 메모리에 둔다. 한 명령으로 메모, 위키, R&D 이력, 저장소 문서 원본을 함께 찾는다.
+
+```powershell
+baton knowledge search --query "한도에 걸리면 어떻게 되나"
+baton wiki draft --topic login --task CLEAN-LOGIN --provider claude --provider codex --assurance standard   # 등록만 한다
+baton wiki promote --task CLEAN-LOGIN                                    # 초안과 token을 보여 준다
+baton wiki promote --task CLEAN-LOGIN --token <token> --by <이름>         # 읽고 승인하면 위키에 올린다
+```
+
+`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 승인 한 번이 아니라 기존 증거 규칙으로 완료한다. 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
+관련 있는 것을 작성 AI에게 최대 6KB까지 참고 자료로 준다. 메모는 `"knowledge": {"memory": [{"id": "mem_...", "revision": 1}]}`처럼 직접 고른 것만 들어간다.
+`"author_report": true`이면 작성 AI가 남긴 메모가 공유 메모리의 `task/<Task 이름>` 주제에 미확정 메모로 저장된다.
+
+[계약](docs/specs/WIKIMEM-001.md), [검증](docs/validation/wiki-memory.md).
 
 ## P0 사용량 창 확인
 
@@ -181,25 +328,20 @@ baton handoff prepare --task TASK-ID --request handoff.json
 
 이전 채팅, API 키, 원장, 원본 로그는 인계 대상에서 제외된다. 복원 확인과 제품 테스트는 별도다. [백업·게시·복원 명령](docs/harness/HANDOFF.md) · [인계 카드 스킬](skills/baton-flow/SKILL.md#receive-and-verify)
 
-## 로컬 API 보관소와 선택형 GMS
+## 로컬 API 보관소
 
 API 보관소는 구독 로그인과 별도 기능이다. 기본 BATON 설치에는 API 키가 필요하지 않다. 키 보관소를 쓰려면 checkout 가상환경에서 선택 의존성을 설치하고 로컬 관리 화면을 연다.
 
 ```powershell
-python -m pip install -e ".[gms]"
+python -m pip install -e ".[credentials]"
 baton credentials
 ```
 
-기본 주소는 `http://127.0.0.1:8786`이다. 키는 이 PC의 암호화된 보관함에 기록되며 운영체제 자격 증명 저장소를 사용한다. PC를 바꿀 때는 새 PC에서 필요한 키를 직접 등록한다.
+기본 주소는 `http://127.0.0.1:8786`이다. 폴더와 API 키를 등록·수정·삭제하고 키마다 제공자를 고른다. 키는 이 PC의 암호화된 보관함에 기록되며 운영체제 자격 증명 저장소를 사용한다. PC를 바꿀 때는 새 PC에서 필요한 키를 직접 등록한다.
 
-| 화면 | 할 수 있는 일 |
-| --- | --- |
-| API 보관소 `/` | 폴더와 API 키 등록·수정·삭제, 키별 공급자 지정 |
-| GMS 설정 `/gms` | 저장된 키 선택, 사용 한도 설정, 사용 여부 전환 |
+키를 등록하면 에이전트도 그 사실을 안다. Task를 맡은 작성자에게는 별칭, 제공자, 폴더 이름이 전달되고, 다른 에이전트는 `baton credentials-list`나 공유 메모리 MCP의 `credentials_list`로 같은 목록을 본다. 키 값은 알리지 않는다. 별칭과 폴더 이름은 AI 회사로 전송될 수 있으니 비밀 내용을 적지 않는다. 코드에서 키가 필요하면 사용자가 환경 변수로 넣는다.
 
-GMS에서 사용할 키는 보관소에서 공급자를 **GMS**로 지정한다. 기존 키는 그대로 보관된다. 이전에 별칭으로만 관리한 GMS 키는 발급처를 확인한 뒤 해당 항목을 편집해 공급자를 바꾼다. 키를 보관하기만 할 때는 실행 설정이 필요 없다.
-
-GMS는 기본 꺼짐이다. 사용자가 키와 한도를 설정하고 `/gms`와 `--enable-gms`를 모두 켠 뒤 로컬 서버가 실행 중일 때만 사용할 수 있다. 결과가 불확실한 요청은 자동 재전송을 막는다. 잔액·연결 확인은 외부 호출이 될 수 있으므로 필요한 사람이 직접 진행한다. [보관소와 GMS 계약](docs/specs/GMS-001.md) · [검증 범위](docs/validation/gms-credentials.md)
+보관한 키로 모델을 부르지 않는다. 예전 GMS 유료 실행과 `/gms` 화면, `--enable-gms`는 없어졌고, 저장한 GMS 키와 사용 기록 파일은 그대로 남아 있다. [보관함 계약](docs/specs/VAULT-001.md) · [검증 범위](docs/validation/vault-unify.md)
 
 ## 앞으로 추가할 기능
 

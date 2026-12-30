@@ -13,16 +13,24 @@ import sqlite3
 import uuid
 
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, replace_file
-from .wiki_contracts import (EVENTS, EXCLUSIONS, INTERVAL, REASONS, STATES, WIKI_DIR,
-                             date, evidence_errors, knowledge_errors, link_errors, now,
-                             render, scan, sha)
+from .wiki_contracts import (EVENTS, EXCLUSIONS, INTERVAL, REASONS, STATES, date, evidence_errors, knowledge_errors,
+                             now, page_link_errors, publication_errors, read_page, render, scan, sha)
+from .wiki_home import original_folder, wiki_folder
 
 
 class Wiki:
     def __init__(self, root):
         self.root = Path(root).resolve()
+        try:
+            home, linked = original_folder(self.root)
+            linked = linked or not home.samefile(self.root)  # a subfolder would get a second database
+        except HarnessError as exc:
+            if str(exc) != "memory_not_git_repository" or any((path / ".git").exists() for path in (self.root, *self.root.parents)): raise
+            linked = False  # a plain folder has no other worktree
+        if linked: raise HarnessError("wiki_original_folder_required")
+        self.folder, self.roots = wiki_folder(self.root)
         self.directory = self.root / ".local_runtime/wiki-managed"
-        self.published = self.root / WIKI_DIR / "pages"
+        self.published = self.root / self.folder / "pages"
         for path in (self.directory, self.published):
             if not path.resolve().is_relative_to(self.root):
                 raise HarnessError("wiki_storage_escape")
@@ -37,7 +45,7 @@ class Wiki:
             c.execute("CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,channel TEXT,page_id TEXT,revision INTEGER,payload TEXT,status TEXT,attempts INTEGER DEFAULT 0,error TEXT,receipt TEXT)")
             c.execute("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT)")
             c.execute("CREATE TABLE IF NOT EXISTS bindings(page_id TEXT PRIMARY KEY,url TEXT,remote_version TEXT,remote_hash TEXT)")
-            config = self.root / WIKI_DIR / "connection.json"
+            config = self.root / self.folder / "connection.json"
             if config.is_file() and not config.is_symlink():
                 values = json.loads(config.read_text(encoding="utf-8"))
                 scan(values)
@@ -45,35 +53,6 @@ class Wiki:
                     c.execute("INSERT OR IGNORE INTO settings VALUES('external',?)", (encode(values),))
             self._load_shared_pages(c)
         self.retry()
-
-    def _read_shared_page(self, path):
-        from .wiki_contracts import HEADINGS, SECTIONS
-        text = path.read_text(encoding="utf-8")
-        scan(text)
-        raw, rest = text.split("```json\n", 1)[1].split("\n```\n", 1)
-        p = json.loads(raw)
-        identifier(p["id"])
-        if p["id"] != path.stem or p["status"] not in STATES or type(p["revision"]) is not int or p["revision"] < 1:
-            raise HarnessError("wiki_invalid_shared_metadata")
-        sections = {}
-        if p.get("replacement"):
-            rest = rest.removesuffix("\n대체 문서: [" + p["replacement"] + "](" + p["replacement"] + ".md)\n")
-        for i, (key, heading) in enumerate(zip(SECTIONS, HEADINGS)):
-            marker = "\n## " + heading + "\n\n"
-            if not rest.startswith(marker):
-                raise HarnessError("wiki_invalid_shared_body")
-            rest = rest[len(marker):]
-            if i + 1 < len(SECTIONS):
-                value, rest = rest.split("\n## " + HEADINGS[i + 1] + "\n\n", 1)
-                sections[key] = value.removesuffix("\n")
-                rest = "\n## " + HEADINGS[i + 1] + "\n\n" + rest
-            else:
-                sections[key] = rest.removesuffix("\n")
-        p["sections"] = sections
-        if p.get("content_hash") != digest(sections) or render(p) != text:
-            raise HarnessError("wiki_shared_content_changed")
-
-        return p
 
     def review_shared(self, request):
         """Explicitly review a changed-evidence shared page without losing its identity."""
@@ -91,17 +70,17 @@ class Wiki:
             if not queued or queued["status"] != "SYNC_PENDING":
                 raise HarnessError("wiki_review_required")
             try:
-                old = self._read_shared_page(path)
+                old = read_page(path)
             except (KeyError, ValueError, TypeError, IndexError):
                 raise HarnessError("wiki_invalid_shared_metadata") from None
             if old["status"] != "ACTIVE" or type(request.get("expected_revision")) is not int or old["revision"] != request["expected_revision"]:
                 raise HarnessError("wiki_revision_conflict")
-            if not old.get("reviewer") or knowledge_errors(self.root, old, old["verified_at"]) != ["source_changed"]:
+            if not old.get("reviewer") or knowledge_errors(self.root, old, old["verified_at"], self.roots) != ["source_changed"]:
                 raise HarnessError("wiki_shared_evidence_invalid")
             knowledge = request.get("knowledge", {})
             if not isinstance(knowledge, dict) or any(knowledge.get(k) != old.get(k) for k in ("key", "project", "environment", "version", "owner", "module", "kind", "risk")):
                 raise HarnessError("wiki_document_scope_conflict")
-            if knowledge_errors(self.root, knowledge, now()) or self._links(knowledge):
+            if knowledge_errors(self.root, knowledge, now(), self.roots) or self._links(knowledge):
                 raise HarnessError("wiki_shared_evidence_invalid")
             if not isinstance(request.get("reason"), str) or not request["reason"].strip() or request.get("validation_passed") is not True or not self._review_ok(c, request):
                 raise HarnessError("wiki_review_required")
@@ -145,7 +124,6 @@ class Wiki:
 
     def _load_shared_pages(self, c):
         """Rebuild a teammate's local catalog from reviewed, versioned Markdown."""
-        from .wiki_contracts import HEADINGS, SECTIONS
         for path in sorted(self.published.glob("*.md")):
             if path.is_symlink():
                 raise HarnessError("wiki_path_escape")
@@ -157,11 +135,10 @@ class Wiki:
                     self._enqueue(c, "markdown", p["id"], p["revision"], {"reason": "shared_integrity_metadata"})
                 continue
             try:
-                p = self._read_shared_page(path)
-                if knowledge_errors(self.root, p, p["verified_at"]) or not p.get("reviewer"):
+                p = read_page(path)
+                if knowledge_errors(self.root, p, p["verified_at"], self.roots) or not p.get("reviewer"):
                     raise HarnessError("wiki_shared_evidence_invalid")
-                if p["risk"] != "low" and not (p.get("publication_approved") is True and p.get("publication_approved_by") == p["owner"] and p.get("approval_ref")):
-                    raise HarnessError("wiki_shared_approval_missing")
+                if publication_errors(p): raise HarnessError("wiki_shared_approval_missing")
                 c.execute("INSERT INTO pages VALUES(?,?,?,?)", (p["id"], p["revision"], encode(p), sha(path)))
                 c.execute("INSERT INTO revisions VALUES(?,?,?,?,?)", (p["id"], p["revision"], encode(p), "import_reviewed_shared_markdown", now()))
                 # Only resolve the import review for this exact shared file.
@@ -209,13 +186,13 @@ class Wiki:
 
     def _catalog(self, c):
         files = []
-        for path in sorted((self.root / WIKI_DIR).rglob("*.md")):
+        for path in sorted((self.root / self.folder).rglob("*.md")):
             if path.is_symlink() or not path.resolve().is_relative_to(self.root):
                 raise HarnessError("wiki_incomplete_catalog")
             files.append({"path": path.relative_to(self.root).as_posix(), "sha256": sha(path)})
             if len(files) > 2000:
                 raise HarnessError("wiki_catalog_limit")
-        docs = [{k: p[k] for k in ("id", "key", "title", "module", "environment", "version", "status", "revision")} for p in self._pages(c)]
+        docs = [{k: p[k] for k in ("id", "key", "title", "module", "owner", "environment", "version", "status", "revision")} for p in self._pages(c)]
         return {"documents": docs, "files": files, "hash": digest([docs, files]), "complete": True}
 
     def catalog(self):
@@ -269,17 +246,7 @@ class Wiki:
         return (bool(review.get("reviewer")) and review.get("evidence_checked") is True and
                 review.get("semantic_checked") is True and review.get("catalog_hash") == self._catalog(c)["hash"])
 
-    def _links(self, knowledge):
-        errors = link_errors(self.root, "\n".join(knowledge.get("sections", {}).values()), self.published)
-        checks = knowledge.get("link_checks", [])
-        good = set()
-        for check in checks:
-            try:
-                if check.get("ok") is True and check.get("reviewer") and date(now()) - date(check["checked_at"]) <= timedelta(days=1) and date(check["checked_at"]) <= date(now()):
-                    good.add(check["url"])
-            except (HarnessError, KeyError):
-                continue
-        return [e for e in errors if not e.startswith("remote_link_unverified:") or e.split(":", 1)[1] not in good]
+    def _links(self, knowledge): return page_link_errors(self.root, self.published, knowledge)
 
     def _decide(self, c, event):
         result = {"event_id": event["event_id"], "task_id": event.get("task_id"), "action": "REVIEW_REQUIRED",
@@ -299,7 +266,7 @@ class Wiki:
             observations = {e.get("event_id") for e in previous if e.get("verified") is True and e.get("knowledge", {}).get("cause_key") == k["cause_key"]}
             if len(observations | {event["event_id"]}) < 2:
                 return dict(result, action="SKIP", reason="first_observation_recorded", execution="DONE", blocking=False)
-        errors = knowledge_errors(self.root, k, now())
+        errors = knowledge_errors(self.root, k, now(), self.roots)
         errors += self._links(k)
         if errors:
             return dict(result, reason=",".join(sorted(set(errors))))
@@ -323,12 +290,14 @@ class Wiki:
             similar = [p for p in pages if p["key"] != k["key"] and p["module"] == k["module"] and SequenceMatcher(None, p["title"].casefold(), k["title"].casefold()).ratio() > .72]
             if similar and event.get("review", {}).get("independent_topic") is not True:
                 return dict(result, reason="similar_documents_require_resolution", documents=[p["id"] for p in similar])
-        fields = ("sections", "sources", "owner", "kind", "risk", "expires_at")
+        fields = ("title", "project", "module", "sections", "sources", "owner", "kind", "risk", "expires_at")
         if old and all(old.get(f) == k.get(f) for f in fields) and self._usable(c, old):
             return dict(result, action="LINK_EXISTING", reason="existing_document_sufficient", documents=[old["id"]], execution="DONE", blocking=False)
         if old and event.get("expected_revision") != old["revision"]:
             return dict(result, reason="expected_revision_required", documents=[old["id"]])
         review = event.get("review", {})
+        if old and old["owner"] != k["owner"] and review.get("publication_approved_by") != old["owner"]:
+            return dict(result, reason="owner_approval_required", documents=[old["id"]])  # naming oneself owner is no approval
         approved = (review.get("publication_approved") is True and review.get("publication_approved_by") == k["owner"]
                     and bool(review.get("approval_ref")))
         status = "ACTIVE" if k["risk"] == "low" or approved else "DRAFT"
@@ -369,7 +338,7 @@ class Wiki:
                 if str(exc) not in {"wiki_revision_conflict", "wiki_manual_edit_conflict", "wiki_missing_export"}:
                     raise
                 result = {"event_id": event["event_id"], "action": "REVIEW_REQUIRED", "reason": str(exc), "documents": [], "execution": "REVIEW_REQUIRED", "blocking": True}
-            result["links"] = [WIKI_DIR + "/pages/" + p + ".md" for p in result["documents"]]
+            result["links"] = [self.folder + "/pages/" + p + ".md" for p in result["documents"]]
             result["validation"] = {"verified": event.get("verified") is True, "procedure_passed": event.get("validation_passed") is True}
             c.execute("INSERT INTO events VALUES(?,?,?,?,?)", (event["event_id"], request_hash, encode(result), encode(event), now()))
             if event.get("jira_key"):
@@ -442,7 +411,7 @@ class Wiki:
             return [dict(r) for r in c.execute("SELECT id,revision,reason,at FROM revisions WHERE id=? ORDER BY revision", (identifier(page_id),))]
 
     def _usable(self, c, page):
-        if page["status"] != "ACTIVE" or date(page["review_at"]) <= date(now()) or evidence_errors(self.root, page):
+        if page["status"] != "ACTIVE" or date(page["review_at"]) <= date(now()) or evidence_errors(self.root, page, self.roots):
             return False
         if c.execute("SELECT 1 FROM outbox WHERE channel='markdown' AND page_id=? AND revision=? AND status='SYNC_PENDING'", (page["id"], page["revision"])).fetchone():
             return False
@@ -568,7 +537,7 @@ class Wiki:
                     continue
                 if date(p["review_at"]) <= date(now()):
                     reason = "review_due"
-                elif changes & {s["path"] for s in p["sources"]} or evidence_errors(self.root, p):
+                elif changes & {s["path"] for s in p["sources"]} or evidence_errors(self.root, p, self.roots):
                     reason = "source_changed"
                 elif self._links(p):
                     reason = "reference_changed_or_unverified"

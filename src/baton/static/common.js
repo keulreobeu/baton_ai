@@ -1,6 +1,6 @@
 "use strict";
 
-// Shared by both management pages: CSRF-bound requests, status text and the storage badge.
+// Shared by the local pages: CSRF-bound requests, status text and the storage badge.
 window.baton = (() => {
   const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
   const message = document.getElementById("message");
@@ -23,7 +23,7 @@ window.baton = (() => {
         ...options, headers, credentials: "same-origin", cache: "no-store", redirect: "error",
       });
     } catch (_error) {
-      throw new Error("로컬 보관함 서버에 연결할 수 없습니다.");
+      throw new Error("로컬 서버에 연결할 수 없습니다. 실행 중인지 확인해 주세요.");
     }
     if (response.status === 204) return null;
     let result;

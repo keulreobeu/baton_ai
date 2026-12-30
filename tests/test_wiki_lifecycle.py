@@ -23,6 +23,8 @@ class WikiLifecycleTests(unittest.TestCase):
         self.source = self.root / "docs/operations.md"
         self.source.parent.mkdir()
         self.source.write_text("# Operating contract\n\nVerified procedure for the offline fixture.\n", encoding="utf-8")
+        old = self.root / "outputs/budongi_mvp_temp/docs/wiki/connection.json"  # a project of the original layout
+        old.parent.mkdir(parents=True); old.write_text("{}", encoding="utf-8")
         self.wiki = Wiki(self.root)
         self.counter = 0
 
@@ -290,9 +292,10 @@ class WikiLifecycleTests(unittest.TestCase):
                 "execution": {"preferred_provider": "mock"}, "safety": {"require_approval": False}}
         store.create(task)
         class Provider:
-            def execute(self, task, context, cwd, stop):
-                (cwd / "docs/operations.md").write_text("Updated operating contract\n", encoding="utf-8", newline="\n")
-                (cwd / "docs/test_operations.py").write_text("import unittest\nclass Docs(unittest.TestCase):\n def test_docs(self): pass\n", encoding="utf-8", newline="\n")
+            external_calls = False
+            def execute(self, request, stop):
+                (request.cwd / "docs/operations.md").write_text("Updated operating contract\n", encoding="utf-8", newline="\n")
+                (request.cwd / "docs/test_operations.py").write_text("import unittest\nclass Docs(unittest.TestCase):\n def test_docs(self): pass\n", encoding="utf-8", newline="\n")
                 return ExecutionResult()
         row = Orchestrator(store, {"mock": Provider()}).run("TASK-AUTOMATIC")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")

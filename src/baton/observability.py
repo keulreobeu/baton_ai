@@ -16,15 +16,17 @@ import sqlite3
 import time
 import uuid
 
+from .providers import PROVIDERS
+
 VERSION = "1.0"
 MAX_DATABASE_BYTES = 64 * 1024 * 1024
 MAX_TOKENS = 2**53 - 1
-CODEX_VERSIONS = {"0.164.0"}
 USAGE_FIELDS = {"input_tokens", "cached_input_tokens", "cache_write_input_tokens",
                 "output_tokens", "reasoning_output_tokens", "total_tokens",
-                "cache_read_input_tokens", "cache_creation_input_tokens"}
+                "cache_read_input_tokens", "cache_creation_input_tokens",
+                "cache_read_tokens", "thinking_tokens"}
 GATES = ("ac", "regression", "security", "scope", "review", "approval")
-PURPOSES = {"initial", "repair", "retry", "fallback", "unknown"}
+PURPOSES = {"initial", "repair", "retry", "fallback", "review", "unknown"}
 FAILURES = {"quota", "quota_exhausted", "rate_limit", "timeout", "auth", "network", "permission",
             "pause", "cancel", "interrupted", "uncertain", "budget", "DEFERRED_GMS", "unknown"}
 CI_EVENT_FIELDS = {
@@ -129,35 +131,43 @@ def normalize_usage(provider, value):
             raw[key] = n
     result = dict.fromkeys(("input_total", "input_uncached", "cache_read", "cache_write",
                            "output_total", "reasoning_output", "processed_total", "provider_reported_total"))
-    if provider == "codex":
-        result.update(input_total=raw.get("input_tokens"), cache_read=raw.get("cached_input_tokens"),
-                      cache_write=raw.get("cache_write_input_tokens"))
-        if result["input_total"] is not None and result["cache_read"] is not None:
-            cache = result["cache_read"] + (result["cache_write"] or 0)
-            result["input_uncached"] = result["input_total"] - cache
-            if result["input_uncached"] < 0:
-                flags.append("cache_exceeds_input")
-    elif provider == "claude":
-        result.update(input_uncached=raw.get("input_tokens"), cache_read=raw.get("cache_read_input_tokens"),
-                      cache_write=raw.get("cache_creation_input_tokens"))
-        parts = [result[k] for k in ("input_uncached", "cache_read", "cache_write")]
-        if all(n is not None for n in parts):
-            result["input_total"] = sum(parts)
-    else:
+    spec = PROVIDERS.get(provider)
+    if spec is None or spec.usage is None:
         flags.append("unsupported_provider")
-    result.update(output_total=raw.get("output_tokens"), reasoning_output=raw.get("reasoning_output_tokens"),
+    else:
+        result.update(spec.usage(raw))
+        if result["input_uncached"] is not None and result["input_uncached"] < 0:
+            flags.append("cache_exceeds_input")
+    result.update(output_total=raw.get("output_tokens"),
+                  reasoning_output=raw.get("reasoning_output_tokens", result["reasoning_output"]),
                   provider_reported_total=raw.get("total_tokens"))
     if result["input_total"] is not None and result["output_total"] is not None:
         result["processed_total"] = result["input_total"] + result["output_total"]
     if result["reasoning_output"] is not None and result["output_total"] is not None and result["reasoning_output"] > result["output_total"]:
         flags.append("reasoning_exceeds_output")
-    if result["provider_reported_total"] is not None and result["processed_total"] is not None and result["provider_reported_total"] != result["processed_total"]:
+    counted = result["processed_total"]
+    if spec and spec.total_without_cache and counted is not None: counted -= result["cache_read"]
+    if result["provider_reported_total"] is not None and counted is not None and result["provider_reported_total"] != counted:
         flags.append("total_conflict")
     if any(n is not None and abs(n) > MAX_TOKENS for n in result.values()):
         flags.append("total_overflow")
     state = "invalid" if flags else "partial" if result["processed_total"] is None else "observed"
     return {"raw_allowed_usage": raw, "normalized_usage": result, "validation_flags": flags,
             "coverage_state": state, "normalizer_version": VERSION, "unit": "tokens"}
+
+
+def count_usage(totals, provider, observations, whole=True):
+    """`totals` plus one model call: {provider: {calls, unclear, input, output}}.
+
+    Only numbers a CLI printed are added. A call without them, or with a part missing, is `unclear`.
+    """
+    row = dict(totals.get(provider) or {"calls": 0, "unclear": 0, "input": 0, "output": 0})
+    row["calls"] += 1
+    known = [normalize_usage(provider, item.get("usage")) for item in observations if item.get("invalid_usage") is not True]
+    clear = [item["normalized_usage"] for item in known if item["coverage_state"] == "observed"]
+    for item in clear: row["input"] += item["input_total"]; row["output"] += item["output_total"]
+    if not whole or not clear or len(clear) != len(observations): row["unclear"] += 1
+    return {**totals, provider: row}
 
 
 class CodexUsageCollector:
@@ -212,7 +222,7 @@ class CodexUsageCollector:
                 self.flags.add("collector_failed")
             elif normalized["coverage_state"] == "partial":
                 self.flags.add("incomplete_turn")
-            if self.version not in CODEX_VERSIONS:
+            if self.version not in PROVIDERS["codex"].counted_versions:
                 self.flags.add("unsupported_version")
             if len(self.observations) < 10000:
                 self.observations.append(observation)
@@ -285,6 +295,7 @@ class MetricsStore:
     def begin(self, row, root):
         from .isolation import git
         task = row["task"]
+        repository = (Path(root) / git(root, "rev-parse", "--git-common-dir").strip()).resolve()  # the same for every worktree
         context = []
         for name in task.get("context_files", []):
             path = (Path(root) / name).resolve()
@@ -292,7 +303,7 @@ class MetricsStore:
                 raise ValueError("metrics_context_unavailable")
             data = path.read_bytes()
             context.append({"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "strategy": "full_file"})
-        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": "jipdam",
+        profile = {"schema_version": VERSION, "profile_id": "managed-shadow-v1", "project_id": hashed(repository.as_posix())[:16],
                    "repo_commit_sha": git(root, "rev-parse", "HEAD").strip(),
                    "repo_dirty": bool(git(root, "status", "--porcelain")),
                    "task_hash": hashed(task), "ac_hash": hashed(task["acceptance_criteria"]),
@@ -319,9 +330,9 @@ class MetricsStore:
     def invocation(self, ids, provider, purpose="unknown"):
         if purpose not in PURPOSES: raise ValueError("invalid_invocation_purpose")
         invocation_id = uuid.uuid4().hex
-        surface = {"codex": "codex_cli_local", "mock": "mock", "gms": "gms"}.get(provider, "not_integrated")
+        surface = PROVIDERS[provider].surface if provider in PROVIDERS else "not_integrated"
         self._append(ids["run_id"], "invocation.started", {"provider": identity(provider), "execution_surface": surface,
-                     "orchestration_owner": "jipdam", "primary_phase_id": "implementation", "purpose": purpose},
+                     "orchestration_owner": "baton", "primary_phase_id": "review" if purpose == "review" else "implementation", "purpose": purpose},
                      attempt_id=ids["attempt_id"], invocation_id=invocation_id)
         return invocation_id
 
@@ -335,9 +346,10 @@ class MetricsStore:
         version = observation.get("source_version")
         version = version if isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) else None
         semantics = observation.get("accounting_semantics", "unknown")
-        if provider != "codex" or version not in CODEX_VERSIONS or semantics != "incremental_turn":
+        spec = PROVIDERS.get(provider)
+        if spec is None or version not in spec.counted_versions or semantics != "incremental_turn":
             semantics = "unknown"
-        body = {**normalized, "provider": provider, "source_type": "codex_cli_jsonl" if provider == "codex" else "offline_contract",
+        body = {**normalized, "provider": provider, "source_type": spec.usage_source if spec else "offline_contract",
                 "source_version": version, "source_scope": "turn", "accounting_semantics": semantics,
                 "request_local_id": identity(observation["request_local_id"]),
                 "provider_session_id": None, "provider_request_id": None, "provider_turn_id": None,
@@ -584,7 +596,7 @@ class MetricsStore:
                 inv["coverage_state"] = "unavailable"
             inv["usage_observations"] = list(selected.values())
             inv["known_completed_turns"] = sum(o["accounting_semantics"] == "incremental_turn"
-                                                  and o["source_version"] in CODEX_VERSIONS
+                                                  and o["provider"] in PROVIDERS and o["source_version"] in PROVIDERS[o["provider"]].counted_versions
                                                   and o["request_local_id"] not in ambiguous
                                                   and o["event_id"] not in conflicting_events for o in selected.values())
             known_turns += inv["known_completed_turns"]
@@ -644,7 +656,7 @@ class MetricsStore:
                 "human_attention_minutes": None, "outside_scope_possible": True,
                 "scope_coverage": "managed_provider_turns_only", "as_of": utc(), "normalizer_version": VERSION,
                 "contract_basis": "official_jsonl_documentation_and_offline_fixtures",
-                "provider_coverage": {"codex_cli_local": "supported_0.164.0", "claude_cli_local": "not_integrated", "codex_cloud": "not_integrated", "gms": "not_integrated", "mock": "synthetic_only"}}
+                "provider_coverage": {**{spec.surface: spec.coverage for spec in PROVIDERS.values()}, "codex_cloud": "not_integrated"}}
 
     def runs(self, task_id=None):
         with self.tx() as c:

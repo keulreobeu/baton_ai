@@ -23,9 +23,11 @@ from baton.orchestrator import Orchestrator
 
 class Provider:
     def __init__(self, call): self.call = call; self.calls = 0
-    def execute(self, task, context, cwd, stop):
+    external_calls = False
+
+    def execute(self, request, stop):
         self.calls += 1
-        return self.call(self.calls, task, cwd, stop)
+        return self.call(self.calls, request, request.cwd, stop)
 
 
 class ValidationPlannerIntegrationTests(unittest.TestCase):
@@ -222,13 +224,164 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                                                          "tests_run": len(done)}), encoding="utf-8")
                 return (0, "", "Ran 1 test\nOK", None)
             return run
-        result, process = self.run_validation(batch_runner([]), stage="in_progress", target_base="b" * 40)
+        with patch("baton.orchestrator.FAST_WORKERS", 1):
+            result, process = self.run_validation(batch_runner([]), stage="in_progress", target_base="b" * 40)
         self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
         self.assertEqual(result[0]["exit_code"], 0)
         result, _ = self.run_validation(batch_runner(["tests.test_value.T.shared"]), stage="in_progress",
                                         target_base="b" * 40)
         self.assertNotEqual(result[0]["exit_code"], 0)
         self.assertIn("duplicate:tests.test_value.T.shared", result[0]["planner"]["executed_checks"][-1]["output"])
+
+    def test_fast_batches_cover_every_test_once(self):
+        """VERIFY-LITE-001: the batches are the selection, dealt out in turn."""
+        from baton.orchestrator import fast_batches
+        for count, size in ((1, 4), (3, 4), (4, 4), (10, 4), (10, 1)):
+            ids = ["tests.test_value.T.t%02d" % i for i in range(count)]
+            batches = fast_batches(ids, size)
+            self.assertEqual(sorted(i for b in batches for i in b), ids)
+            self.assertEqual(len(batches), min(count, size))
+            self.assertLessEqual(max(map(len, batches)) - min(map(len, batches)), 1)
+        self.assertEqual(fast_batches([], 4), [])
+        self.assertEqual(fast_batches(["a" * 9, "b" * 9, "c" * 9], 1, limit=20), [["a" * 9, "b" * 9], ["c" * 9]])
+
+    def batched_runner(self, broken=None, meet=None):
+        """Fake batches: each proves its own IDs; `broken(ids, record)` may spoil one."""
+        def run(argv, *args, **kwargs):
+            if len(argv) > 5 and argv[3] == "-c":
+                ids = list(argv[6:])
+                if meet: meet()
+                record = {"schema": "unittest-record/1", "started": ids, "passed": ids, "failed": [], "skipped": [],
+                          "tests_run": len(ids), "failures": 0, "errors": 0, "skipped_count": 0,
+                          "expected_failures": 0, "unexpected_successes": 0, "successful": True}
+                code = broken(ids, record) if broken else 0
+                if code is not None:
+                    Path(argv[5]).write_text(json.dumps(record), encoding="utf-8")
+                return (code or 0, "", "", None)
+            return (0, "", "Ran 2 tests in 0.1s\nOK", None)
+        return run
+
+    def test_v1_batches_run_together_and_v2_does_not(self):
+        """VERIFY-LITE-001: every V1 batch is running before any finishes; V2 stays one run."""
+        import threading
+        ids = ["tests.test_value.T.t%d" % i for i in range(9)]
+        self.plan.update(selected_ids=ids)
+        barrier = threading.Barrier(3, timeout=10)
+        with patch("baton.orchestrator.FAST_WORKERS", 3):
+            result, process = self.run_validation(self.batched_runner(meet=barrier.wait), stage="in_progress",
+                                                  target_base="b" * 40)
+            self.assertEqual(result[0]["planner"]["actual_status"], "passed")
+            self.assertTrue(result[0]["planner"]["execution_complete"])
+            runs = [c.args[0] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
+            self.assertEqual(sorted(i for argv in runs for i in argv[6:]), ids)
+            self.assertEqual(len({argv[5] for argv in runs}), 3)
+            # A V2 selection over the argv bound splits, but its batches never overlap.
+            modules = ["tests.test_%03d_%s" % (i, "x" * 200) for i in range(130)]
+            self.plan.update(effective_tier="V2", selected_modules=modules, selected_ids=modules)
+            running, most, lock = [0], [0], threading.Lock()
+            def overlap():
+                with lock:
+                    running[0] += 1; most[0] = max(most[0], running[0])
+                threading.Event().wait(0.2)
+                with lock: running[0] -= 1
+            _, process = self.run_validation(self.batched_runner(meet=overlap), stage="checkpoint", target_base="b" * 40)
+        self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
+        self.assertEqual(most[0], 1)
+
+    def test_one_failed_or_unrecorded_batch_fails_v1(self):
+        """VERIFY-LITE-001: one bad batch fails the V1 and the other batches are still reported."""
+        ids = ["tests.test_value.T.t%d" % i for i in range(6)]
+        self.plan.update(selected_ids=ids)
+        def failed(batch, record):
+            if ids[4] not in batch: return 0
+            record.update(passed=[i for i in batch if i != ids[4]], failed=[ids[4]], failures=1, successful=False)
+            return 1
+        def unrecorded(batch, record):
+            return None if ids[4] in batch else 0
+        for broken in (failed, unrecorded):
+            with self.subTest(broken=broken.__name__), patch("baton.orchestrator.FAST_WORKERS", 3):
+                result, _ = self.run_validation(self.batched_runner(broken), stage="in_progress", target_base="b" * 40)
+                self.assertNotEqual(result[0]["exit_code"], 0)
+                self.assertEqual(result[0]["planner"]["actual_status"], "failed")
+                checks = [c for c in result[0]["planner"]["executed_checks"] if c["argv"][1:3] == ["-m", "unittest"]]
+                self.assertEqual([c["exit_code"] == 0 for c in checks].count(True), 2)
+                self.assertIn(ids[4], result[0]["planner"]["executed_checks"][-1]["output"])
+
+    def slow_batches(self):
+        """Two real 60 s tests that each leave a file when they start."""
+        tests = self.root / "tests"
+        tests.mkdir(exist_ok=True)
+        (tests / "__init__.py").write_text("", encoding="utf-8")
+        (tests / "test_slow.py").write_text(
+            "import pathlib, time, unittest\n"
+            "class S(unittest.TestCase):\n"
+            "    def wait(self):\n"
+            "        pathlib.Path(self._testMethodName).touch(); time.sleep(60)\n"
+            "    test_a = test_b = wait\n", encoding="utf-8")
+        self.plan.update(selected_ids=["tests.test_slow.S.test_a", "tests.test_slow.S.test_b"], direct_checks=[])
+        self.task["validation"] = [{"argv": ["python", "-c", "pass"], "acs": ["AC1"]}]
+
+    def test_a_stop_reaches_every_v1_batch(self):
+        """VERIFY-LITE-001, real processes: a pause ends all running batches and is no pass."""
+        import time
+        self.slow_batches()
+        started = time.monotonic()
+        both = lambda: "pause" if all((self.root / n).exists() for n in ("test_a", "test_b")) else None
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result = self.orchestrator.validate(self.task, self.root, both, stage="in_progress", target_base="b" * 40)
+        self.assertLess(time.monotonic() - started, 40)
+        from baton.orchestrator import validation_stop_reason
+        self.assertEqual(validation_stop_reason(result), "pause")
+        self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
+
+    def test_a_stop_returned_by_one_batch_ends_the_others(self):
+        """VERIFY-LITE-001: a batch that hits its own time limit stops the running batch with the
+        same reason, and the batches still waiting never start."""
+        import time
+        from baton.orchestrator import validation_stop_reason
+        ids = ["tests.test_value.T.t%d_%s" % (i, "x" * 9000) for i in range(6)]
+        self.plan.update(selected_ids=ids, direct_checks=[])
+        started = []
+        def run(argv, tree, text, timeout, stop, **kwargs):
+            if argv[3:4] != ["-c"]: return (0, "", "Ran 2 tests in 0.1s\nOK", None)
+            if stop(): return (-1, "", "", stop())
+            started.append(argv[6])
+            if ids[0] in argv: return (-1, "", "", "timeout")
+            limit = time.monotonic() + 20
+            while time.monotonic() < limit:
+                if stop(): return (-1, "", "", stop())
+                time.sleep(0.01)
+            self.fail("the other batch was not stopped")
+        with patch("baton.orchestrator.FAST_WORKERS", 2):
+            result, _ = self.run_validation(run, stage="in_progress", target_base="b" * 40)
+        self.assertLessEqual(len(started), 2)
+        self.assertEqual(validation_stop_reason(result), "timeout")
+        self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
+
+    def test_an_error_or_ctrl_c_ends_every_v1_batch(self):
+        """VERIFY-LITE-001, real processes: neither an error in one batch's stop check nor
+        Ctrl+C in the waiting thread leaves the other batches running."""
+        import threading
+        import time
+        from concurrent.futures import wait as real_wait
+        self.slow_batches()
+        both = lambda: all((self.root / n).exists() for n in ("test_a", "test_b"))
+        raised = []
+        def broken_stop():
+            if threading.current_thread() is not threading.main_thread() and both() and not raised:
+                raised.append(1)
+                raise HarnessError("storage_unavailable")
+        def interrupted_wait(futures, timeout=None):
+            if both(): raise KeyboardInterrupt
+            return real_wait(futures, timeout=timeout)
+        for stop, wait, error in ((broken_stop, real_wait, HarnessError), (lambda: None, interrupted_wait, KeyboardInterrupt)):
+            with self.subTest(error=error.__name__):
+                for name in ("test_a", "test_b"): (self.root / name).unlink(missing_ok=True)
+                started = time.monotonic()
+                with patch("baton.orchestrator.FAST_WORKERS", 2), patch("baton.orchestrator.wait", wait):
+                    with self.assertRaises(error):
+                        self.orchestrator.validate(self.task, self.root, stop, stage="in_progress", target_base="b" * 40)
+                self.assertLess(time.monotonic() - started, 40)
 
     def test_validation_status_separates_not_run_from_passed(self):
         """CI-VTIER-001 re-review N04: validation_passed is "no check failed"; whether the
@@ -349,6 +502,27 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
     def v3_argv(self):
         # CI-OPT-001 2026-11-19: no reuse/observation options (the separated feature is off).
         return [sys.executable, "-X", "utf8", str(self.root / "scripts/verify_environment.py"), "--base", "a" * 40]
+
+    def test_an_official_run_shows_which_tests_failed_or_that_its_record_is_missing(self):
+        """SELECT-001: only for a Task with steps, and an unreadable record never counts against the model."""
+        from baton import ladder
+        self.plan.update(effective_tier="V3", direct_checks=[])
+        text = "FAIL: test_a (tests.test_x.X.test_a)\n\nRan 5 tests in 0.1s\n\nFAILED (failures=1)\n"
+        failed = self.official_output(status="FAIL", failures=1, verified_evidence_eligible=False)
+        def runner(official):
+            def run(argv, *args, **kw):
+                return (1, official, text, None) if "--base" in argv else (1, "", text, None)
+            return run
+        result, _ = self.run_validation(runner(failed)); self.assertFalse({"failures", "record_unreadable"} & set(result[0]["planner"]["executed_checks"][-1]))
+        self.task["execution"]["ladder"] = [{"provider": "codex", "model": "m"}]
+        result, _ = self.run_validation(runner(failed)); official = result[0]["planner"]["executed_checks"][-1]
+        self.assertEqual((official["failures"], official["failed_tests"]), (1, ["tests.test_x.X.test_a"]))
+        self.assertEqual(ladder.verdict(result), ({"kind": "tests", "names": ["tests.test_x.X.test_a"]}, None))
+        result, _ = self.run_validation(runner(self.official_output(status="FAIL", failures=2)))
+        self.assertEqual(result[0]["planner"]["executed_checks"][-1]["failed_tests"], [])
+        for broken in ("", "{", self.official_output(failures="1"), self.official_output(suite_execution="odd")):
+            with self.subTest(broken=broken[:20]):
+                result, _ = self.run_validation(runner(broken)); self.assertEqual(ladder.verdict(result), (None, "validation_record_unreadable"))
 
     def test_v3_reused_suite_is_recorded_without_counting_as_new_run(self):
         """CI-OPT-001-AC-12 rev5: a reused suite keeps evidence counts but executed_test_count is only what ran."""
@@ -1122,51 +1296,31 @@ class ManagedHarnessTests(unittest.TestCase):
         result = Orchestrator(self.store, {"codex": Provider(dirty), "mock": MockProvider()}).run("TASK-DIRTY")
         self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
 
-    def test_gms_is_opt_in_and_default_fallback_is_none(self):
+    def test_the_default_fallback_is_none_and_unknown_providers_are_refused(self):
         body = deepcopy(self.body); body["task_id"] = "TASK-DEFAULTS"; body["execution"] = {}
         self.assertEqual(self.store.create(body)["task"]["execution"]["fallback_provider"], "none")
-        gms = Provider(lambda *args: ExecutionResult("success"))
-        # An existing task that still names gms keeps that value, but GMS is never called when disabled.
-        body = deepcopy(self.body); body["task_id"] = "TASK-GMS-FALLBACK"
-        body["execution"].update(preferred_provider="codex", fallback_provider="gms", allow_fallback=True)
-        self.store.create(body)
+        body = deepcopy(self.body); body["task_id"] = "TASK-NONE-FALLBACK"
+        body["execution"].update(preferred_provider="codex", fallback_provider="none", allow_fallback=True); self.store.create(body)
         quota = Provider(lambda *args: ExecutionResult("error", "quota"))
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-GMS-FALLBACK")
-        self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
-        self.assertEqual(self.store.get("TASK-GMS-FALLBACK")["task"]["execution"]["fallback_provider"], "gms")
-        body["task_id"] = "TASK-NONE-FALLBACK"; body["execution"]["fallback_provider"] = "none"; self.store.create(body)
         result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-NONE-FALLBACK")
         self.assertEqual(result["state"], "WAITING_FOR_PROVIDER")
-        body["task_id"] = "TASK-GMS-PREFERRED"; body["execution"].update(preferred_provider="gms", allow_fallback=False)
-        self.store.create(body)
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-GMS-PREFERRED")
-        self.assertEqual((result["state"], result["result"]["reason"]), ("BLOCKED", "provider_disabled"))
-        self.assertEqual(gms.calls, 0)
-        for bad in ({"preferred_provider": "none"}, {"fallback_provider": "bogus"}):
+        for bad in ({"preferred_provider": "none"}, {"fallback_provider": "bogus"}, {"preferred_provider": "gms"}, {"fallback_provider": "gms"}):
             body = deepcopy(self.body); body["task_id"] = "TASK-BAD-PROVIDER"; body["execution"].update(bad)
             with self.assertRaisesRegex(HarnessError, "unsupported_provider"):
                 self.store.create(body)
 
-    def test_enable_gms_flag_registers_the_extension(self):
-        state = ".local_runtime/harness-managed/gms-flag"
-        for argv, present in ((["--state-dir", state, "providers"], False), (["--state-dir", state, "--enable-gms", "providers"], True)):
-            with patch("baton.execution.GMSProvider.availability", return_value={"provider": "gms", "available": False}), \
-                    redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(main(argv, workspace=self.root), 0)
-            self.assertEqual("gms" in json.loads(out.getvalue()), present)
-
     def test_skipped_disabled_fallback_has_its_own_reason(self):
         body = deepcopy(self.body); body["task_id"] = "TASK-FALLBACK-OFF"
-        body["execution"].update(preferred_provider="codex", fallback_provider="gms", allow_fallback=True)
+        body["execution"].update(preferred_provider="codex", fallback_provider="mock", allow_fallback=True)
         self.store.create(body)
         quota = Provider(lambda *args: ExecutionResult("error", "quota"))
-        result = Orchestrator(self.store, {"codex": quota, "mock": MockProvider()}).run("TASK-FALLBACK-OFF")
+        result = Orchestrator(self.store, {"codex": quota}).run("TASK-FALLBACK-OFF")
         self.assertEqual((result["state"], result["result"]["reason"]), ("WAITING_FOR_PROVIDER", "fallback_provider_disabled"))
 
     def test_draft_apply_revalidate_and_tamper_gate(self):
-        provider = Provider(lambda *args: ExecutionResult("draft", summary="review this proposed change"))
-        result = self.runner(provider).run("TASK-ONE")
-        self.assertEqual(result["state"], "WAITING_FOR_APPROVAL")
+        # Only Tasks saved before VAULT-001 hold this state; they stay usable.
+        self.runner().run("TASK-ONE")
+        with self.store.tx() as c: c.execute("UPDATE managed_tasks SET state='WAITING_FOR_APPROVAL' WHERE id='TASK-ONE'")
         with self.assertRaises(HarnessError): self.store.approve("TASK-ONE", "operator")
         result = self.runner().verify("TASK-ONE")
         self.assertEqual(result["state"], "REVIEW_REQUIRED")

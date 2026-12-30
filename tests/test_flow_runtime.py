@@ -28,6 +28,7 @@ class FakeOrca:
         self.lose_reply, self.stop_unknown = False, True
         self.report = {}
         self.stops = []
+        self.prompts = []
 
     def doctor(self): return {"available": True}
 
@@ -39,7 +40,7 @@ class FakeOrca:
         return "repo::" + str(path)
 
     def start(self, config, task, prompt, workspace):
-        self.starts += 1
+        self.starts += 1; self.prompts.append(prompt)
         did = "dispatch-" + str(self.starts)
         self.workers[did] = {"dispatch_id": did, "orca_task_id": "orca-task-" + str(self.starts), "run_id": config["run_id"],
                              "workspace_id": workspace, "owner_dispatch_id": did, "ownership_state": "owned",
@@ -281,9 +282,10 @@ status = "available"
         second = deepcopy(self.body); second["task_id"] = "OTHER"; self.store.create(second)
         barrier = Barrier(2)
         class Author:
-            def execute(_, task, context, tree, stop):
+            external_calls = False
+            def execute(_, request, stop):
                 barrier.wait(timeout=15)
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda task: Orchestrator(self.store, {"mock": Author()}).run(task), ["FLOW", "OTHER"]))
@@ -558,8 +560,9 @@ status = "available"
         body = deepcopy(self.body); body["task_id"] = "FLOWRUN"
         self.store.create(body)
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         with patch.object(Orchestrator, "validate", edit_then_pass):
             row = Orchestrator(self.store, {"mock": Author()}).run("FLOWRUN")
@@ -656,8 +659,9 @@ status = "available"
         body = deepcopy(self.body); body["task_id"] = name
         self.store.create(body)
         class Author:
-            def execute(_, task, context, tree, stop):
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
         def checks(size):
             return lambda *a, **k: [{**deepcopy(self.PASSING[0]), "planner": None, "output": "o" * size}]
@@ -879,6 +883,8 @@ status = "available"
         self.assertFalse((self.root / ".local_runtime/harness-managed").exists())
 
     def test_orca_author_independent_review_integration_and_completion(self):
+        registry = patch("baton.credential_registry.registered", return_value={"status": "ok", "total": 1, "keys": [{"alias": "map"}]})
+        registry.start(); self.addCleanup(registry.stop)
         from baton.evidence import record
         self.orca(); client = FakeOrca(self.root)
         row = dispatch(self.store, "ORCA", client)
@@ -887,6 +893,7 @@ status = "available"
         self.candidate("ORCA")
         client.report = {"candidate_sha": self.candidate_sha, "base_sha": self.base, "verdict": "FAIL", "findings": ["a reproducible issue"]}
         dispatch(self.store, "ORCA", client, review=True); client.settle("dispatch-2")
+        self.assertEqual(["Registered API keys" in prompt for prompt in client.prompts], [True, False])  # VAULT-001: authors only
         ingest(self.store, "ORCA", self.receipt("dispatch-2", role="reviewer", verdict="PASS"), client)
         with self.assertRaisesRegex(HarnessError, "review_dispatch_proof_required"):
             record(self.store, "ORCA", self.proof("review", task_id="ORCA", reviewer_worker="orca:dispatch-2"))

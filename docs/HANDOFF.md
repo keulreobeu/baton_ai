@@ -17,6 +17,26 @@ rules: AGENTS.md 적용. 설계 후보 84e5fee의 Fable PASS는 구현 검토와
 ```
 <!-- BATON_RESUME_END -->
 
+## 세 공급자 직접 실행 (1단계)
+
+[TASK-PROVIDER-001](tasks/TASK-PROVIDER-001.md)과 [검증 기록](validation/provider-chain.md)을 읽는다. 실제 모델은 아직 호출하지 않았다. 다음 단계는 원격 Windows CI와 사용자 PC의 첫 실제 실행이다. 한도 대기 후 재개와 연구 모드는 아직 승인되지 않았다.
+
+## 자동 교차 검토 (2단계)
+
+[TASK-REVIEW-001](tasks/TASK-REVIEW-001.md)과 [검증 기록](validation/auto-review.md)을 읽는다. 실제 모델은 호출하지 않았다. Windows CI는 문서 3개의 구현이 끝날 때까지 보류다.
+
+## 한도 대기와 재개, 승인함 (3단계)
+
+[TASK-LIMIT-001](tasks/TASK-LIMIT-001.md)과 [검증 기록](validation/quota-wait.md)을 읽는다. 실제 모델은 호출하지 않았다. Windows CI는 문서 3개의 구현이 끝날 때까지 보류다.
+
+## R&D 모드 (4단계)
+
+[TASK-RD-001](tasks/TASK-RD-001.md)과 [검증 기록](validation/rd-mode.md)을 읽는다. 실제 모델은 호출하지 않았다.
+
+## 검증 강도와 관제 화면 (5단계)
+
+[TASK-POLICY-001](tasks/TASK-POLICY-001.md)과 [검증 기록](validation/policy-dashboard.md)을 읽는다. 2026-12-29 사용자 PC의 첫 실제 실행에서 세 공급자가 모두 동작했고, 나온 문제를 개정 2로 고쳤다. PR 33은 최종 HEAD의 Windows CI가 통과한 뒤에만 병합한다(결과는 PR과 GitHub Actions에서 확인). 다음은 검증 경량화, 교체 규격, AI 자동 선택, 위키 기반 공유 메모리, 동시 실행 순서이며 각 세부 계약은 아직 승인되지 않았다.
+
 ## 다음 Orca Task의 역할 배정
 
 [모델 라우팅](../skills/baton-flow/references/model-routing.md)과 [라우팅 Task](tasks/TASK-FLOW-MODEL-ROUTING-001.md)를 읽는다. `baton routing show`로 작업 루트의 활성 프로필을 확인하고, 적용할 역할과 정확한 승인 tuple을 `execution.routing`에 넣어 미리보기 후 등록한다.

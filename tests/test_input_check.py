@@ -317,13 +317,13 @@ class InputCheckTests(unittest.TestCase):
         path = self.root / ".local_runtime/input.json"
         path.parent.mkdir(); path.write_text("{" * 5000, encoding="utf-8")
         output = io.StringIO()
-        with patch("baton.execution.CodexCLIProvider.execute") as codex, patch("baton.execution.GMSProvider.execute") as gms, redirect_stdout(output):
+        with patch("baton.execution.CodexCLIProvider.execute") as codex, redirect_stdout(output):
             code = main(["input-check", "--request", str(path)], workspace=self.root)
         result = json.loads(output.getvalue())
         self.assertEqual(code, 3)
         self.assertIn(result["status"], {"FAIL", "BLOCKED"})
         self.assertEqual(result["provider_invocations"], 0)
-        codex.assert_not_called(); gms.assert_not_called()
+        codex.assert_not_called()
 
     def test_shared_file_scanner_does_not_increase_llm_payload_cap(self):
         scan_content(b"x" * 130000, "docs/registry.txt")

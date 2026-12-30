@@ -290,9 +290,10 @@ class ShadowTests(FlowFixture, unittest.TestCase):
         changes = git(tree, "diff", "--name-only", self.base, integration).splitlines()
 
         class CombinedAuthor:
-            def execute(_, task, context, worktree, stop):
+            external_calls = False
+            def execute(_, request, stop):
                 for name in changes:
-                    (worktree / name).write_bytes((tree / name).read_bytes())
+                    (request.cwd / name).write_bytes((tree / name).read_bytes())
                 return ExecutionResult()
 
         Orchestrator(self.store, {"mock": CombinedAuthor()}).run(task_id)
@@ -555,9 +556,10 @@ class ShadowTests(FlowFixture, unittest.TestCase):
             self.assertIs(baton_development_root(self.root), True)
 
         class Rename:
-            def execute(_, task, context, tree, stop):
-                (tree / BATON_MARKERS[0]).rename(tree / "src/baton/controller.py")
-                (tree / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+            external_calls = False
+            def execute(_, request, stop):
+                (request.cwd / BATON_MARKERS[0]).rename(request.cwd / "src/baton/controller.py")
+                (request.cwd / "src/value.py").write_text("value = 2\n", encoding="utf-8")
                 return ExecutionResult()
 
         Orchestrator(self.store, {"mock": Rename()}).run("FLOW")

@@ -11,6 +11,9 @@ import time
 import uuid
 
 from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe
+from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
+
+from .ladder import MAX_QUESTIONS, attempt_limit, open_question, readable_answer
 
 PAYLOAD_LIMIT = 128_000  # contracts.safe's size limit
 
@@ -18,14 +21,81 @@ ACTIVE = {"PLANNING", "RUNNING", "VALIDATING", "RETRYING"}
 TERMINAL = {"COMPLETED", "CANCELLED"}
 STATES = ACTIVE | TERMINAL | {"CREATED", "READY", "REVIEW_REQUIRED", "FAILED", "BLOCKED", "PAUSED",
                             "QUOTA_EXHAUSTED", "WAITING_FOR_PROVIDER", "WAITING_FOR_APPROVAL", "INTERRUPTED"}
+ORCA_PROVIDERS = {"codex", "claude", "antigravity"}  # Orca starts these itself, so it does not follow the registry
 PRIORITIES = {"high": 0, "normal": 1, "low": 2}
 
 
 def _validate_orca_settings(model, effort):
     if model is not None and (not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model)):
         raise HarnessError("invalid_orca_model")
-    if effort is not None and effort not in ("low", "medium", "high", "xhigh", "max"):
+    if effort is not None and effort not in EFFORTS:
         raise HarnessError("invalid_orca_effort")
+
+
+def _entries(entries, error):
+    """Provider names of an ordered `[{provider, model?, effort?}]` list."""
+    if not isinstance(entries, list) or not entries or any(not isinstance(entry, dict) for entry in entries):
+        raise HarnessError(error)
+    names = [entry.get("provider") for entry in entries]
+    if any(name not in listed() for name in names):
+        raise HarnessError("unsupported_provider")
+    if len(set(names)) != len(names) or any(set(entry) - {"provider", "model", "effort"} for entry in entries):
+        raise HarnessError(error)
+    for entry in entries:
+        _validate_orca_settings(entry.get("model"), entry.get("effort"))
+        if entry.get("effort") is not None and entry["effort"] not in PROVIDERS[entry["provider"]].efforts:
+            raise HarnessError("invalid_orca_effort")
+    return names
+
+
+def _pending_route(execution):
+    """SELECT-001: a direct run that only names its role. Registration fills in everything that is refused here."""
+    if (any(key in execution for key in ("providers", "review_providers", "ladder", "model", "effort", "preferred_provider", "fallback_provider", "session_id"))
+            or execution.get("allow_fallback", False) is not False):
+        raise HarnessError("routing_conflicts_with_explicit_execution")
+    from .assurance import LEVELS
+    if "assurance" in execution and execution["assurance"] not in LEVELS: raise HarnessError("invalid_assurance")
+    if type(execution.setdefault("continue_partial", False)) is not bool: raise HarnessError("invalid_continue_partial")
+    if type(execution.get("wait_for_quota", False)) is not bool: raise HarnessError("invalid_wait_for_quota")
+    execution.setdefault("max_attempts", 3)
+
+
+def _provider_chain(execution):
+    """PROVIDER-001: the approved local providers in switching order; None without `providers`."""
+    from .assurance import settle
+    routed = execution.get("runtime", "local") == "local" and "routing" in execution
+    if routed and "routing_selection" not in execution: return _pending_route(execution)
+    if "ladder" in execution and not (routed and isinstance(execution["ladder"], list) and execution["ladder"] and "providers" in execution):
+        raise HarnessError("ladder_is_read_only")
+    settle(execution)  # POLICY-001: may name the reviewers
+    if "providers" not in execution:
+        if "continue_partial" in execution:
+            raise HarnessError("continue_partial_requires_providers")
+        if "review_providers" in execution:
+            raise HarnessError("review_providers_requires_providers")
+        if "wait_for_quota" in execution:
+            raise HarnessError("wait_for_quota_requires_providers")
+        return None
+    chain = execution["providers"]
+    if execution.get("runtime", "local") != "local":
+        raise HarnessError("provider_chain_requires_local_runtime")
+    if ("routing" in execution or "routing_selection" in execution) and not (routed and "ladder" in execution):
+        raise HarnessError("routing_conflicts_with_explicit_execution")
+    names = _entries(chain, "invalid_provider_chain")
+    # REVIEW-001: the only possible author can never be the only reviewer.
+    if "review_providers" in execution and _entries(execution["review_providers"], "invalid_review_providers") == names[:1] == names:
+        raise HarnessError("review_requires_another_provider")
+    if type(execution.setdefault("continue_partial", False)) is not bool:
+        raise HarnessError("invalid_continue_partial")
+    if type(execution.get("wait_for_quota", False)) is not bool:
+        raise HarnessError("invalid_wait_for_quota")
+    # The chain is the only switching rule of its Task; contradictory settings are rejected.
+    if (execution.get("preferred_provider", names[0]) != names[0] or execution.get("fallback_provider", "none") != "none"
+            or execution.get("allow_fallback", False) is not False
+            or any(key in execution for key in ("model", "effort"))):
+        raise HarnessError("provider_chain_conflicts_with_execution")
+    execution["preferred_provider"] = names[0]
+    return names
 
 
 def _replace_orca_settings(execution, provider, model, effort):
@@ -74,7 +144,7 @@ def _require_orca_model(execution):
         raise HarnessError("orca_effort_requires_model")
 
 
-def validate(body, root, *, for_registration=False):
+def validate(body, root, *, for_registration=False, saved=False):
     safe(body)
     if not isinstance(body, dict):
         raise HarnessError("invalid_task")
@@ -100,6 +170,7 @@ def validate(body, root, *, for_registration=False):
         execution = dict(body.get("execution", {}))
         if "routing" in execution and "routing_selection" not in execution and "preferred_provider" in execution:
             raise HarnessError("routing_conflicts_with_explicit_execution")
+        chain = _provider_chain(execution)
         defaults = {"preferred_provider": "codex", "fallback_provider": "none", "max_attempts": 2,
                     "timeout_seconds": 1800, "total_timeout_seconds": 3600, "sandbox": "workspace-write",
                     "allow_fallback": False, "runtime": "local"}
@@ -107,8 +178,9 @@ def validate(body, root, *, for_registration=False):
             execution.setdefault(k, v)
         if execution["runtime"] not in {"local", "orca"}:
             raise HarnessError("unsupported_runtime")
-        providers = {"codex", "gms", "mock"} if execution["runtime"] == "local" else {"codex", "claude", "antigravity"}
-        if execution["preferred_provider"] not in providers:
+        providers = set(chain) if chain else set(single()) if execution["runtime"] == "local" else ORCA_PROVIDERS
+        removed = REMOVED_PROVIDERS if saved else set()
+        if execution["preferred_provider"] not in providers | removed:
             raise HarnessError("unsupported_provider")
         if execution["runtime"] == "orca":
             config = execution.get("orca", {})
@@ -126,8 +198,8 @@ def validate(body, root, *, for_registration=False):
             _validate_orca_settings(execution.get("model"), execution.get("effort"))
             _validate_orca_settings(config.get("review_model"), config.get("review_effort"))
             if execution["allow_fallback"]: raise HarnessError("orca_implicit_fallback_forbidden")
-        # "none" disables quota fallback; existing "gms" values are kept but GMS is opt-in at runtime.
-        if execution["fallback_provider"] not in {"codex", "gms", "mock", "none"}:
+        # "none" disables quota fallback.
+        if execution["fallback_provider"] not in {*single(), "none", *removed}:
             raise HarnessError("unsupported_provider")
         for key, cap in (("max_attempts", 5), ("timeout_seconds", 7200), ("total_timeout_seconds", 14400)):
             if type(execution[key]) is not int or not 1 <= execution[key] <= cap:
@@ -139,6 +211,10 @@ def validate(body, root, *, for_registration=False):
         safety = {"require_approval": True, "allow_destructive_operations": False, **body.get("safety", {})}
         if type(safety["require_approval"]) is not bool or safety["allow_destructive_operations"] is not False:
             raise HarnessError("unsafe_safety_policy")
+        if type(execution.get("author_report", False)) is not bool: raise HarnessError("invalid_author_report")
+        if execution.get("author_report") and execution["runtime"] != "local": raise HarnessError("author_report_requires_local_runtime")
+        from .knowledge_use import settle as settle_knowledge
+        settle_knowledge(execution)
         deps = body.get("depends_on", [])
         if not isinstance(deps, list) or body["task_id"] in deps:
             raise HarnessError("invalid_dependencies")
@@ -215,8 +291,9 @@ def _registration(body, root, *, previous=None):
     if "routing_selection" in execution:
         raise HarnessError("routing_selection_is_read_only")
     if "routing" in execution:
-        from .routing import prepare
+        from .routing import is_local, prepare
         body = prepare(root, body, previous)
+        if is_local(body["execution"]): _provider_chain(body["execution"])
     _require_orca_model(body["execution"])
     safe(body)
     return body
@@ -293,12 +370,14 @@ class ManagedStore:
         body = validate(body, self.root)
         with self.tx() as c:
             old = c.execute("SELECT hash,body FROM managed_tasks WHERE id=?", (body["task_id"],)).fetchone()
-            previous = validate(json.loads(old[1]), self.root) if old else None
+            previous = validate(json.loads(old[1]), self.root, saved=True) if old else None
             if not old or "routing" in body["execution"] or "routing_selection" in body["execution"]:
                 body = _registration(body, self.root, previous=previous["execution"] if previous else None)
             if old and old[0] != digest(body) and previous != body:
                 raise HarnessError("task_id_conflict")
             if not old:
+                from .knowledge_use import check_topic
+                check_topic(self.root, body["execution"])
                 from .planning import build_plan
                 try:
                     build_plan([json.loads(r[0]) for r in c.execute("SELECT body FROM managed_tasks")] + [body])
@@ -320,7 +399,25 @@ class ManagedStore:
         with self.tx() as c:
             return [dict(r) for r in c.execute("SELECT id,state,priority,attempt,pid,worktree,elapsed FROM managed_tasks ORDER BY priority,id") if state is None or r["state"] == state]
 
+    def unmerged(self, row):
+        """The directly approved Tasks this one depends on whose change its checkout does not have yet."""
+        from .isolation import git
+        missing = []
+        for name in row["task"]["depends_on"]:
+            result = self.get(name)["result"]; sha = result.get("commit_sha")
+            if not result.get("direct_approval") or not sha: continue
+            tree = row["worktree"] if row["worktree"] and Path(row["worktree"]).is_dir() else self.root
+            try:
+                # Merged, or taken over as an equal change (cherry-pick), or the same files among others (squash).
+                if (git(tree, "cherry", "HEAD", sha, sha + "^").startswith("+")
+                        and git(tree, "diff", "--name-only", sha, "HEAD", "--", *(":(top,literal)" + n for n in git(tree, "diff", "--name-only", "--no-renames", "-z", sha + "^", sha).split("\0") if n)).strip()):
+                    missing.append(name)
+            except HarnessError: missing.append(name)  # one unreadable commit must not stop the other Tasks
+        return missing
+
     def claim(self, task, *, validation_only=False):
+        row = self.get(task)
+        if row["state"] == "READY" and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
         with self.tx() as c:
             r = self.row(c, task)
             if r["state"] != "READY":
@@ -338,10 +435,12 @@ class ManagedStore:
             for dep in body["depends_on"]:
                 if self.row(c, dep)["state"] != "COMPLETED":
                     raise HarnessError("dependency_not_completed")
-            if (not validation_only and r["attempt"] >= body["execution"]["max_attempts"]) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
+            if (not validation_only and r["attempt"] >= attempt_limit(body["execution"], json.loads(r["result"]))) or r["elapsed"] >= body["execution"]["total_timeout_seconds"]:
                 raise HarnessError("execution_budget_exhausted")
+            # A removed AI never starts, so finding that out must not use up a try.
+            counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
-            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), 0 if validation_only else 1, task))
+            c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), int(counted), task))
             self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid()})
         return self.get(task)
 
@@ -402,29 +501,55 @@ class ManagedStore:
             self.event(c, task, state, result)
         return self.get(task)
 
-    def control(self, task, action):
+    def control(self, task, action, *, decision=None):
         if action not in {"pause", "cancel"}:
             raise HarnessError("invalid_control")
         with self.tx() as c:
             r = self.row(c, task)
             if r["state"] in TERMINAL:
                 raise HarnessError("terminal_task")
-            review = json.loads(r["result"]).get("review_runtime", {})
+            self._decide(c, r, decision)
+            values = json.loads(r["result"])
+            if action == "pause" and not r["lease"] and open_question(values): raise HarnessError("author_question")
+            review, wait = values.get("review_runtime", {}), values.get("quota_wait")
+            if decision and r["lease"]:
+                # LIMIT-001: the inbox shows a leased Task only when its local worker is gone, so nobody would settle this.
+                from .isolation import process_alive
+                if json.loads(r["body"])["execution"].get("runtime") == "orca" or process_alive(r["pid"]):
+                    raise HarnessError("worker_still_alive")
+                c.execute("UPDATE managed_tasks SET lease=NULL,pid=NULL WHERE id=?", (task,))
+                r = self.row(c, task)
             if r["lease"] or review and not review.get("settled"):
                 c.execute("UPDATE managed_tasks SET control=? WHERE id=?", (action, task))
             else:
-                c.execute("UPDATE managed_tasks SET state=?,control=? WHERE id=?", ("PAUSED" if action == "pause" else "CANCELLED", action, task))
+                if isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"}:
+                    values["quota_wait"] = {**wait, "status": "ended", "reason": action + "_requested"}
+                c.execute("UPDATE managed_tasks SET state=?,control=?,result=? WHERE id=?",
+                          ("PAUSED" if action == "pause" else "CANCELLED", action, encode(values), task))
             self.event(c, task, "control_requested", {"action": action})
         return self.observe_idle_state(task)
 
-    def ready(self, task, *, recover=False, automatic=False):
+    def _decide(self, c, row, decision):
+        """LIMIT-001: an inbox answer applies only to the state it was given for."""
+        if decision:
+            from .inbox import record
+            record(self, c, row, decision)
+
+    def ready(self, task, *, recover=False, automatic=False, decision=None):
         with self.tx() as c:
             r = self.row(c, task)
+            self._decide(c, r, decision)
             if r["state"] in TERMINAL or r["state"] in {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL"}:
                 raise HarnessError("task_cannot_resume")
             if automatic and (r["state"] != "RETRYING" or r["control"]):
                 raise HarnessError("automatic_retry_interrupted")
             values = json.loads(r["result"])
+            if open_question(values): raise HarnessError("author_question")
+            wait = values.get("quota_wait")
+            if not automatic and isinstance(wait, dict) and wait.get("status") in {"waiting", "resuming"}:
+                # LIMIT-001: a person resumes now, so the state kept for the automatic resume no longer binds.
+                values["quota_wait"] = {**wait, "status": "ended", "reason": "resumed_by_person"}
+                c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
             if values.get("uncertain_dispatch"):
                 # Resending could pay twice. The operator confirms the ledger with --recover-running.
                 if not recover:
@@ -447,7 +572,36 @@ class ManagedStore:
             self.event(c, task, "READY", {"recovered": recover})
         return self.observe_idle_state(task)
 
-    def configure(self, task, *, priority=None, provider=None, model=None, effort=None):
+    def answer_question(self, task, text, *, by, decision=None):
+        """SELECT-001: store a person's answer and queue the Task again, all in one step or not at all."""
+        identifier(by); text = readable_answer(text)
+        from .isolation import git, snapshot
+        from .runtime import execution_lock
+        with execution_lock(self.root, "task", task):
+            row = self.get(task); question = open_question(row["result"])
+            if question is None or not row["worktree"]: raise HarnessError("no_open_question")
+            tree = Path(row["worktree"])
+            with execution_lock(self.root, "worktree", tree.resolve()):
+                with self.tx() as c:
+                    r = self.row(c, task); values = json.loads(r["result"]); execution = json.loads(r["body"])["execution"]
+                    self._decide(c, r, decision)
+                    if r["lease"] or r["state"] in TERMINAL or open_question(values) != question: raise HarnessError("no_open_question")
+                    answered = values.get("answered_questions", [])
+                    if len(answered) >= MAX_QUESTIONS: raise HarnessError("question_limit_reached")
+                    if r["elapsed"] >= execution["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
+                    try: same = (git(tree, "rev-parse", "HEAD").strip() == values.get("base_commit")
+                                 and digest(snapshot(tree)) == question["files_hash"])
+                    except (HarnessError, OSError): same = False
+                    if not same: raise HarnessError("question_workspace_changed")
+                    values.update(author_question=None, extra_attempts=values.get("extra_attempts", 0) + 1, retry_cause="answered", reason=None,
+                                  answered_questions=[*answered, {"question": question["text"], "answer": text, "by": by,
+                                                                  "provider": question["provider"], "at": time.time()}])
+                    safe(values)
+                    c.execute("UPDATE managed_tasks SET state='READY',control=NULL,result=? WHERE id=?", (encode(values), task))
+                    self.event(c, task, "READY", {"reason": "question_answered"})
+        return self.observe_idle_state(task)
+
+    def configure(self, task, *, priority=None, provider=None, model=None, effort=None, assurance=None):
         from .runtime import execution_lock
         if provider is None and (model is not None or effort is not None):
             raise HarnessError("provider_required")
@@ -457,6 +611,7 @@ class ManagedStore:
             r = self.row(c, task)
             if r["lease"] or r["state"] in TERMINAL:
                 raise HarnessError("task_busy_or_terminal")
+            if open_question(json.loads(r["result"])): raise HarnessError("author_question")
             body = json.loads(r["body"])
             route_change = {}
             if priority is not None:
@@ -465,7 +620,9 @@ class ManagedStore:
             if provider is not None:
                 if body["execution"].get("routing_selection"):
                     raise HarnessError("registered_route_requires_new_task")
-                choices = {"codex", "claude", "antigravity"} if orca_change else {"codex", "gms", "mock"}
+                if "providers" in body["execution"]:
+                    raise HarnessError("provider_chain_requires_new_task")
+                choices = ORCA_PROVIDERS if orca_change else single()
                 if provider not in choices: raise HarnessError("unsupported_provider")
                 if orca_change:
                     review = json.loads(r["result"]).get("review_runtime")
@@ -475,40 +632,67 @@ class ManagedStore:
                 elif model is not None or effort is not None:
                     raise HarnessError("orca_settings_require_orca_runtime")
                 body["execution"]["preferred_provider"] = provider
+                values = json.loads(r["result"])
+                if values.get("retry_cause") == "answered":  # a person's later choice counts, not who asked
+                    values["retry_cause"] = None
+                    c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
                 if route_change:
                     _require_orca_model(body["execution"])
+            if assurance is not None:
+                from .assurance import raised
+                body = validate({**body, "execution": raised(body["execution"], assurance)}, self.root, saved=True)
+                route_change = {"assurance": assurance}
             safe(body)
             c.execute("UPDATE managed_tasks SET body=?,hash=?,priority=? WHERE id=?", (encode(body), digest(body), PRIORITIES[body["priority"]], task))
             self.event(c, task, "configured", {"priority": body["priority"], "provider": body["execution"]["preferred_provider"], **route_change})
         return self.get(task)
 
-    def approve(self, task, reviewer):
+    def approve(self, task, reviewer, *, decision=None):
         identifier(reviewer)
         from .runtime import execution_lock
-        from .evidence import approval_proof
+        from .assurance import direct, unverified
+        from .evidence import approval_proof, direct_commit
         with execution_lock(self.root, "task", task):
             row = self.get(task)
             if not row["worktree"]:
                 raise HarnessError("approval_requires_validated_result")
             with execution_lock(self.root, "worktree", Path(row["worktree"]).resolve()):
-                proof = approval_proof(self, row, reviewer)
-                return self._approve(task, reviewer, row, proof)
+                extra = {"decision": decision} if decision else {}
+                if direct(self.root, row):
+                    self._approvable(row["state"], row["lease"], row["task"], row["result"])
+                    if missing := unverified(self.root, row): raise HarnessError(missing)
+                    if row["control"]: raise HarnessError("changes_since_validation")
+                    extra["commit"] = direct_commit(self, row)
+                    proof = digest({"direct": row["task"]["execution"]["assurance"], "task": digest(row["task"]), "commit": extra["commit"]["commit_receipt"]})
+                else: proof = approval_proof(self, row, reviewer)
+                return self._approve(task, reviewer, row, proof, **extra)
 
-    def _approve(self, task, reviewer, checked, proof):
+    @staticmethod
+    def _approvable(state, lease, body, result):
+        from .assurance import gap
+        if state != "REVIEW_REQUIRED" or lease or result.get("validation_passed") is not True:
+            raise HarnessError("approval_requires_validated_result")
+        if result.get("official_v3_unresolved") is True:
+            # CI-VTIER-001 5th review R504: an unresolved official V3 failure blocks approval.
+            raise HarnessError("official_v3_unresolved")
+        if missing := gap(body, result): raise HarnessError(missing)
+
+    def _approve(self, task, reviewer, checked, proof, decision=None, commit=None):
         # Filesystem, candidate/test and wiki I/O have completed before BEGIN IMMEDIATE.
         with self.tx() as c:
             r = self.row(c, task); result = json.loads(r["result"])
-            if r["state"] != "REVIEW_REQUIRED" or r["lease"] or result.get("validation_passed") is not True:
-                raise HarnessError("approval_requires_validated_result")
+            self._approvable(r["state"], r["lease"], json.loads(r["body"]), result)
             if digest(result) != digest(checked["result"]) or r["hash"] != checked["hash"] or r["control"]:
                 raise HarnessError("changes_since_validation")
-            if result.get("official_v3_unresolved") is True:
-                # CI-VTIER-001 5th review R504: an unresolved official V3 failure blocks approval.
-                raise HarnessError("official_v3_unresolved")
-            from .evidence import validate_member_records
-            validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
-            c.execute("UPDATE managed_tasks SET state='COMPLETED' WHERE id=?", (task,))
-            self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": digest(result), "proof": proof})
+            if not commit:
+                from .evidence import validate_member_records
+                validate_member_records(c, result["integration_evidence"]["members"])  # incl. members' V3 (R604)
+            self._decide(c, r, decision)
+            result_hash = digest(result)
+            if commit:
+                safe(commit); result.update(commit); self.event(c, task, "auto_commit", commit)
+            c.execute("UPDATE managed_tasks SET state='COMPLETED',result=? WHERE id=?", (encode(result) if commit else r["result"], task))
+            self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": result_hash, "proof": proof})
         return self.observe_idle_state(task)
 
     def prepare_validation(self, task):
@@ -516,6 +700,7 @@ class ManagedStore:
             r = self.row(c, task)
             if r["lease"] or r["control"] or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"} or not r["worktree"]:
                 raise HarnessError("validation_not_ready")
+            if open_question(json.loads(r["result"])): raise HarnessError("author_question")
             review = json.loads(r["result"]).get("review_runtime", {})
             if review and not review.get("settled"):
                 # claim() clears control, so READY here would lose a later cancel.

@@ -6,17 +6,19 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from . import notify
 from .cli import read_json
 from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
 from .orchestrator import Orchestrator
+from .providers import PROVIDERS
 
 
 def _credentials(args):
     try:
         from .credential_vault import CredentialVaultError
     except ImportError:
-        print(encode({"error": "gms_extra_required"}), file=sys.stderr)
+        print(encode({"error": "credentials_extra_required"}), file=sys.stderr)
         return 2
     try:
         if args.command == "credentials-import":
@@ -37,8 +39,7 @@ def _credentials(args):
         return 2
 
 
-_VALUED_GLOBALS = ("--state-dir", "--codex-bin", "--gms-port")
-_FLAG_GLOBALS = ("--enable-gms",)
+_VALUED_GLOBALS = ("--state-dir", "--codex-bin")
 
 
 def _memory_argv(raw):
@@ -48,10 +49,9 @@ def _memory_argv(raw):
     while index < len(raw) and raw[index].startswith("--"):
         name = raw[index].split("=", 1)[0]
         valued = [g for g in _VALUED_GLOBALS if g.startswith(name)]
-        flags = [g for g in _FLAG_GLOBALS if g.startswith(name)]
-        if len(valued) + len(flags) != 1:
+        if len(valued) != 1:
             return None
-        index += 2 if valued and "=" not in raw[index] else 1
+        index += 1 if "=" in raw[index] else 2
     return raw[index + 1:] if index < len(raw) and raw[index] == "memory" else None
 
 
@@ -65,8 +65,6 @@ def main(argv=None, *, workspace=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state-dir", default=".local_runtime/harness-managed")
     p.add_argument("--codex-bin", default=None)
-    p.add_argument("--gms-port", type=int, default=8786)
-    p.add_argument("--enable-gms", action="store_true", help="Register the GMS extension provider (off by default).")
     sub = p.add_subparsers(dest="command", required=True)
     from .wiki_cli import parser as wiki_parser
     wiki_parser(sub)
@@ -80,12 +78,17 @@ def main(argv=None, *, workspace=None):
     quota_parser(sub)
     from .memory_cli import parser as memory_parser
     memory_parser(sub)
+    from .knowledge import SOURCES
+    s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
+    s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search")
+    s.add_argument("--query", required=True); s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--source", action="append", choices=SOURCES, help="Only this source, whatever the settings say; may be repeated")
     for name in ("status", "tasks"):
         s = sub.add_parser(name); s.add_argument("--task"); s.add_argument("--state")
     for name in ("new-task", "create"):
         s = sub.add_parser(name); s.add_argument("--request", required=True)
     s = sub.add_parser("plan"); s.add_argument("--request", required=True)
-    routing = sub.add_parser("routing", help="Inspect model profiles and preview a Task's Orca routing.")
+    routing = sub.add_parser("routing", help="Inspect model profiles and preview the routing of one Task.")
     routes = routing.add_subparsers(dest="routing_command", required=True)
     s = routes.add_parser("show")
     from .routing import PLANS, PRESETS
@@ -93,11 +96,12 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
     s = routes.add_parser("preview"); s.add_argument("--request", required=True)
+    routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     for name in ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate"):
         s = sub.add_parser(name); s.add_argument("--task", required=True)
         if name == "approve": s.add_argument("--reviewer", required=True)
         if name == "provider":
-            s.add_argument("--name", choices=("codex", "claude", "antigravity", "gms", "mock"), required=True)
+            s.add_argument("--name", choices=tuple(PROVIDERS), required=True)
             s.add_argument("--model", help="Replacement Orca author model for this provider.")
             s.add_argument("--effort", help="Optional effort for the replacement model.")
         if name == "priority": s.add_argument("--value", choices=("high", "normal", "low"), required=True)
@@ -108,6 +112,26 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task.")
     sub.add_parser("providers")
+    rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
+    s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
+    rd.add_parser("list")
+    for name in ("show", "run", "pause", "resume", "stop"):
+        s = rd.add_parser(name); s.add_argument("--experiment", required=True)
+    s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
+    s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
+    s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
+    s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
+    s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
+    s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
+    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop"))
+    s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
+    s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
+    s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")
+    s = sub.add_parser("notify", help="Windows notifications for new inbox decisions (off by default); without an option, show the setting")
+    options = s.add_mutually_exclusive_group()
+    options.add_argument("--enable", action="store_true"); options.add_argument("--disable", action="store_true")
+    options.add_argument("--test", action="store_true", help="Send one test notification now.")
     runtime = sub.add_parser("runtime").add_subparsers(dest="runtime_command", required=True)
     runtime.add_parser("doctor")
     for name in ("ingest", "review", "reconcile"):
@@ -117,9 +141,9 @@ def main(argv=None, *, workspace=None):
             s.add_argument("--request", help="Exact candidate and reviewer approval for a stored author-only route.")
     evidence = sub.add_parser("evidence").add_subparsers(dest="evidence_command", required=True)
     s = evidence.add_parser("record"); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
-    sub.add_parser("codex-gms-check")
-    s = sub.add_parser("credentials", help="Open the local API key and GMS management pages")
+    s = sub.add_parser("credentials", help="Open the local API key page")
     s.add_argument("--port", type=int, default=8786); s.add_argument("--no-browser", action="store_true")
+    sub.add_parser("credentials-list", help="List the names of registered API keys; never their values")
     sub.add_parser("credentials-import", help="Copy the existing Jipdam vault into BATON once; the original is kept")
     s = sub.add_parser("autocommit")
     options = s.add_mutually_exclusive_group()
@@ -130,20 +154,28 @@ def main(argv=None, *, workspace=None):
     try:
         if args.command == "memory":  # reached only with globals _memory_argv could not skip
             raise HarnessError("memory_invalid_arguments")
+        if args.command == "credentials-list":
+            from .credential_registry import registered
+            result = registered()
+            print(encode(result))
+            return 0 if result["status"] == "ok" else 3
         if args.command in {"credentials", "credentials-import"}:
             return _credentials(args)
         if args.command == "quota-window":
             # Per-user ledger (BATON_HOME): usage windows belong to the account, not the workspace.
             from .quota_window_cli import run as quota_run
             return quota_run(args)
-        if args.command == "routing":
-            from .routing import resolve, routing_intent, show
+        if args.command == "routing" and args.routing_command != "report":
+            from .routing import is_local, resolve, resolve_local, routing_intent, show
             if args.routing_command == "show":
                 print(encode(show(root, args.provider, args.preset, args.plan)))
                 return 0
             from .managed import validate
             task = validate(read_json(args.request), root)
-            result = resolve(root, routing_intent(task))
+            if is_local(task["execution"]):
+                if "routing" not in task["execution"]: raise HarnessError("routing_request_required")
+                result = resolve_local(root, task["execution"])
+            else: result = resolve(root, routing_intent(task))
             print(encode(result))
             return 3 if any(result[role]["blocker"] for role in ("author", "reviewer") if role in result) else 0
         if args.command == "runtime" and args.runtime_command == "doctor":
@@ -151,7 +183,7 @@ def main(argv=None, *, workspace=None):
             result = OrcaCLI().doctor()
             print(encode(result))
             return 0 if result["available"] else 3
-        if args.command == "wiki":
+        if args.command == "wiki" and args.wiki_command not in {"draft", "promote"}:
             from .wiki_cli import run as wiki_run
             result = wiki_run(args, root)
             print(encode(result))
@@ -173,12 +205,20 @@ def main(argv=None, *, workspace=None):
             from .metrics_cli import run as metrics_run
             print(encode(metrics_run(args, directory, root=root)))
             return 0
+        if args.command == "knowledge":
+            from .knowledge import search
+            result = search(root, args.query, limit=args.limit, sources=args.source or None, directory=directory)
+            print(encode(result))
+            return 3 if result["failed"] else 0
         store = ManagedStore(directory, root)
-        from .execution import CodexCLIProvider, GMSProvider, MockProvider
-        providers = {"codex": CodexCLIProvider(**({"binary": args.codex_bin} if args.codex_bin else {})), "mock": MockProvider()}
-        if args.enable_gms:
-            providers["gms"] = GMSProvider(port=args.gms_port, scratch=store.directory / "requests")
+        from .providers import create_providers
+        providers = create_providers(codex_bin=args.codex_bin)
         runner = Orchestrator(store, providers)
+        if args.command == "wiki":
+            from .wiki_cli import run_shared
+            result = run_shared(args, store)
+            print(encode(result))
+            return 3 if result["blocking"] else 0
         if args.command == "runtime":
             from .runtime import ingest, dispatch, reconcile
             if args.runtime_command == "review":
@@ -216,20 +256,49 @@ def main(argv=None, *, workspace=None):
             safe(values)
             tasks = [validate(t, root, for_registration=True) for t in values["tasks"]]
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
+        elif args.command == "routing":
+            from .ladder import report
+            result = report(store)
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
+        elif args.command == "inbox":
+            from . import inbox, rd
+            experiments = rd.Experiments(store)
+            if args.answer:
+                if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
+                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by, text=args.text)
+            else:
+                if args.token or args.by or args.text is not None: raise HarnessError("inbox_answer_required")
+                result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
+                          "experiments": [] if args.task else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])]}
+        elif args.command == "rd":
+            from . import rd
+            experiments = rd.Experiments(store)
+            if args.rd_command == "start": result = rd.describe(experiments.create(read_json(args.request)))
+            elif args.rd_command == "list": result = [rd.describe(experiments.get(name)) for name in experiments.names()]
+            elif args.rd_command == "run":
+                with notify.watching(store): result = rd.describe(rd.run(experiments, providers, args.experiment))
+            elif args.rd_command == "resume": result = rd.describe(experiments.resume(args.experiment))
+            elif args.rd_command == "show":
+                row = experiments.get(args.experiment)
+                result = {**rd.describe(row), "experiments": row["nodes"]}
+            else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
-        elif args.command == "codex-gms-check":
-            from .codex_gms import probe
-            result = probe(root, binary=args.codex_bin or "codex")
         elif args.command == "autocommit":
             if args.task:
                 from .autocommit import auto_commit_task
                 from .isolation import repository_lock
                 with repository_lock(store.root): result = auto_commit_task(store, args.task, force=True)
             else: result = store.auto_commit_setting(True if args.enable else False if args.disable else None)
-        elif args.command == "run": result = runner.run(args.task)
-        elif args.command == "worker": result = runner.worker(once=args.once)
+        elif args.command == "notify":
+            if args.test:
+                result = notify.test(); print(encode(result))
+                return 0 if result["sent"] else 3
+            result = notify.setting(store, True if args.enable else False if args.disable else None)
+        elif args.command == "run":
+            with notify.watching(store): result = runner.run(args.task)
+        elif args.command == "worker":
+            with notify.watching(store): result = runner.worker(once=args.once)
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":
@@ -245,6 +314,11 @@ def main(argv=None, *, workspace=None):
                 result = auto_commit_task(store, args.task)
         elif args.command == "provider":
             result = store.configure(args.task, provider=args.name, model=args.model, effort=args.effort)
+        elif args.command == "assurance": result = store.configure(args.task, assurance=args.value)
+        elif args.command == "dashboard":
+            from .dashboard import serve
+            with notify.watching(store): serve(store, args.by, port=args.port, open_browser=not args.no_browser)
+            return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate": result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
         print(encode(result))

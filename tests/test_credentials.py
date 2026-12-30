@@ -13,8 +13,9 @@ from unittest.mock import patch
 try:
     import cryptography  # noqa: F401
 except ImportError:
-    raise unittest.SkipTest("the gms extra is not installed") from None
+    raise unittest.SkipTest("the credentials extra is not installed") from None
 
+from tests import real_vault_path
 from baton.credential_vault import (
     CredentialConfirmationRequired,
     CredentialNotFound,
@@ -51,11 +52,17 @@ class MemoryKeyStore:
         self.value = None
 
 
+def own_vault_path():
+    """The path outside tests; tests/__init__.py hides it from everything else."""
+    with patch("baton.credential_registry.vault_path", real_vault_path):
+        return default_vault_path()
+
+
 class CredentialVaultTests(unittest.TestCase):
     def test_macos_default_path_uses_application_support(self) -> None:
         with patch("baton.credential_vault.sys.platform", "darwin"), \
                 patch("baton.credential_vault.Path.home", return_value=Path("/Users/test")):
-            self.assertEqual(default_vault_path(), Path("/Users/test/Library/Application Support/Baton/credentials.sqlite3"))
+            self.assertEqual(own_vault_path(), Path("/Users/test/Library/Application Support/Baton/credentials.sqlite3"))
 
     def test_macos_keychain_round_trip_uses_os_backend(self) -> None:
         values: dict[tuple[str, str], str] = {}
@@ -282,10 +289,10 @@ class CredentialVaultTests(unittest.TestCase):
             old = os.environ.get("LOCALAPPDATA")
             try:
                 os.environ["LOCALAPPDATA"] = str(Path(self.temp.name) / "Local App Data")
-                self.assertEqual(default_vault_path(), Path(self.temp.name) / "Local App Data" / "Baton" / "credentials.sqlite3")
+                self.assertEqual(own_vault_path(), Path(self.temp.name) / "Local App Data" / "Baton" / "credentials.sqlite3")
                 os.environ.pop("LOCALAPPDATA", None)
                 with self.assertRaises(SecureStorageUnavailable):
-                    default_vault_path()
+                    own_vault_path()
             finally:
                 if old is None:
                     os.environ.pop("LOCALAPPDATA", None)
@@ -293,7 +300,7 @@ class CredentialVaultTests(unittest.TestCase):
                     os.environ["LOCALAPPDATA"] = old
         else:
             with self.assertRaises(SecureStorageUnavailable):
-                default_vault_path()
+                own_vault_path()
 
     @unittest.skipUnless(sys.platform == "win32", "Windows Credential Manager integration only")
     def test_native_credential_manager_round_trip_uses_synthetic_key(self) -> None:
