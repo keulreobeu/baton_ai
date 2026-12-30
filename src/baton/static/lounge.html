@@ -21,6 +21,7 @@
   <nav id="menu" class="menu" aria-label="주 메뉴" hidden>
     <button type="button" id="menu-home">홈</button>
     <button type="button" id="menu-report">보고함</button>
+    <button type="button" id="menu-tasks">작업 맡기기</button>
     <button type="button" id="menu-session">새 세션</button>
     <button type="button" id="menu-settings">설정</button>
     <button type="button" id="menu-keys">키 관리</button>
@@ -49,6 +50,44 @@
       <h2>전체 작업</h2>
       <ul id="report-tasks" class="requests"></ul>
       <div class="row"><button type="button" id="report-refresh">새로 고침</button></div>
+    </div>
+    <div id="view-tasks" hidden>
+      <h1>작업 맡기기</h1>
+      <div class="panel">
+        <p id="task-about"></p>
+        <div class="fields">
+          <label for="task-prompt">할 일</label><select id="task-prompt"></select>
+        </div>
+        <textarea id="task-goal" rows="4" aria-label="목표 직접 쓰기" placeholder="무엇을 바꿀지, 무엇은 그대로 둘지 적으세요"></textarea>
+        <label for="task-paths">바꿔도 되는 파일이나 폴더 (한 줄에 하나)</label>
+        <textarea id="task-paths" rows="2" spellcheck="false" placeholder="src/app.py"></textarea>
+        <label for="task-checks">끝난 뒤 돌릴 검사 (한 줄에 하나)</label>
+        <textarea id="task-checks" rows="2" spellcheck="false" placeholder="python -m unittest tests.test_app"></textarea>
+        <div class="fields">
+          <label for="task-author">맡을 AI</label><select id="task-author"></select>
+          <label for="task-reviewer">검토할 AI</label><select id="task-reviewer"></select>
+          <label for="task-assurance">검증 강도</label><select id="task-assurance"></select>
+        </div>
+        <div class="row"><button type="button" id="task-preview" class="primary">내용 확인</button></div>
+      </div>
+      <div class="panel" id="task-plan" hidden>
+        <h2>이대로 맡깁니다</h2>
+        <ul id="task-facts" class="facts"></ul>
+        <pre id="task-objective" class="settings"></pre>
+        <div class="row"><button type="button" id="task-add" class="primary">대기열에 올리기</button><button type="button" id="task-cancel">그만두기</button></div>
+      </div>
+      <div class="panel">
+        <h2>작업 실행</h2>
+        <p id="worker-state"></p>
+        <div class="row" id="worker-start">
+          <label for="worker-count">동시에 돌릴 수</label><select id="worker-count"></select>
+          <button type="button" id="worker-preview">작업 실행 켜기</button>
+        </div>
+        <div id="worker-plan" class="confirm" hidden>
+          <ul id="worker-facts" class="facts"></ul>
+          <div class="row"><button type="button" id="worker-open" class="primary">새 창에서 켜기</button><button type="button" id="worker-cancel">그만두기</button></div>
+        </div>
+      </div>
     </div>
     <div id="view-session" hidden>
       <h1>새 세션</h1>
@@ -186,5 +225,6 @@
 <script src="/static/words.js"></script>
 <script src="/static/lounge-work.js"></script>
 <script src="/static/lounge-session.js"></script>
+<script src="/static/lounge-tasks.js"></script>
 </body>
 </html>

@@ -39,7 +39,7 @@ h3 { font-size: 14px; margin: 12px 0 4px; }
 .host .title { font-weight: 600; }
 .host .state.logged_in, .outcome.installed, .outcome.unchanged { color: var(--accent); }
 .host .state.logged_out, .host .state.unknown, .host .state.not_installed, .outcome.failed, .outcome.conflict { color: var(--danger); }
-.fields { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: center; }
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; align-items: center; }
 select, textarea { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
 textarea { width: 100%; font-family: Consolas, monospace; font-size: 13px; }
 .roles { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }

@@ -23,6 +23,7 @@ from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
 from .lounge_open import SessionOpener
+from .lounge_tasks import TaskDesk
 from .lounge_work import LoungeWork
 from .lounge_session import EXCHANGE, LAUNCHER, PRIVILEGED, PUBLIC, READ, WRITE, SessionStore, cookie_header_value
 
@@ -45,6 +46,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/words.js": ("words.js", "text/javascript; charset=utf-8"),
           "/static/lounge-work.js": ("lounge-work.js", "text/javascript; charset=utf-8"),
           "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-tasks.js": ("lounge-tasks.js", "text/javascript; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
 QUERY_PATHS = {"/", "/api/browse"}
 PROJECT_STATUS = {"project_not_found": 404, "path_in_use": 409, "project_not_active": 409,
@@ -84,6 +86,10 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
                   ("GET", "session-options"): (READ, "session_options"),
                   ("POST", "session-preview"): (WRITE, "session_preview"),
                   ("POST", "session"): (PRIVILEGED, "open_session"),
+                  ("GET", "task-options"): (READ, "task_options"),
+                  ("POST", "task-preview"): (WRITE, "task_preview"), ("POST", "task"): (PRIVILEGED, "add_task"),
+                  ("POST", "worker-preview"): (WRITE, "worker_preview"),
+                  ("POST", "worker"): (PRIVILEGED, "start_worker"),
                   # Unit 2 (AC-06/07): settings, previews and the two privileged operations.
                   ("GET", "setup"): (READ, "setup"), ("POST", "policy"): (WRITE, "save_policy"),
                   ("POST", "policy-source"): (WRITE, "designate_policy"),
@@ -112,7 +118,9 @@ class LoungeHTTPServer(ThreadingHTTPServer):
         self.setup = setup if setup is not None else LoungeSetup(registry, clock=clock)
         self.work = work if work is not None else LoungeWork(registry)
         self.opener = SessionOpener(self.work)
-        self.setup.targets["open_session"] = self.opener.target
+        self.desk = TaskDesk(self.work)
+        self.setup.targets.update(open_session=self.opener.target, add_task=self.desk.target,
+                                  start_worker=self.desk.worker_target)
         self.clock = clock
         self.on_stopping = on_stopping
         self.stopping = False
@@ -412,7 +420,7 @@ class LoungeHandler(BaseHTTPRequestHandler):
 
     def _work(self, name: str, project_id: str | None, body: dict, session_id: str, confirmation) -> bool:
         """LOUNGE-WORK-001: the overview, the report box and what is started from them."""
-        work, opener = self.server.work, self.server.opener
+        work, opener, desk = self.server.work, self.server.opener, self.server.desk
 
         def issue(action, target, revision):
             return self.server.sessions.issue_confirmation(session_id, action, target, revision)
@@ -433,6 +441,16 @@ class LoungeHandler(BaseHTTPRequestHandler):
             self._json(200, opener.preview(project_id, body, issue))
         elif name == "open_session":
             self._privileged(opener.open, project_id, body, session_id, confirmation)
+        elif name == "task_options":
+            self._json(200, desk.options(project_id))
+        elif name == "task_preview":
+            self._json(200, desk.preview(project_id, body, issue))
+        elif name == "add_task":
+            self._privileged(desk.add, project_id, body, session_id, confirmation)
+        elif name == "worker_preview":
+            self._json(200, desk.worker_preview(project_id, body, issue))
+        elif name == "start_worker":
+            self._privileged(desk.start_worker, project_id, body, session_id, confirmation)
         else:
             return False
         return True

@@ -6,7 +6,7 @@
   const words = window.batonWords;
   const $ = (id) => document.getElementById(id);
   const { item, button, say, call } = lounge;
-  const VIEWS = ["home", "report", "session", "settings"];
+  const VIEWS = ["home", "report", "tasks", "session", "settings"];
   const opened = {};  // view -> what to load when it opens
   let projects = [];
   let current = null;  // the selected active project
