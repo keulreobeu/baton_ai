@@ -1303,7 +1303,7 @@ status = "available"
         self.candidate("ORCA")
         dispatch(self.store, "ORCA", client, review=True)
         with self.assertRaisesRegex(HarnessError, "orca_settlement_required"):
-            self.store.prepare_validation("ORCA")
+            self.store.claim("ORCA", validation_only=True)
 
     def test_unlocked_assignment_readers_tolerate_concurrent_writers(self):
         directory = self.root / ".local_runtime/baton-locks"; directory.mkdir(parents=True, exist_ok=True)

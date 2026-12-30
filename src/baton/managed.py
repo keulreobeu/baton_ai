@@ -417,9 +417,11 @@ class ManagedStore:
 
     def claim(self, task, *, validation_only=False):
         row = self.get(task)
-        if row["state"] == "READY" and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
+        if (row["state"] == "READY" or validation_only) and not row["lease"] and self.unmerged(row): raise HarnessError("dependency_not_merged")
         with self.tx() as c:
             r = self.row(c, task)
+            if validation_only:  # one step: a refused start leaves the Task as it was, and a queued author run stays one
+                self._prepare_validation(c, r); r = self.row(c, task)
             if r["state"] != "READY":
                 raise HarnessError("task_not_ready")
             body = json.loads(r["body"])
@@ -441,7 +443,7 @@ class ManagedStore:
             counted = not validation_only and body["execution"]["preferred_provider"] not in REMOVED_PROVIDERS
             lease = uuid.uuid4().hex
             c.execute("UPDATE managed_tasks SET state='PLANNING',lease=?,pid=?,started=?,attempt=attempt+?,control=NULL WHERE id=?", (lease, os.getpid(), time.time(), int(counted), task))
-            self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid()})
+            self.event(c, task, "PLANNING", {"lease": lease, "pid": os.getpid(), "validation_only": validation_only})
         return self.get(task)
 
     def update(self, task, lease, state, *, result=None, worktree=None, release=False, settled_external=False,
@@ -695,19 +697,47 @@ class ManagedStore:
             self.event(c, task, "COMPLETED", {"reviewer": reviewer, "result_hash": result_hash, "proof": proof})
         return self.observe_idle_state(task)
 
-    def prepare_validation(self, task):
-        with self.tx() as c:
-            r = self.row(c, task)
-            if r["lease"] or r["control"] or r["state"] not in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"} or not r["worktree"]:
-                raise HarnessError("validation_not_ready")
-            if open_question(json.loads(r["result"])): raise HarnessError("author_question")
-            review = json.loads(r["result"]).get("review_runtime", {})
-            if review and not review.get("settled"):
-                # claim() clears control, so READY here would lose a later cancel.
-                raise HarnessError("orca_settlement_required")
-            c.execute("UPDATE managed_tasks SET state='READY',control=NULL WHERE id=?", (task,))
-            self.event(c, task, "READY", {"reason": "operator_requested_validation"})
-        return self.get(task)
+    @staticmethod
+    def _only_validating(c, task):
+        """Whether the last start of this Task only repeated its checks, so that no author was stopped halfway."""
+        last = c.execute("SELECT body FROM managed_events WHERE task_id=? AND kind='PLANNING' ORDER BY id DESC LIMIT 1", (task,)).fetchone()
+        return bool(last) and json.loads(last["body"]).get("validation_only") is True
+
+    def _repeatable(self, c, r):
+        """A `validate` that was stopped, or whose process is gone, may start again on the files the author finished."""
+        if not self._only_validating(c, r["id"]): return False
+        if not r["lease"]: return r["state"] in {"INTERRUPTED", "READY"} and not r["control"] or r["state"] == "PAUSED" and r["control"] in {None, "pause"}
+        from .isolation import process_alive
+        return not r["control"] and json.loads(r["body"])["execution"].get("runtime") != "orca" and not process_alive(r["pid"])
+
+    def _author_finished(self, c, r):
+        """Whether the files may be checked as they are: no author is at work, was stopped halfway or is still to run.
+
+        FAILED and BLOCKED count as finished, also after a restart that never reached the author: a person may complete those by hand.
+        """
+        if not r["worktree"]: return False
+        idle = not r["lease"] and not r["control"] and r["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}
+        return idle or self._repeatable(c, r)
+
+    def author_finished(self, task):
+        with self.tx() as c: return self._author_finished(c, self.row(c, task))
+
+    def validation_interrupted(self, row):
+        """An interrupted `validate` can be repeated without running the author again."""
+        with self.tx() as c: return bool(row["worktree"]) and self._repeatable(c, self.row(c, row["id"]))
+
+    def _prepare_validation(self, c, r):
+        if not self._author_finished(c, r): raise HarnessError("worker_busy" if r["lease"] else "validation_not_ready")
+        elapsed = r["elapsed"] + (max(0, time.time() - r["started"]) if r["lease"] else 0)
+        if elapsed >= json.loads(r["body"])["execution"]["total_timeout_seconds"]: raise HarnessError("execution_budget_exhausted")
+        if open_question(json.loads(r["result"])): raise HarnessError("author_question")
+        review = json.loads(r["result"]).get("review_runtime", {})
+        if review and not review.get("settled"):
+            # claim() clears control, so READY here would lose a later cancel.
+            raise HarnessError("orca_settlement_required")
+        if r["lease"]: self.event(c, r["id"], "INTERRUPTED", {"reason": "dead_worker"})
+        c.execute("UPDATE managed_tasks SET state='READY',lease=NULL,pid=NULL,elapsed=?,control=NULL WHERE id=?", (elapsed, r["id"]))
+        self.event(c, r["id"], "READY", {"reason": "operator_requested_validation"})
 
     def events(self, task=None):
         with self.tx() as c:

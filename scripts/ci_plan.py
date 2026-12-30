@@ -677,6 +677,18 @@ RISK_REGRESSION = (
     ("src/baton/managed.py", ("tests.test_managed_harness",)),
     ("src/baton/managed_cli.py", ("tests.test_managed_harness",)),
     ("src/baton/contracts.py", ("tests.test_managed_harness",)),
+    # POLICY-001 AC-11: a V2 can complete a change to these, so their tests are named here, not left to the graph.
+    ("src/baton/cli.py", ("tests.test_harness", "tests.test_managed_harness")),
+    ("src/baton/input_check.py", ("tests.test_input_check",)),
+    ("src/baton/input_check_cli.py", ("tests.test_input_check",)),
+    ("src/baton/memory.py", ("tests.test_memory",)),
+    ("src/baton/memory_cli.py", ("tests.test_memory",)),
+    ("src/baton/memory_mcp.py", ("tests.test_memory_mcp",)),
+    ("src/baton/metrics_cli.py", ("tests.test_lean_metrics",)),
+    ("src/baton/notify.py", ("tests.test_notify",)),
+    ("src/baton/observability.py", ("tests.test_observability",)),
+    ("src/baton/planning.py", ("tests.test_managed_planning",)),
+    ("src/baton/wiki_cli.py", ("tests.test_knowledge", "tests.test_wiki_lifecycle")),
     ("AGENTS.md", ("tests.test_sdd", "tests.test_ci_workflow")),
     ("README.md", ("tests.test_ci_workflow",)),  # methodology text is checked there
     ("CLAUDE.md", ("tests.test_sdd", "tests.test_ci_workflow")),

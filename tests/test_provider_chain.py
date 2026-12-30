@@ -254,6 +254,7 @@ class CLIProviderTests(Base):
             time.sleep(.05)
         self.assertFalse(process_alive(int(out.split()[1])))
         self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None)[3], "timeout")  # tests keep the full wait
+        self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 30, lambda: None, limit=1)[3], "timeout")
         # The time limit passes while the helper is waited for: the finished answer still counts.
         self.assertEqual(run_process([sys.executable, "-c", code], self.root, None, 1, lambda: None, linger=2)[3], None)
         began = time.monotonic()
