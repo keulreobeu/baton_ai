@@ -18,7 +18,9 @@ def original_folder(root) -> tuple[Path, bool]:
     """(the repository's original folder, whether `root` is another worktree of it)."""
     where = ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
     try: lines, top = os.fsdecode(_git_bytes(root, *where, "--show-toplevel")).splitlines(), True
-    except HarnessError: lines, top = os.fsdecode(_git_bytes(root, *where)).splitlines(), False  # no files here, or no Git
+    except HarnessError as error:
+        if str(error) != "memory_not_git_repository": raise
+        lines, top = os.fsdecode(_git_bytes(root, *where)).splitlines(), False  # no files here, or no Git
     if len(lines) == 2 + top and Path(lines[0]).resolve() == Path(lines[1]).resolve():
         if not top: raise HarnessError("wiki_home_unavailable")  # bare
         return Path(lines[2]).resolve(), False

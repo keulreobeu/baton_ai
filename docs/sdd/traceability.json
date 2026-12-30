@@ -3707,6 +3707,14 @@
               "symbol": "GitPathTests.test_windows_bin_and_cmd_use_same_install_case_insensitively"
             },
             {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_planner_tests_use_git_without_its_launcher"
+            },
+            {
+              "file": "tests/test_scope_path.py",
+              "symbol": "InterpreterCacheSnapshotTests.test_a_link_that_leads_elsewhere_is_asked_again"
+            },
+            {
               "file": "tests/test_knowledge.py",
               "symbol": "KnowledgeTests.test_every_worktree_reads_the_wiki_of_the_original_folder"
             }

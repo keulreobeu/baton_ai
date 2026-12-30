@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
 plan = "docs/plans/verify-lite.md"
 adr = "docs/adr/ADR-VERIFY-LITE-001.md"
-scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "scripts/spec_kit_map.py", "src/baton/isolation.py", "src/baton/runtime.py", "src/baton/wiki_home.py", "scripts/verify_environment.py", "scripts/run_tests_fast.py", "tests/test_scope_path.py", "tests/test_run_tests_fast.py", "tests/test_verify_environment.py", "tests/test_adapter_contract.py", "docs/specs/CI-VTIER-001.md", "tests/test_managed_harness.py", "tests/test_sdd.py", "tests/test_adapt_docs.py", "docs/sdd.md", "docs/templates/task.md", "docs/specs/VERIFY-LITE-001.md", "docs/plans/verify-lite.md", "docs/adr/ADR-VERIFY-LITE-001.md", "docs/tasks/TASK-VERIFY-LITE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["VERIFY-LITE-001-AC-01", "VERIFY-LITE-001-AC-02", "VERIFY-LITE-001-AC-03", "VERIFY-LITE-001-AC-04", "VERIFY-LITE-001-AC-05"]
 
 [[verification]]
@@ -64,6 +64,10 @@ PR 34의 Codex 자동 검토(P2 1건)도 반영했다. 한 묶음이 자체 시�
 
 PR 34의 `1cd1e07`은 Windows CI(run 52528690702)에서 Python 3.11과 3.12 각 1,054개를 실패와 건너뜀 없이 통과했다.
 그 뒤 main의 PR 36(`86a5b03`)을 병합했다. 충돌은 `traceability.json` 하나였고 양쪽 항목을 모두 남겼다. 병합한 코드의 Windows CI는 다시 확인한다.
+
+rev 2(AC-05)는 작성에 참여하지 않은 다른 하위 에이전트가 읽기 전용으로 봤다. 판정은 PASS_WITH_FINDINGS 4건이다.
+기억한 저장소 위치가 저장소를 옮긴 뒤에도 쓰일 수 있던 것(중간), git 시간 초과를 빈 저장소로 잘못 보고할 수 있던 것,
+시험이 빠진 곳, 문서 표현(각 낮음)을 모두 반영했다. 반영한 코드는 같은 검토자가 다시 본다.
 
 ## 사용자 PC 측정 — 2026-12-30, Windows 11, 논리 CPU 12개, Python 3.12.16
 

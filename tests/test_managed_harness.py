@@ -358,6 +358,16 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         self.assertEqual(validation_stop_reason(result), "timeout")
         self.assertNotEqual(result[0]["planner"]["actual_status"], "passed")
 
+    def test_planner_tests_use_git_without_its_launcher(self):
+        install = self.root / "Git"
+        for name in ("cmd", "ucrt64/bin"):
+            (install / name).mkdir(parents=True); (install / name / "git.exe").touch()
+        with patch("baton.orchestrator.shutil.which", return_value=str(install / "cmd/git.exe")), patch.dict(os.environ, {"PATH": "original"}):
+            _, process = self.run_validation(stage="in_progress", target_base="b" * 40)
+        paths = [call.kwargs["env_overrides"].get("PATH") for call in process.call_args_list if call.args[0][3:4] == ["-c"]]
+        self.assertTrue(paths)
+        self.assertEqual(set(paths), {os.pathsep.join([str(install / "ucrt64/bin"), "original"])})
+
     def test_an_error_or_ctrl_c_ends_every_v1_batch(self):
         """VERIFY-LITE-001, real processes: neither an error in one batch's stop check nor
         Ctrl+C in the waiting thread leaves the other batches running."""

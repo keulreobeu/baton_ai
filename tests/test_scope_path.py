@@ -136,11 +136,33 @@ class InterpreterCacheSnapshotTests(unittest.TestCase):
             self.assertEqual((key(self.root), key(tree)), (common, common))
             with patch.dict(os.environ, {"GIT_DIR": str(common)}), self.assertRaises(AssertionError): key(self.root)
             with self.assertRaises(AssertionError): key(self.root / "src")  # no `.git` of its own
+        # Git would refuse the worktree of a repository that moved away, and so does this.
+        moved = self.root.parent / (self.root.name + "-moved"); self.root.rename(moved)
+        try:
+            with self.assertRaises(HarnessError): key(tree)
+        finally: moved.rename(self.root)
+        self.assertEqual(key(tree), common)
         # The same path as another repository, then as none.
         git(self.root, "worktree", "remove", "--force", str(tree)); tree.mkdir(); git(tree, "init")
         self.assertEqual(key(tree), (tree / ".git").resolve())
         shutil.rmtree(tree / ".git", onerror=lambda f, p, _: (os.chmod(p, 0o700), f(p)))
         with self.assertRaises(HarnessError): key(tree)
+        # A `.git` that is still empty belongs to nobody: the outer repository answers until it is one.
+        inner = self.root / "inner"; (inner / ".git").mkdir(parents=True)
+        self.assertEqual(key(inner), common)
+        git(inner, "init"); self.assertEqual(key(inner), (inner / ".git").resolve())
+
+    def test_a_link_that_leads_elsewhere_is_asked_again(self):
+        from baton.runtime import repository_key
+        def lead(target):  # a junction needs no privilege on Windows
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(target), str(link))
+            else: link.symlink_to(target)
+        first, link = self.root / "one", self.root / "link"; first.mkdir(); git(first, "init"); lead(first)
+        self.assertEqual(repository_key(link), (first / ".git").resolve())
+        second = self.root / "two"; first.rename(second); (os.rmdir if os.name == "nt" else os.unlink)(link); lead(second)
+        self.assertEqual(repository_key(link), (second / ".git").resolve())
 
     def commit_tracked_cache(self, name="tests/__pycache__/tracked.pyc"):
         self.write(name, "one")

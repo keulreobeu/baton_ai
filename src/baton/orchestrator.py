@@ -1022,7 +1022,7 @@ class Orchestrator:
             if not check.get("recorded"):
                 return *run_process(argv, tree, "", timeout, stop_now,
                                     env_overrides=overrides), None
-            if os.name == "nt": overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
+            overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
             record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
             try:
                 record_path = os.path.join(record_dir, "record.json")
