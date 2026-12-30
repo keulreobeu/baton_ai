@@ -29,7 +29,7 @@ from baton import managed_cli, providers
 from baton.execution import ExecutionResult
 LOG = Path(%(log)r)
 def note(*what):
-    with open(LOG, "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), *what]) + "\n")
+    with open(LOG / f"{os.getpid()}.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), *what]) + "\n")
 class Author:
     external_calls = False
     def execute(_, request, stop):
@@ -49,7 +49,7 @@ sys.exit(managed_cli.main())
 CHECK = '''import json, os, time, unittest
 from value import value
 def note(what):
-    with open(%(log)r, "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
+    with open(os.path.join(%(log)r, str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
 class ValueTests(unittest.TestCase):
     def test_value(self):
         note("start"); time.sleep(%(seconds)s); note("end")
@@ -70,8 +70,8 @@ class ParallelFixture(unittest.TestCase):
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name).resolve(); self.root = self.home / "repo"; self.log = self.home / "log.jsonl"
-        (self.root / "src").mkdir(parents=True); (self.root / "tests").mkdir()
+        self.home = Path(temp.name).resolve(); self.root = self.home / "repo"; self.log = self.home / "log"  # a file for each process: on Windows, appends of two processes can overwrite each other
+        self.log.mkdir(); (self.root / "src").mkdir(parents=True); (self.root / "tests").mkdir()
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
         (self.root / "tests/test_value.py").write_text(CHECK % {"log": str(self.log), "seconds": self.check_seconds}, encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
@@ -116,8 +116,8 @@ class ParallelFixture(unittest.TestCase):
         finally: self.release(); done.join(120)
 
     def notes(self, kind):
-        lines = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
-        return [note for note in map(json.loads, lines) if note[2] == kind]
+        lines = [line for file in self.log.iterdir() for line in file.read_text(encoding="utf-8").splitlines()]
+        return sorted(note for note in map(json.loads, lines) if note[2] == kind)
 
     def spans(self, kind):
         """{who: (start, end)}"""
