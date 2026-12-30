@@ -21,6 +21,7 @@ MAX_WORKERS = 8
 # tests/git_sites.py compares what these reach, so one machine runs all of them.
 TOGETHER = frozenset({"tests.test_assurance", "tests.test_auto_review", "tests.test_rd"})
 PART_SECONDS = 30
+ALIVE_SECONDS = 60
 # Seconds on GitHub Windows (run 52752917455). They only balance the parts: an old or missing
 # number makes a run slower, never smaller.
 SECONDS = {
@@ -76,19 +77,37 @@ def default_workers():
     return max(1, min(MAX_WORKERS, os.cpu_count() or 1))
 
 
-class Claims:
-    """The parts of the suite as one callable test. Each process takes the next part nobody took."""
+def abandoned(folder):
+    """The process that started this one is gone: it touches this file all the time."""
+    late = lambda: time.time() - (folder / "alive").stat().st_mtime > ALIVE_SECONDS
+    if not late():
+        return False
+    time.sleep(2)  # after the PC slept, the file is old for a moment
+    return late()
+
+
+class Claims(unittest.TestSuite):
+    """The parts of the suite as one suite. Each process takes the next part nobody took.
+
+    One suite, so that unittest sees every change of module and class and runs their fixtures.
+    """
+    _cleanup = False
 
     def __init__(self, units, folder):
+        super().__init__()
         self.units, self.folder = units, folder
 
-    def __call__(self, result):
+    def __iter__(self):
         for index, (_, _, items) in enumerate(self.units):
+            if (self.folder / f"{index}.claim").exists():
+                continue
+            if abandoned(self.folder):
+                return
             try:
                 os.close(os.open(self.folder / f"{index}.claim", os.O_CREAT | os.O_EXCL))
             except FileExistsError:
                 continue
-            unittest.TestSuite(items)(result)
+            yield from items
 
 
 def git_places():
@@ -131,6 +150,8 @@ class Total:
             self.problems.append(f"found {len(tests)} tests and ran {self.testsRun}: missing {sorted((found - ran))[:5]}, "
                                  f"extra {sorted((ran - found))[:5]}")
         self.problems.extend(unreached(tests, reports))
+        if self.problems and not (self.failures or self.errors):
+            self.errors = range(len(self.problems))  # the summary must not say that nothing failed
 
     def wasSuccessful(self):
         return not (self.problems or self.failures or self.errors)
@@ -158,6 +179,7 @@ def run_parallel(root, tests, workers, group=None):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
         folder, jobs = Path(name), []
         try:
+            (folder / "alive").touch()
             for number in range(workers):
                 log = open(folder / f"{number}.log", "wb")
                 command = [sys.executable, "-X", "utf8", str(root / "scripts/verify_environment.py"), "--worker", str(number),
@@ -170,6 +192,7 @@ def run_parallel(root, tests, workers, group=None):
                         waiting.discard(number)
                         print(f"[verify] process {number + 1}/{workers} ended with {jobs[number][0].returncode} after "
                               f"{time.monotonic() - began:.1f}s", file=sys.stderr, flush=True)
+                (folder / "alive").touch()
                 time.sleep(0.2)
         finally:
             for process, log in jobs:
@@ -183,7 +206,9 @@ def run_parallel(root, tests, workers, group=None):
             path = folder / f"{number}.json"
             reports.append(json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None)
         for number in sorted(range(workers), key=lambda number: codes[number] != 0):  # what failed is printed last
-            sys.stderr.write((folder / f"{number}.log").read_text(encoding="utf-8", errors="replace"))
+            for line in (folder / f"{number}.log").read_text(encoding="utf-8", errors="replace").splitlines():
+                # Callers look for the summary as a JSON line. What a test printed must not look like one.
+                print("> " + line if line.lstrip().startswith("{") else line, file=sys.stderr)
     total = Total(tests, reports, codes)
     for problem in total.problems:
         print(f"[verify] {problem}", file=sys.stderr, flush=True)

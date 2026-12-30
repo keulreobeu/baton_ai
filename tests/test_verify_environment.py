@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -79,7 +80,7 @@ codes, summaries = [], []
 for poisoned in (False, True):
     out = io.StringIO()
     with patch.object(verify, "prepare_git_path"), patch.object(subprocess, "run", fake_run), \
-            patch.object(verify, "_run_split", lambda group, workers: (fake_suite(), {})), patch("sys.stdout", out):
+            patch.object(verify, "_run_suite", fake_suite), patch("sys.stdout", out):
         if poisoned:
             # Every fingerprint/recorder entry point would raise if it were reached.
             import scripts
@@ -90,7 +91,7 @@ for poisoned in (False, True):
                         setattr(scripts, name.split(".")[1], sys.modules[name])
         os.environ.__class__, CountingEnviron.enumerations = CountingEnviron, 0
         try:
-            codes.append(verify.main(["--base", "fake-base"]))
+            codes.append(verify.main(["--base", "fake-base", "--workers", "1"]))
         finally:
             os.environ.__class__ = CountingEnviron.__bases__[0]
     summaries.append(json.loads(out.getvalue().strip().splitlines()[-1]))
@@ -270,9 +271,38 @@ class SplitTests(unittest.TestCase):
         units = split.parts(tests)
         self.assertGreater(len(units), 3)
         with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "alive").touch()
             results = [unittest.TestResult(), unittest.TestResult()]
             for result in results: split.Claims(units, Path(folder))(result)
         self.assertEqual([result.testsRun for result in results], [len(tests), 0])
+
+    def test_module_fixtures_hold_for_every_part_of_a_module(self):
+        """Two parts of one module in a row: the second must not run with the fixture already gone."""
+        module, state, seen = types.ModuleType("synthetic_fixture"), [], []
+        module.setUpModule, module.tearDownModule = lambda: state.append(1), state.pop
+        def tests(name, count):
+            kind = type("T", (unittest.TestCase,), {"__module__": name, "test_case": lambda self: seen.append((name, len(state)))})
+            return [kind("test_case") for _ in range(count)]
+        a, b = tests("synthetic_fixture", 4), tests("other", 1)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, {"synthetic_fixture": module}):
+            (Path(folder) / "alive").touch()
+            result = unittest.TestResult()
+            split.Claims([(1, "", a[:1]), (1, "", a[1:3]), (1, "", b), (1, "", a[3:])], Path(folder))(result)
+        self.assertEqual((result.testsRun, result.errors, state), (5, [], []))
+        self.assertEqual(seen, [("synthetic_fixture", 1)] * 3 + [("other", 0), ("synthetic_fixture", 1)])
+
+    def test_a_process_stops_taking_parts_when_its_starter_is_gone(self):
+        tests = self.synthetic({"a": 1})
+        with tempfile.TemporaryDirectory() as folder, patch.object(split.time, "sleep") as wait:
+            alive = Path(folder) / "alive"; alive.touch()
+            os.utime(alive, (1, 1))
+            result = unittest.TestResult()
+            split.Claims(split.parts(tests), Path(folder))(result)
+            self.assertEqual(result.testsRun, 0)
+            wait.side_effect = lambda seconds: alive.touch()  # the PC only slept
+            os.utime(alive, (1, 1))
+            split.Claims(split.parts(tests), Path(folder))(result)
+            self.assertEqual(result.testsRun, 1)
 
     def report(self, tests, **changes):
         return {"ran": [test.id() for test in tests], "tests_run": len(tests), "failures": 0, "errors": 0, "skipped": 0,
@@ -291,7 +321,9 @@ class SplitTests(unittest.TestCase):
                 ("error", [self.report([a], errors=1), self.report([b])], [0, 0]),
                 ("unexpected success", [self.report([a], unexpected_successes=1), self.report([b])], [0, 0])):
             with self.subTest(name):
-                self.assertFalse(split.Total([a, b], reports, codes).wasSuccessful())
+                total = split.Total([a, b], reports, codes)
+                self.assertFalse(total.wasSuccessful())
+                self.assertGreater(len(total.failures) + len(total.errors), 0)
         skipped = split.Total([a, b], [self.report([a], skipped=1), self.report([b])], [0, 0])
         self.assertIs(verify._summary(skipped)["verified_evidence_eligible"], False)
 
@@ -318,7 +350,7 @@ class SplitTests(unittest.TestCase):
             for name in "abc":
                 (root / f"tests/test_{name}.py").write_text(
                     "import os, unittest\nclass T(unittest.TestCase):\n def test_1(self): pass\n"
-                    f" def test_2(self): self.assertNotEqual(os.environ.get('BREAK'), '{name}')\n", encoding="utf-8")
+                    f" def test_2(self): print(); print('{{\"scope\": 1}}'); self.assertNotEqual(os.environ.get('BREAK'), '{name}')\n", encoding="utf-8")
 
             def run(*args, **env):
                 done = subprocess.run([sys.executable, "-X", "utf8", str(root / "scripts/verify_environment.py"), *args], cwd=root,
@@ -328,6 +360,8 @@ class SplitTests(unittest.TestCase):
             code, summary, log = run("--workers", "2")
             self.assertEqual((code, summary["status"], summary["tests_run"], summary["verified_evidence_eligible"]), (0, "PASS", 6, True), log)
             self.assertIn("process 2/2 ended with 0", log)
+            self.assertEqual([line for line in log.splitlines() if line.startswith("{")], [])  # only one summary
+            self.assertIn('> {"scope": 1}', log)
             code, summary, log = run("--workers", "2", BREAK="b")
             self.assertEqual((code, summary["status"], summary["failures"]), (1, "FAIL", 1))
             self.assertIn("test_2 (tests.test_b.T", log)
