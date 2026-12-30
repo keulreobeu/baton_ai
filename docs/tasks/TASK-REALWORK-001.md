@@ -62,3 +62,4 @@ Route C, L1. 기존 계약 안에서 고치는 작은 작업을 BATON 자신에�
 - 작업 5: `run`, `report`, `pause`, `cancel`, `resume`, `retry`, `approve`, `provider`, `priority`, `validate`가 `--task` 없이 작업 이름만 적어도 받는다. 이름이 없거나 두 방식으로 서로 다른 이름을 적으면 저장소를 열기 전에 사용법과 종료 코드 2로 끝난다.
 - 작업 6: `baton` 명령의 오류 JSON에 자주 만나는 코드 20개의 한국어 설명과 다음 할 일을 `message`로 함께 알린다. 오류 코드와 종료 코드는 그대로이고, 한글을 표시할 수 없는 출력에는 같은 JSON을 `\u` 표기로 보여 준다. `tests/test_error_help.py`를 더했다.
 - 작업 9: `docs/tasks/current.md`에 섞여 있던 지난 작업 기록을 문장 그대로 `docs/tasks/history.md`로 옮기고 그 자리에 링크를 남겼으며, 두 문서의 구분과 링크를 확인하는 `tests/test_current_tasks.py`를 더했다.
+- 작업 10: 처음 쓰는 사람이 작은 Task 하나를 등록부터 승인까지 따라 해 보는 안내 `docs/guides/first-task.md`를 만들고 README의 실행 절에 링크를 더했다. 안내의 JSON 예시, 링크, `baton` 명령이 실제와 맞는지는 `tests/test_first_task_guide.py`가 확인한다.
