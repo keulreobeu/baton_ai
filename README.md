@@ -279,6 +279,23 @@ baton memory mcp --print-config claude   # 설정 예시만 출력, 등록은 �
 
 [계약](docs/specs/MEMORY-001.md), [검증](docs/validation/memory.md).
 
+### 위키와 함께 쓰기 (WIKIMEM-001)
+
+확정된 결정과 절차는 위키에, 작업 중 메모는 공유 메모리에 둔다. 한 명령으로 메모, 위키, R&D 이력, 저장소 문서 원본을 함께 찾는다.
+
+```powershell
+baton knowledge search --query "한도에 걸리면 어떻게 되나"
+baton wiki draft --topic login --task CLEAN-LOGIN --provider claude --provider codex --assurance standard   # 등록만 한다
+baton wiki promote --task CLEAN-LOGIN                                    # 초안과 token을 보여 준다
+baton wiki promote --task CLEAN-LOGIN --token <token> --by <이름>         # 읽고 승인하면 위키에 올린다
+```
+
+`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 승인 한 번이 아니라 기존 증거 규칙으로 완료한다. 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
+관련 있는 것을 작성 AI에게 최대 6KB까지 참고 자료로 준다. 메모는 `"knowledge": {"memory": [{"id": "mem_...", "revision": 1}]}`처럼 직접 고른 것만 들어간다.
+`"author_report": true`이면 작성 AI가 남긴 메모가 공유 메모리의 `task/<Task 이름>` 주제에 미확정 메모로 저장된다.
+
+[계약](docs/specs/WIKIMEM-001.md), [검증](docs/validation/wiki-memory.md).
+
 ## P0 사용량 창 확인
 
 Claude Code와 Codex 구독 CLI의 슬롯별 결과와 사용량 창의 **추정 시각 및 신뢰도**를 기록한다. 실제 갱신 시각은 공급자에 따라 달라질 수 있다.

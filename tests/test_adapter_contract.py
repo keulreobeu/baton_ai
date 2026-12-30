@@ -283,7 +283,7 @@ class Tasks(Base):
         self.assertEqual(self.runs("claude"), [])
 
     def test_a_person_chooses_the_knowledge_sources(self):
-        self.assertEqual(knowledge_sources(self.root), ("memory", "wiki", "rd"))
+        self.assertEqual(knowledge_sources(self.root), ("memory", "wiki", "rd", "docs"))
         self.personal({"knowledge_sources": ["wiki"]}, project=True); self.assertEqual(knowledge_sources(self.root), ("wiki",))
         self.personal({"knowledge_sources": ["rd", "memory"]}); self.assertEqual(knowledge_sources(self.root), ("rd", "memory"))
         with patch.dict(KNOWLEDGE, wiki=lambda *a, **k: self.fail("asked")): self.assertEqual(search(self.root, "word")["status"], "ok")

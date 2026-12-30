@@ -10,6 +10,7 @@ from .memory import _git_bytes
 from .wiki_contracts import EVIDENCE_ROOTS, WIKI_DIR
 
 DEFAULT_DIR = "docs/wiki"
+DRAFTS = "docs/wiki-drafts"
 PRIVATE_PARTS = {"data", "raw", "logs", "runtime", "credentials", ".local_runtime", ".git"}
 
 
