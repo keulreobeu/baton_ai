@@ -46,6 +46,12 @@
         <label for="answer-name">답을 기록할 이름 (영문, 숫자, -, _)</label>
         <div class="row"><input id="answer-name" autocomplete="off" spellcheck="false" maxlength="100"><button type="submit">저장</button></div>
       </form>
+      <div class="row"><button type="button" id="summary-preview">AI로 요약</button></div>
+      <div class="panel" id="summary-plan" hidden>
+        <h2 id="summary-title"></h2>
+        <pre id="summary-prompt" class="settings"></pre>
+        <div class="row"><button type="button" id="summary-send" class="primary">Claude에 한 번 보내기</button><button type="button" id="summary-cancel">닫기</button></div>
+      </div>
       <div id="report-items" class="cards"></div>
       <h2>전체 작업</h2>
       <ul id="report-tasks" class="requests"></ul>
@@ -226,5 +232,6 @@
 <script src="/static/lounge-work.js"></script>
 <script src="/static/lounge-session.js"></script>
 <script src="/static/lounge-tasks.js"></script>
+<script src="/static/lounge-summary.js"></script>
 </body>
 </html>

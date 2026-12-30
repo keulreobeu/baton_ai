@@ -23,6 +23,7 @@ from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
 from .lounge_open import SessionOpener
+from .lounge_summary import Summary
 from .lounge_tasks import TaskDesk
 from .lounge_work import LoungeWork
 from .lounge_session import EXCHANGE, LAUNCHER, PRIVILEGED, PUBLIC, READ, WRITE, SessionStore, cookie_header_value
@@ -47,6 +48,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge-work.js": ("lounge-work.js", "text/javascript; charset=utf-8"),
           "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
           "/static/lounge-tasks.js": ("lounge-tasks.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-summary.js": ("lounge-summary.js", "text/javascript; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
 QUERY_PATHS = {"/", "/api/browse"}
 PROJECT_STATUS = {"project_not_found": 404, "path_in_use": 409, "project_not_active": 409,
@@ -90,6 +92,8 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
                   ("POST", "task-preview"): (WRITE, "task_preview"), ("POST", "task"): (PRIVILEGED, "add_task"),
                   ("POST", "worker-preview"): (WRITE, "worker_preview"),
                   ("POST", "worker"): (PRIVILEGED, "start_worker"),
+                  ("POST", "summary-preview"): (WRITE, "summary_preview"),
+                  ("POST", "summary"): (PRIVILEGED, "summary"),
                   # Unit 2 (AC-06/07): settings, previews and the two privileged operations.
                   ("GET", "setup"): (READ, "setup"), ("POST", "policy"): (WRITE, "save_policy"),
                   ("POST", "policy-source"): (WRITE, "designate_policy"),
@@ -121,6 +125,8 @@ class LoungeHTTPServer(ThreadingHTTPServer):
         self.desk = TaskDesk(self.work)
         self.setup.targets.update(open_session=self.opener.target, add_task=self.desk.target,
                                   start_worker=self.desk.worker_target)
+        self.summary = Summary(self.work, self.setup)
+        self.setup.targets["summary"] = self.summary.target
         self.clock = clock
         self.on_stopping = on_stopping
         self.stopping = False
@@ -451,6 +457,10 @@ class LoungeHandler(BaseHTTPRequestHandler):
             self._json(200, desk.worker_preview(project_id, body, issue))
         elif name == "start_worker":
             self._privileged(desk.start_worker, project_id, body, session_id, confirmation)
+        elif name == "summary_preview":
+            self._json(200, self.server.summary.preview(project_id, body, issue))
+        elif name == "summary":
+            self._privileged(self.server.summary.send, project_id, body, session_id, confirmation)
         else:
             return False
         return True
