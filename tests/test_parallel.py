@@ -1,9 +1,12 @@
 """PARALLEL-001 AC-04, AC-05: independent Tasks side by side, in real processes, with a fake AI."""
+import atexit
 from contextlib import redirect_stderr, redirect_stdout
+import functools
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,9 +27,9 @@ from tests.repository import commit_fixture
 # Stands in for the start line of one run: the same command line, with an author that only waits and writes a file.
 FAKE = r'''
 import json, os, sys, time
-sys.path.insert(0, sys.argv.pop(1))
+sys.argv.pop(1); sys.path[:0] = [%(code)r + "/src", %(code)r]; sys.dont_write_bytecode = False  # the same code as in this checkout, compiled once
 from pathlib import Path
-sys.path.append(str(Path(sys.path[0]).parent)); import tests  # these processes too skip what no test is about
+import tests  # these processes too skip what no test is about
 from baton import managed_cli, providers
 from baton.execution import ExecutionResult
 LOG = Path(%(log)r)
@@ -61,6 +64,16 @@ class ValueTests(unittest.TestCase):
 '''
 
 
+@functools.cache
+def code():
+    """A copy of BATON whose compiled form is kept: a fresh checkout has none, and each run would compile it again."""
+    kept = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); atexit.register(kept.cleanup); here = Path(__file__).resolve().parent
+    for source, name in ((Path(parallel.__file__).resolve().parent, "src/baton"), (here.parent / "scripts", "scripts")): shutil.copytree(source, Path(kept.name, name), ignore=shutil.ignore_patterns("__pycache__"))
+    Path(kept.name, "tests").mkdir()
+    for name in ("__init__.py", "quick_git.py"): shutil.copy(here / name, Path(kept.name, "tests"))
+    return Path(kept.name).resolve().as_posix()
+
+
 def eventually(condition, seconds=60):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
@@ -81,7 +94,7 @@ class ParallelFixture(unittest.TestCase):
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
         commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
-        start = patch.object(parallel, "_START", FAKE % {"log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
+        start = patch.object(parallel, "_START", FAKE % {"code": code(), "log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
         self.started = []
         (self.store.directory / "workers").mkdir()
         self.addCleanup(self.reap)

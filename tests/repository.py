@@ -21,7 +21,8 @@ def commit_fixture(root, *config, branch=None, message="fixture"):
     key = hashlib.sha256(repr((files, config, branch, message)).encode()).hexdigest()
     if key not in _made:
         git(root, "init", *(("-b", branch) if branch else ()))
-        for name, value in config: git(root, "config", name, value)
+        with open(root / ".git/config", "a", encoding="utf-8", newline="\n") as file:  # as `git config` would, without a process for each
+            for name, value in config: file.write("[{}]\n\t{} = {}\n".format(*name.split("."), value))
         git(root, "add", "."); git(root, "commit", "-m", message)
         if not _made:
             _made["folder"] = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); atexit.register(_made["folder"].cleanup)

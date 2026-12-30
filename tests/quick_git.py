@@ -6,6 +6,7 @@ the real Git, as does every other command. V2, V3 and the CI never use this, and
 answers with the real Git there. All that the product does is set the flag for the tests of a V1.
 """
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -15,6 +16,7 @@ import subprocess
 import sys
 
 FLAG = "BATON_V1_QUICK_GIT"
+OUTSIDE = FLAG + "_OUTSIDE"  # what the first process of a V1 learned about the settings outside, for those that it starts
 BINARY = re.compile(rb"[^\t\n\x20-\x7e\x80-\xff]")  # Git counts such characters; one is enough here
 LIMIT = 400  # files; beyond that Git's own record of the files is the faster way
 DIFF = ("-c", "diff.autoRefreshIndex=false", "diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z")
@@ -148,8 +150,9 @@ def _one_spelling(*names):
 
 
 def _user_files():
+    """What the user's own settings say, as a key. The place of the files does not matter: `_outside_values` refuses settings that name others."""
     home = Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or "/"); xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "git"
-    return str(home), str(xdg), *map(_read, (home / ".gitconfig", xdg / "config", xdg / "attributes"))
+    return hashlib.sha256(repr([_read(one) for one in (home / ".gitconfig", xdg / "config", xdg / "attributes")]).encode()).hexdigest()
 
 
 def _outside_values(root):
@@ -183,7 +186,7 @@ def _blob(data): return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(
 def _changed(root, places, commit, *, status=False):
     """The tracked names that `git diff <commit>` reports."""
     own, common, modes = places
-    index, listed_at = _index(own); disk = _disk(root); tree = _tree(root, common, commit)
+    index, _ = _index(own); disk = _disk(root); tree = _tree(root, common, commit)
     _one_spelling(disk, index, tree)
     rules = b"\n".join([_read(disk[name]) for name in disk if name.rsplit("/", 1)[-1].lower() == ".gitattributes"] + [_read(common / "info/attributes")])
     if re.search(rb"filter|ident|encoding|\[attr\]", rules) or any(name.rsplit("/", 1)[-1].lower() == ".gitattributes" for name in index.keys() - disk.keys()):
@@ -351,4 +354,10 @@ def run(*popenargs, **options):
 
 
 def install():
-    if os.environ.get(FLAG) == "1": subprocess.run = run
+    if os.environ.get(FLAG) != "1": return
+    subprocess.run = run
+    try:
+        if OUTSIDE in os.environ: _outside.update(json.loads(os.environ[OUTSIDE]))
+        elif not any(ELSEWHERE.fullmatch(name) for name in os.environ): _outside_values(Path.cwd())
+    except (AskGit, OSError, ValueError, subprocess.SubprocessError): pass
+    os.environ[OUTSIDE] = json.dumps(_outside)

@@ -1,5 +1,6 @@
 """VERIFY-LITE-001 AC-07: what a V1 answers without Git is what the real Git answers. Needs the real Git, so V2, V3 and the CI run it."""
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -290,6 +291,9 @@ class QuickGitTests(unittest.TestCase):
             for value, used in (("1", True), ("0", False), ("", False)):
                 with patch.dict(os.environ, {quick_git.FLAG: value}): quick_git.install()
                 self.assertIs(subprocess.run is quick_git.run, used); subprocess.run = quick_git.real_run
+            told = json.dumps({"some files": ["true"]})  # by the process that started this one: nothing is asked again
+            with patch.dict(os.environ, {quick_git.FLAG: "1", quick_git.OUTSIDE: told}), patch.dict(quick_git._outside, clear=True), patch.object(quick_git, "real_run", side_effect=AssertionError):
+                quick_git.install(); self.assertEqual(quick_git._outside, {"some files": ["true"]})
 
 
 class PreparationTests(unittest.TestCase):
@@ -315,7 +319,7 @@ class PreparationTests(unittest.TestCase):
             commit_fixture(root, ("user.name", "Offline"), ("user.email", "offline@example.invalid"), branch="main", message="made for this test")
             self.assertEqual((git(root, "diff-files"), git(root, "status", "--porcelain")), (b"", b"")); git(root, "fsck", "--strict")  # the times are right before `status` may correct them
             made.append((git(root, "rev-parse", "HEAD", "HEAD^{tree}"), git(root, "config", "--local", "--list"), git(root, "symbolic-ref", "HEAD")))
-        self.assertEqual(*made)
+        self.assertEqual(*made); self.assertIn(b"user.name=Offline\nuser.email=offline@example.invalid\n", made[0][1])
         write("a.txt", b"two\n")(self.temp / "copy"); git(self.temp / "copy", "commit", "-qam", "2")
         self.assertEqual(git(self.temp / "first", "rev-parse", "HEAD", "HEAD^{tree}"), made[0][0])
         other = self.temp / "other"; other.mkdir(); write("a.txt", b"other\n")(other)

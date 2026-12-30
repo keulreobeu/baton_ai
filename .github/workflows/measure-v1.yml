@@ -12,8 +12,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        temp: [full]
-        python: ['3.11', '3.12']
+        include:
+          - {temp: full, python: '3.11'}
+          - {temp: full, python: '3.12'}
+          - {temp: 'C:/t', python: '3.12'}
     defaults:
       run:
         shell: bash
