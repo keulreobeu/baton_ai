@@ -22,7 +22,7 @@
 
 ## 승인함 알림
 
-[TASK-NOTIFY-001](TASK-NOTIFY-001.md) in_progress. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. 사용자 PC 확인이 남았다.
+[TASK-NOTIFY-001](TASK-NOTIFY-001.md) verified. 새로 결정할 일을 Windows 알림으로 한 번 알린다. 기본은 꺼짐이며 `baton notify --enable`로 켠다. Windows CI와 사용자 PC 확인을 마쳤다.
 
 ## 세 공급자 직접 실행과 순차 전환
 
@@ -46,7 +46,7 @@
 
 ## 구현 전 문서 검토 상한과 V1 나눠 돌리기
 
-[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고, 그 뒤의 Windows CI와 PC 재측정이 남았다.
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고 느린 git 테스트는 검토 전에 대표 14개만 돌린다(나머지는 승인 전). 그 뒤의 Windows CI와 PC 재측정이 남았다.
 
 ## 다음 Task 모델 라우팅
 
