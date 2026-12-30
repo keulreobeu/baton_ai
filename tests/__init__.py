@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from pathlib import Path
 import tempfile
 
@@ -13,3 +14,23 @@ except ImportError:
 else:
     real_vault_path = credential_registry.vault_path
     credential_registry.vault_path = lambda: Path(tempfile.gettempdir()) / "baton-tests-without-a-vault/credentials.sqlite3"
+
+# A commit waits until the disk itself has the data, which takes most of the suite's time on Windows. That wait only
+# matters after a power cut, which no test can cause, so databases that a test process opens skip it. Transactions,
+# locks and what other processes see stay the same. The product's own setting is not touched.
+real_connect = sqlite3.connect
+
+
+def connect_without_disk_wait(*args, **kwargs):
+    connection = real_connect(*args, **kwargs)
+    try:
+        wait = connection.execute("PRAGMA busy_timeout").fetchone()[0]
+        try:
+            connection.execute("PRAGMA busy_timeout=0")
+            connection.execute("PRAGMA synchronous=OFF")
+        finally: connection.execute(f"PRAGMA busy_timeout={wait}")
+    except sqlite3.Error: pass  # locked, broken or not a database: the code under test meets that itself
+    return connection
+
+
+sqlite3.connect = connect_without_disk_wait

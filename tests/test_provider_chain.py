@@ -20,6 +20,7 @@ from baton.managed_cli import main
 from baton.observability import normalize_usage
 from baton.orchestrator import Orchestrator
 from baton.subscription import CLAUDE, CODEX, billing_findings, login_status, policy_findings, preflight, strip_env
+from tests.repository import commit_fixture
 
 FAKE = r'''import json, os, sys
 from pathlib import Path
@@ -379,12 +380,10 @@ class SubscriptionTests(Base):
 class ProviderChainTests(Base):
     def setUp(self):
         super().setUp()
-        git(self.root, "init"); git(self.root, "config", "user.email", "offline@example.invalid")
-        git(self.root, "config", "user.name", "Offline test")
         (self.root / "tests").mkdir()
         (self.root / "tests/test_value.py").write_text("import unittest\nclass V(unittest.TestCase):\n def test_v(self): pass\n", encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
-        git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        commit_fixture(self.root, ("user.email", "offline@example.invalid"), ("user.name", "Offline test"))
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         self.count = 0
 

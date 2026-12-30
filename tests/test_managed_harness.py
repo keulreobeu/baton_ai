@@ -20,6 +20,7 @@ from baton.isolation import git, pack_context, snapshot
 from baton.managed import ManagedStore
 from baton.managed_cli import main
 from baton.orchestrator import Orchestrator
+from tests.repository import commit_fixture
 
 
 class Provider:
@@ -975,13 +976,10 @@ class ManagedHarnessTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        git(self.root, "init")
-        git(self.root, "config", "user.email", "offline@example.invalid")
-        git(self.root, "config", "user.name", "Offline test")
         (self.root / "tests").mkdir()
         (self.root / "tests/test_value.py").write_text("import unittest\nclass ValueTest(unittest.TestCase):\n def test_value(self): self.assertTrue(True)\n", encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\nignored/\n", encoding="utf-8")
-        git(self.root, "add", "."); git(self.root, "commit", "-m", "offline fixture")
+        commit_fixture(self.root, ("user.email", "offline@example.invalid"), ("user.name", "Offline test"))
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         self.body = {"task_id": "TASK-ONE", "objective": "Offline acceptance fixture", "scope": {"allowed_paths": ["tests"], "forbidden_paths": []},
                      "acceptance_criteria": ["AC1"], "validation": [{"argv": ["python", "-m", "unittest", "discover", "-s", "tests"], "acs": ["AC1"]}],
