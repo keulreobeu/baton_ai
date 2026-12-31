@@ -2,11 +2,13 @@
 
 ## 악성 스킬 막기
 
-[TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) in_progress. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. 독립 검토, Windows CI, 병합 결정이 남았다.
+[TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) verified. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. PR 61로 병합했다.
+
+[TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) in_progress. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. Windows CI와 병합 결정이 남았다.
 
 ## 라운지의 리서치 모드
 
-[TASK-RESEARCH-001](TASK-RESEARCH-001.md) in_progress. 새 세션에서 `리서치`를 고르면 AI가 demolab의 조사 스킬을 읽고 출처가 달린 보고서를 쓴다. Windows CI와 병합 결정이 남았다.
+[TASK-RESEARCH-001](TASK-RESEARCH-001.md) verified. 새 세션에서 `리서치`를 고르면 AI가 demolab의 조사 스킬을 읽고 출처가 달린 보고서를 쓴다. PR 60으로 병합했다.
 
 ## 공개 리뷰를 조사해 배정에 반영하기
 
@@ -48,7 +50,7 @@
 
 ## 실제 작업에서 나온 불편 고치기
 
-[TASK-REALWORK-003](TASK-REALWORK-003.md) in_progress. 실행할 수 없는 요청을 등록할 때 거절하고, 관련 테스트만으로 교차 검토를 다시 받고, worker가 막힌 작업을 종료 코드로 알린다. Windows CI가 남았다.
+[TASK-REALWORK-003](TASK-REALWORK-003.md) verified. 실행할 수 없는 요청을 등록할 때 거절하고, 관련 테스트만으로 교차 검토를 다시 받고, worker가 막힌 작업을 종료 코드로 알린다. PR 49로 병합했다.
 
 ## AI 자동 선택의 첫 실제 작업
 

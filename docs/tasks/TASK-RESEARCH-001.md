@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-RESEARCH-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/RESEARCH-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/research.py", "src/baton/research_skills", "src/baton/lounge
 acs = ["RESEARCH-001-AC-01", "RESEARCH-001-AC-02", "RESEARCH-001-AC-03"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52934567361 (pull_request, headSha a9d1dae): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1639
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-RESEARCH-001.md"
 acs = ["RESEARCH-001-AC-01", "RESEARCH-001-AC-02", "RESEARCH-001-AC-03"]
 ```

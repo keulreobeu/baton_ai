@@ -160,7 +160,7 @@
     clear();
     $("skills-title").textContent = project ? project.name + " 스킬" : "스킬";
     if (!project) { say("먼저 프로젝트를 고르세요."); return; }
-    say("스킬을 확인하는 중입니다…");
+    say("스킬을 확인하는 중입니다… 처음 열 때는 승인하지 않은 스킬을 모두 검사하느라 시간이 걸릴 수 있습니다.");
     const result = await call("GET", base(project) + "/skills");
     if (lounge.stopped()) return;
     if (!result.ok) { failed(result); return; }

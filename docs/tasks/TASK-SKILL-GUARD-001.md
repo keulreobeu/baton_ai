@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-SKILL-GUARD-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/SKILL-GUARD-001.md"]
@@ -13,8 +13,13 @@ scope = ["src/baton/skills.py", "src/baton/skill_rules.py", "src/baton/skills_cl
 acs = ["SKILL-GUARD-001-AC-01", "SKILL-GUARD-001-AC-02", "SKILL-GUARD-001-AC-03", "SKILL-GUARD-001-AC-04", "SKILL-GUARD-001-AC-05", "SKILL-GUARD-001-AC-06", "SKILL-GUARD-001-AC-07", "SKILL-GUARD-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52963204834 (pull_request, headSha cb8762a): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1721
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-SKILL-GUARD-001.md"
 acs = ["SKILL-GUARD-001-AC-01", "SKILL-GUARD-001-AC-02", "SKILL-GUARD-001-AC-03", "SKILL-GUARD-001-AC-04", "SKILL-GUARD-001-AC-05", "SKILL-GUARD-001-AC-06", "SKILL-GUARD-001-AC-07", "SKILL-GUARD-001-AC-08"]
 
@@ -64,6 +69,7 @@ PR의 Codex 검토는 `baton skills register`가 알리는 항목을 보이지 �
 
 ## 확인한 것
 
+- `cb8762a`가 Windows 전체 시험을 통과해 2026-12-31 22:19(KST) 사용자가 카드에서 고른 대로 PR 61을 main에 병합하고(`6efff03`) 사용자 PC의 라운지를 업데이트했다.
 - `5b39b15`는 Windows 전체 시험을 통과했다(CI run 52961790202, Python 3.11과 3.12).
 - Linux 전체 시험의 실패 61개(라운지 실행 아이콘과 알림이 대부분)는 바꾸기 전 `24ac870`에서도 똑같이 실패한다. Windows에서만 도는 기능이다.
 - 공개 저장소 `google-gemini/demolab`에서 `deep-research`를 실제로 받아 검사했다. 막은 항목이 없었다.

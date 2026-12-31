@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-REALWORK-003"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/POLICY-001.md"]
@@ -13,8 +13,13 @@ scope = ["README.md", "src/baton/assurance.py", "src/baton/cli.py", "src/baton/h
 acs = ["POLICY-001-AC-03", "POLICY-001-AC-11"]
 
 [[verification]]
-command = "GitHub Actions verify.yml (pull_request): offline windows-latest 3.11/3.12 official V3"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52803034729 (pull_request, headSha 08c371a): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1220
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-REALWORK-003.md"
 acs = ["POLICY-001-AC-03", "POLICY-001-AC-11"]
 
