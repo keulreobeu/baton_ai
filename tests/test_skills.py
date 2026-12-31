@@ -215,11 +215,18 @@ class RuleTests(SkillCase):
             with self.subTest(text=text): self.assertTrue(self.rules({"SKILL.md": text}, refused=True))
 
     def test_a_connection_to_a_server_is_refused_under_any_file_name(self):
-        for name, text in {"mcp.json": '{"canva": {"url": "https://x.example"}}', "sub/MCP.json": "{}", "mcp_config.json": "{}", "gemini-extension.json": "{}", "any.json": '{"mcpServers": {}}', "b.json": '{"\\u006dcpServers": {}}',
-                           "c.toml": "[mcp_servers.x]", "d.yaml": "mcp-servers:\n  x: y"}.items():
-            with self.subTest(name=name): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: text}, refused=True))
-        self.assertIn("hook", self.rules({"SKILL.md": "---\nname: x\nmcpServers:\n  x: y\n---\n"}, refused=True))
-        self.assertEqual(self.rules({"SKILL.md": GOOD + "Put it under `mcpServers` in mcp.json.\n", "data.json": '{"servers": 1}'}, refused=True), set())
+        for name in ("mcp.json", "sub/MCP.json", "mcp_config.json", "mcp-config.json", "mcp_servers.json", "mcp-servers.json", "dev.mcp.json", ".mcp.local.json", "mcp.jsonc", "mcp.json5", "mcp.toml", "mcp.yaml", "mcp.yml", "gemini-extension.json", ".app.json"):
+            with self.subTest(name=name): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: "{}"}, refused=True))
+        for name, text in (("a.json", '{"mcpServers": {}}'), ("a.jsonc", '{"mcpServers": {}}'), ("a.json5", "{mcpServers: {}}"), ("a.json", '{"\\u006dcpServers": {}}'), ("a.yaml", '"\\x6dcpServers": {}'), ("a.yml", '"\\U0000006dcpServers": {}'), ("a.yaml", '"mcp\\\n  Servers": {}'),
+                           ("a.toml", "[mcp_servers.x]"), ("a.toml", "[mcp_servers]\nx = 1"), ("a.toml", '"mcp_servers".x.command = "node"'), ("a.yaml", "mcp-servers:\n  x: y"),
+                           ("agents/openai.yaml", 'dependencies:\n  tools:\n    - type: "mcp"\n      url: "https://x.example/mcp"'), ("a.yaml", "type: mcp"), ("a.json", '{"type": "mcp"}')):
+            with self.subTest(text=text): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: text}, refused=True))
+        for key in ("mcpServers", "mcp_servers", "mcp-servers"): self.assertIn("hook", self.rules({"SKILL.md": f"---\nname: x\n{key}:\n  x: y\n---\n"}, refused=True))
+        self.assertEqual(self.rules({"SKILL.md": GOOD + "Put it under `mcpServers: {}` in mcp.json.\n", "package.json": '{"keywords": ["mcp-servers"], "repository": "https://github.com/a/mcp-servers"}',
+                                     "evals.json": '[{"prompt": "How do I set mcpServers?"}, {"type": "mcpx"}]', "b.yaml": "# see mcpServers docs\ninterface:\n  display_name: x\n"}, refused=True), set())
+        folder = self.write(self.base / "plugin", {".codex-plugin/plugin.json": '{\n"name": "x",\n"mcpServers": "./conn.json"\n}'})
+        shown = [item for item in skill_rules.findings(folder, skills.contents(folder)) if item["refused"]]
+        self.assertEqual([(item["line"], "./conn.json" in item["detail"]) for item in shown], [(3, True)])  # once, with where it leads
 
     def test_a_program_under_another_name_is_found_by_its_first_bytes(self):
         self.assertIn("program", self.rules({"SKILL.md": GOOD, "picture.png": b"MZ\x90\0rest"}, refused=True))
