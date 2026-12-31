@@ -173,6 +173,13 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
     s = routes.add_parser("preview", help=_HELP["routing preview"]); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
+    s = routes.add_parser("notes", help="Show the model cards made from public reviews, and check or take over a draft.")
+    s.add_argument("--draft", help="Another draft file than the one the lounge's survey session writes.")
+    s.add_argument("--accept", metavar="SHA256", help="Take over exactly the draft that was shown.")
+    s = routes.add_parser("rate", help="Note how one model did for you in one role; it counts more than reviews.")
+    s.add_argument("--role", required=True); s.add_argument("--model", required=True, help='"PROVIDER MODEL-ID EFFORT"')
+    s.add_argument("--verdict", required=True, choices=("good", "bad")); s.add_argument("--note", required=True)
+    routes.add_parser("suggest", help="Show the table changes that cards, ratings and finished runs speak for; the table is not changed.")
     task_commands = ("run", "report", "pause", "cancel", "resume", "retry", "approve", "provider", "priority", "validate")
     for name in task_commands:
         s = sub.add_parser(name, help=_HELP[name])
@@ -265,7 +272,14 @@ def main(argv=None, *, workspace=None):
             # Per-user ledger (BATON_HOME): usage windows belong to the account, not the workspace.
             from .quota_window_cli import run as quota_run
             return quota_run(args)
-        if args.command == "routing" and args.routing_command != "report":
+        if args.command == "routing" and args.routing_command in {"notes", "rate"}:
+            from . import model_notes
+            if args.routing_command == "rate": result = model_notes.rate(root, args.role, args.model, args.verdict, args.note)
+            elif args.accept: result = model_notes.accept(root, args.accept, args.draft)
+            else: result = model_notes.overview(root, args.draft)
+            print(encode(result))
+            return 0
+        if args.command == "routing" and args.routing_command not in {"report", "suggest"}:
             from .routing import is_local, resolve, resolve_local, routing_intent, show
             if args.routing_command == "show":
                 print(encode(show(root, args.provider, args.preset, args.plan)))
@@ -365,7 +379,8 @@ def main(argv=None, *, workspace=None):
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
         elif args.command == "routing":
             from .ladder import report
-            result = report(store)
+            from .model_notes import suggest
+            result = report(store) if args.routing_command == "report" else suggest(root, store)
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
         elif args.command == "inbox":

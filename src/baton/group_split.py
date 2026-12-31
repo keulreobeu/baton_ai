@@ -14,6 +14,7 @@ from .contracts import HarnessError
 from .execution import RunRequest
 from .isolation import git, snapshot
 from .providers import REFUSED, check_provider
+from .model_notes import weak_points
 from .routing import check_local, resolve_local
 
 MOVE_ON = {"quota", "quota_exhausted", "auth", "not_installed"}
@@ -49,6 +50,7 @@ def _prompt(body, row, rows, root):
     name = row["id"]
     done = groups.collected(row); final = row["result"]["final"]
     roles = {name: role["label"] for name, role in groups._roles(root).items()}
+    weak = weak_points(root, roles, body["routing"])
     kept = [{"name": groups.short(r["task"]), "criteria": r["task"]["acceptance_criteria"], "files": done[r["id"]]["files"][:50]} for r in rows if r["id"] in done]
     count = f"2 to {groups.MAX_TASKS}" if not kept else f"1 to {groups.MAX_TASKS - len(kept)}"
     parts = ["You split one goal into Tasks for other AIs. This is a read-only job: do not edit files, run commands or use git. Read the workspace to choose the paths and the tests.",
@@ -56,7 +58,8 @@ def _prompt(body, row, rows, root):
              "Acceptance criteria of the goal: " + json.dumps(body["acceptance_criteria"], ensure_ascii=False),
              "Allowed paths: " + json.dumps(body["scope"]["allowed_paths"], ensure_ascii=False), "Forbidden paths: " + json.dumps(body["scope"]["forbidden_paths"], ensure_ascii=False),
              "Checks that a person will run on the whole at the end, which nobody can change: " + json.dumps([check["argv"] for check in body["validation"]], ensure_ascii=False),
-             "Roles: " + json.dumps(roles, ensure_ascii=False)]
+             "Roles: " + json.dumps(roles, ensure_ascii=False),
+             *(["Weak points that reviews report about the AI each role gets. Use them only to write clearer objectives and checks: " + json.dumps(weak, ensure_ascii=False)] if weak else [])]
     if row["result"]["base"]:
         left = [{"name": groups.short(r["task"]), "objective": r["task"]["objective"], "state": r["state"],
                  "reason": (row["result"]["stops"].get(r["id"]) or {}).get("reason") or r["result"].get("reason"), **_failure(r)} for r in rows if r["id"] not in done]

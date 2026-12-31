@@ -94,6 +94,7 @@ schema = 1
 - 모든 단계의 조합을 `approved`에 적어야 등록된다. AI가 둘 이상이면 `continue_partial: true`도 필요하다.
 - `assurance`가 `standard`나 `strict`이거나 `reviewer`를 적으면, 어느 단계에도 없는 AI 가운데 승인되고 지원되는 검토자를 등록할 때 고정한다.
 - `baton routing preview`가 모든 단계와 검토자를 보여 준다. `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 주며 이 표를 고치지 않는다.
+- `baton routing suggest`는 사람이 받아들인 모델 조사 카드와 직접 남긴 평가를 이 표와 비교해 넣을 줄을 보여 준다. 카드 초안은 `baton routing notes`로 확인하고 받아들인다. 이 명령도 이 표를 고치지 않는다.
 
 ```json
 "execution": {

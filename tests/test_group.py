@@ -1,6 +1,7 @@
 """PARALLEL-001 AC-01 to AC-03 and AC-06 to AC-13: groups of Tasks. Fake providers in one process; no model is called."""
 from contextlib import redirect_stdout
 from copy import deepcopy
+from datetime import date
 import io
 import json
 import shutil
@@ -517,6 +518,18 @@ class GroupTests(test_ladder.LadderTests):
         first, second = (request for _, _, request in self.log)
         self.assertEqual((first.sandbox, first.review), ("read-only", True)); self.assertIn("plan_field_not_allowed (b: model)", second.context); self.assertEqual(self.store.tasks(), [])
         self.say("accept_plan"); self.assertEqual(self.work()["reason"], "group_review_required")
+
+    def test_the_lead_hears_the_weak_points_of_the_ai_a_role_gets(self):
+        from baton import model_notes
+        role = item("a")["role"]
+        self.lead([item("a"), item("b")])
+        with patch.object(model_notes, "_exact", lambda *_: ({"provider": "codex", "model": "sol-1", "effort": "medium"},)):
+            model_notes._save(self.root, {"ratings": [], "cards": [{
+                "provider": "codex", "model": "sol-1", "effort": "medium", "role": role, "version": "Sol 1", "researched": date.today().isoformat(), "strengths": [],
+                "weaknesses": ["leaves tests out"], "counter": "none found",
+                "sources": [{"url": "https://example.com/a", "origin": "a", "kind": "opinion", "version": "Sol 1", "says": "for", "note": "x"}]}]})
+            self.create(); shown = self.work()
+        self.assertEqual(shown["reason"], "group_plan_ready"); self.assertIn('["leaves tests out"]', self.log[0][2].context)
 
     def test_a_list_refused_twice_or_a_lead_that_writes_goes_to_a_person(self):
         self.lead([item("a")], "Here you are."); self.create(); shown = self.work()

@@ -14,19 +14,22 @@ from .contracts import HarnessError, safe
 from .lounge_projects import is_link
 from .lounge_setup import SetupError, _canonical, _target
 from .lounge_work import is_running
+from .model_notes import research_guide
 from .providers import PROVIDERS, REFUSED, check_provider
 from .routing import EFFORTS, MODEL, _floating_model, _support, show
 from .subscription import claude_project_findings, strip_env
 
 AIS = ("codex", "claude", "antigravity")
-PURPOSES = {"new": "새 대화", "continue": "이어서 작업", "investigate": "원인 조사", "decide": "내 결정 전달"}
+PURPOSES = {"new": "새 대화", "models": "모델 조사", "continue": "이어서 작업", "investigate": "원인 조사", "decide": "내 결정 전달"}
 GOALS = {
+    "models": "사용자가 적은 모델과 일의 종류를 웹에서 조사해 모델 조사 카드의 초안을 쓴다.",
     "new": "사용자의 메모를 읽고 그 일을 함께 시작한다.",
     "continue": "이 작업을 멈춘 곳부터 이어서 한다. 허용된 경로만 고친다. 파일을 고치면 앞의 테스트와 검토 결과는 더 이상 맞지 않으니, 끝난 뒤 사용자에게 다시 검증하라고 알린다.",
     "investigate": "왜 멈췄는지 원인을 찾아 설명하고 고칠 방법을 제안한다. 사용자가 부탁하기 전에는 파일을 고치지 않는다.",
     "decide": "사용자의 결정을 읽고 다음에 할 일을 정리한다. 파일을 고치기 전에 사용자에게 확인한다.",
 }
 FOLDER = ".local_runtime/lounge-handoff"
+WITHOUT_TASK = ("new", "models")
 ROLE = "implement-local"  # the routing role whose choice fills in the model and the effort
 MEMO_LIMIT = 4000
 
@@ -46,7 +49,7 @@ def _bullets(values) -> str:
     return "\n".join(f"- {value}" for value in values) or "- 없음"
 
 
-def handoff(purpose: str, row: dict | None, item: dict | None, memo: str) -> str:
+def handoff(purpose: str, row: dict | None, item: dict | None, memo: str, guide: str = "") -> str:
     """What the AI reads first. Only facts BATON recorded and the person's own note."""
     lines = [f"# BATON 라운지 인계: {PURPOSES[purpose]}", "", f"목적: {GOALS[purpose]}"]
     if row is not None:
@@ -64,7 +67,7 @@ def handoff(purpose: str, row: dict | None, item: dict | None, memo: str) -> str
                   "", "바뀐 파일:", _bullets(files) if files is not None else "- 알 수 없음",
                   "", "검사 결과:", _bullets(f"{' '.join(c.get('argv') or [])}: 종료 코드 {c.get('exit_code')}" for c in checks if isinstance(c, dict)),
                   "", "검토 지적:", _bullets(findings)]
-    lines += ["", "## 사용자의 메모", "", memo or "없음", "",
+    lines += ["", "## 사용자의 메모", "", memo or "없음", "", *([guide, ""] if guide else []),
               "이 파일은 라운지가 만든 기록이다. 병합, push, 비밀값 읽기는 하지 않는다. 작업의 승인은 사용자가 보고함에서 한다.", ""]
     return "\n".join(lines)
 
@@ -105,14 +108,14 @@ class SessionOpener:
         ai, purpose = body.get("ai"), body.get("purpose", "new")
         model, effort, task, memo = (body.get(key) or None for key in ("model", "effort", "task", "memo"))
         if (ai not in AIS or purpose not in PURPOSES or any(v is not None and not isinstance(v, str) for v in (model, effort, task, memo))
-                or (purpose == "new") != (task is None)):
+                or (purpose in WITHOUT_TASK) != (task is None)):
             raise SetupError("session_invalid", 400)
         if model and (not MODEL.fullmatch(model) or model.startswith("-")) or effort and effort not in PROVIDERS[ai].efforts:
             raise SetupError("session_model_invalid", 400)
         memo = (memo or "").strip()
         if len(memo) > MEMO_LIMIT:
             raise SetupError("session_memo_too_long", 400)
-        if purpose == "decide" and not memo:
+        if purpose in ("decide", "models") and not memo:
             raise SetupError("session_memo_required", 400)
         try:
             safe(memo)
@@ -129,7 +132,7 @@ class SessionOpener:
                 if tree is None or not tree.is_dir():
                     raise SetupError("session_no_workspace", 409)
                 cwd = tree
-        text = handoff(purpose, row, item, memo) if task or memo else None
+        text = handoff(purpose, row, item, memo, research_guide(root) if purpose == "models" else "") if task or memo else None
         name = f"{task or 'new'}-{_canonical({'text': text, 'ai': ai})[:12]}.md" if text else None
         # Always in the project: any file in a Task's own folder, even an ignored one, would make its evidence stale.
         shown = f"{FOLDER}/{name}" if cwd == root else str(root / FOLDER / f"{name}")
