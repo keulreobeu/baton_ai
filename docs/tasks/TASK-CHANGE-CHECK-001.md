@@ -19,8 +19,8 @@ evidence = "docs/tasks/TASK-CHANGE-CHECK-001.md"
 acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [independent_review]
-result = "not_run"
-evidence = "docs/tasks/TASK-CHANGE-CHECK-001.md"
+result = "passed"
+evidence = "docs/tasks/TASK-CHANGE-CHECK-001.md#독립-검토"
 ```
 
 2026-12-31(KST) 사용자가 카드에서 "세 겹 모두 만들기"를 골랐다. 이 Task는 앞의 두 겹이다. 셋째 겹인 쓰기 제한 실행은 PC에서 시험한 뒤 별도 Task로 한다. 착수 base는 `e60c4d5`다.
@@ -70,6 +70,21 @@ Route A, L3. AI의 변경을 받아들이는 안전 검사와 테스트를 돌�
 | P2 검증한 뒤 실행 권한만 바꾸면 그대로 커밋됨 | 남김. 내용은 들어오지 않고 Windows에는 없는 표시다. Spec에 적음 |
 | P3 대체 객체로 속이는 커밋, 묶음에 남는 이전 이유 | 고침. 계획을 나누는 중인 묶음의 표시는 남김 |
 
+네 번째 검토(`130b722`, 세 번째의 수정만)는 PASS_WITH_FINDINGS이고 병합 전에 고칠 것은 없었다. 가짜 커밋 7가지가 모두 거부됐고, 중단된 승인의
+복구 8가지가 모두 끝까지 갔다. 자동 커밋에서 가짜 브랜치가 막을 때 이유가 `git_operation_failed`로만 보이는 것을 남겼다(P3).
+
+## 쓰기 제한 실행의 시험 (다음 Task의 재료)
+
+2026-12-31 사용자 PC(Windows 26300.10251, codex-cli 0.180.0)에서 모델 호출 없이 `codex sandbox`로 명령만 돌려 봤다.
+
+| 방법 | 폴더 밖 쓰기 | `.git` 쓰기 | 네트워크 | 시작 시간 | 테스트 21개 |
+|---|---|---|---|---|---|
+| 제한 없음 | 됨 | 됨 | 됨 | 0.03초 | 21개 통과, 7.6초 |
+| `mxc` | 막힘(자식 프로세스 포함) | 막힘 | 막힘 | 0.23초 | 20개 통과, 9.1초. 폴더 링크를 만드는 시험 1개는 실패 |
+| `unelevated` | 막힘 | 막힘 | 됨 | 0.18초 | 임시 폴더에 접근하지 못해 대부분 실패, 권한 항목이 남음 |
+
+`mxc`가 후보다. 폴더 밖 읽기는 막지 않는다.
+
 ## 남은 일
 
-고친 부분의 재검토, Windows 전체 테스트, 사용자 PC의 V1·V2·V3 시간 전후 비교.
+Windows 전체 테스트, 사용자 PC의 V1·V2·V3 시간 전후 비교.
