@@ -1551,11 +1551,33 @@ def _same_dir(a, b) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def _remove_when_closed(directory, seconds: float = 30.0) -> None:
+    """Windows keeps a started pythonw.exe locked until its process has ended. One that stays is still an error."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return directory.cleanup()
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+        time.sleep(0.2)
+
+
+class RemoveWhenClosedTests(unittest.TestCase):
+    def test_a_late_process_is_waited_for_and_one_that_stays_is_an_error(self):
+        late = mock.Mock(**{"cleanup.side_effect": [PermissionError(), PermissionError(), None]})
+        _remove_when_closed(late)
+        self.assertEqual(late.cleanup.call_count, 3)
+        with self.assertRaises(PermissionError):
+            _remove_when_closed(mock.Mock(**{"cleanup.side_effect": PermissionError()}), seconds=0.3)
+
+
+
 class ShortcutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._dir = tempfile.TemporaryDirectory(prefix="lounge-user-")
-        cls.addClassCleanup(cls._dir.cleanup)
+        cls.addClassCleanup(_remove_when_closed, cls._dir)
         cls.tmp = Path(cls._dir.name)
         cls.user = cls.tmp / "임시 사용자"
         cls.desktop = cls.user / "바탕 화면"
