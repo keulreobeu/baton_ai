@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>BATON 라운지</title>
+<link rel="stylesheet" href="/static/lounge.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">BATON 라운지</div>
+  <div class="current" id="current" aria-live="polite">
+    <span class="current-name" id="current-name">선택한 프로젝트 없음</span>
+    <span class="current-path" id="current-path"></span>
+  </div>
+  <div class="actions">
+    <button type="button" id="end-session" class="quiet" hidden>이 탭 연결 끝내기</button>
+    <button type="button" id="stop-lounge" class="danger" hidden>라운지 종료</button>
+  </div>
+  <nav id="menu" class="menu" aria-label="주 메뉴" hidden>
+    <button type="button" id="menu-home">홈</button>
+    <button type="button" id="menu-report">보고함</button>
+    <button type="button" id="menu-tasks">작업 맡기기</button>
+    <button type="button" id="menu-session">새 세션</button>
+    <button type="button" id="menu-settings">설정</button>
+    <button type="button" id="menu-keys">키 관리</button>
+  </nav>
+</header>
+<main>
+  <section id="reopen" class="notice" hidden>
+    <h1>라운지에 다시 들어가려면</h1>
+    <p>바탕 화면의 BATON 라운지 아이콘으로 다시 열기. 라운지에는 별도 계정이나 비밀번호가 없습니다.</p>
+  </section>
+  <section id="app" hidden>
+    <p id="message" class="message" role="status"></p>
+    <div id="view-home" hidden>
+      <h1 id="home-title">홈</h1>
+      <div id="home-projects" class="cards"></div>
+      <p id="home-empty" class="muted" hidden>연결한 프로젝트가 없습니다. 설정에서 기존 Git 작업 폴더를 등록하세요.</p>
+      <div class="row"><button type="button" id="home-refresh">새로 고침</button><button type="button" id="home-connect">프로젝트 연결</button></div>
+    </div>
+    <div id="view-report" hidden>
+      <h1 id="report-title">보고함</h1>
+      <form id="name-form" class="panel" hidden>
+        <label for="answer-name">답을 기록할 이름 (영문, 숫자, -, _)</label>
+        <div class="row"><input id="answer-name" autocomplete="off" spellcheck="false" maxlength="100"><button type="submit">저장</button></div>
+      </form>
+      <div class="row"><button type="button" id="summary-preview">AI로 요약</button></div>
+      <div class="panel" id="summary-plan" hidden>
+        <h2 id="summary-title"></h2>
+        <pre id="summary-prompt" class="settings"></pre>
+        <div class="row"><button type="button" id="summary-send" class="primary">Claude에 한 번 보내기</button><button type="button" id="summary-cancel">닫기</button></div>
+      </div>
+      <div id="report-items" class="cards"></div>
+      <h2>전체 작업</h2>
+      <ul id="report-tasks" class="requests"></ul>
+      <div class="row"><button type="button" id="report-refresh">새로 고침</button></div>
+    </div>
+    <div id="view-tasks" hidden>
+      <h1>작업 맡기기</h1>
+      <div class="panel">
+        <p id="task-about"></p>
+        <div class="fields">
+          <label for="task-prompt">할 일</label><select id="task-prompt"></select>
+        </div>
+        <textarea id="task-goal" rows="4" aria-label="목표 직접 쓰기" placeholder="무엇을 바꿀지, 무엇은 그대로 둘지 적으세요"></textarea>
+        <label for="task-paths">바꿔도 되는 파일이나 폴더 (한 줄에 하나)</label>
+        <textarea id="task-paths" rows="2" spellcheck="false" placeholder="src/app.py"></textarea>
+        <label for="task-checks">끝난 뒤 돌릴 검사 (한 줄에 하나)</label>
+        <textarea id="task-checks" rows="2" spellcheck="false" placeholder="python -m unittest tests.test_app"></textarea>
+        <div class="fields">
+          <label for="task-author">맡을 AI</label><select id="task-author"></select>
+          <label for="task-reviewer">검토할 AI</label><select id="task-reviewer"></select>
+          <label for="task-assurance">검증 강도</label><select id="task-assurance"></select>
+        </div>
+        <div class="row"><button type="button" id="task-preview" class="primary">내용 확인</button></div>
+      </div>
+      <div class="panel" id="task-plan" hidden>
+        <h2>이대로 맡깁니다</h2>
+        <ul id="task-facts" class="facts"></ul>
+        <pre id="task-objective" class="settings"></pre>
+        <div class="row"><button type="button" id="task-add" class="primary">대기열에 올리기</button><button type="button" id="task-cancel">그만두기</button></div>
+      </div>
+      <div class="panel">
+        <h2>작업 실행</h2>
+        <p id="worker-state"></p>
+        <div class="row" id="worker-start">
+          <label for="worker-count">동시에 돌릴 수</label><select id="worker-count"></select>
+          <button type="button" id="worker-preview">작업 실행 켜기</button>
+        </div>
+        <div id="worker-plan" class="confirm" hidden>
+          <ul id="worker-facts" class="facts"></ul>
+          <div class="row"><button type="button" id="worker-open" class="primary">새 창에서 켜기</button><button type="button" id="worker-cancel">그만두기</button></div>
+        </div>
+      </div>
+    </div>
+    <div id="view-session" hidden>
+      <h1>새 세션</h1>
+      <div class="panel">
+        <p id="session-about"></p>
+        <div class="fields">
+          <label for="session-purpose">목적</label><select id="session-purpose"></select>
+          <label for="session-ai">AI</label><select id="session-ai"></select>
+          <label for="session-model">모델</label><select id="session-model"></select>
+          <label for="session-effort">사고 수준</label><select id="session-effort"></select>
+        </div>
+        <label for="session-memo">메모 (선택, AI가 먼저 읽습니다)</label>
+        <textarea id="session-memo" rows="4" maxlength="4000"></textarea>
+        <div class="row"><button type="button" id="session-preview" class="primary">내용 확인</button><button type="button" id="session-detach" hidden>작업과 연결 끊기</button></div>
+      </div>
+      <div class="panel" id="session-plan" hidden>
+        <h2>이렇게 엽니다</h2>
+        <ul id="session-facts" class="facts"></ul>
+        <pre id="session-handoff" class="settings" hidden></pre>
+        <div class="row"><button type="button" id="session-open" class="primary">새 창으로 열기</button><button type="button" id="session-cancel">그만두기</button></div>
+      </div>
+    </div>
+    <div id="view-settings">
+    <div class="panel">
+      <h2>프로젝트</h2>
+      <ul id="projects" class="projects"></ul>
+      <p id="empty" class="muted" hidden>연결한 프로젝트가 없습니다. 기존 Git 작업 폴더를 등록하세요.</p>
+      <div id="reconnect-confirm" class="confirm" hidden>
+        <p id="reconnect-confirm-text">입력한 경로는 이 프로젝트와 다른 저장소로 보입니다. 그래도 이 프로젝트를 그 경로에 다시 연결할까요?</p>
+        <div class="row">
+          <button type="button" id="reconnect-confirm-yes" class="danger">다른 저장소로 다시 연결</button>
+          <button type="button" id="reconnect-confirm-no">취소</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel" id="detail" hidden>
+      <h2 id="detail-title"></h2>
+      <p id="detail-meta" class="muted"></p>
+      <p id="detail-readonly" class="readonly" hidden>읽기 전용 기록입니다. 이 프로젝트로 실행·설치·설정 저장은 할 수 없습니다.</p>
+      <h3>설정</h3>
+      <pre id="detail-settings" class="settings"></pre>
+      <h3>요청 기록</h3>
+      <ul id="detail-requests" class="requests"></ul>
+      <p id="detail-empty" class="muted" hidden>요청 기록이 없습니다.</p>
+      <div class="row"><button type="button" id="detail-close">닫기</button></div>
+    </div>
+    <div class="panel" id="ai-panel">
+      <h2>AI 연결</h2>
+      <p class="muted">여기 보이는 로그인은 각 공급자 CLI의 로그인입니다. 라운지 입장과 별개이며 라운지에는 계정이 없습니다. 로그인·재연결은 그 CLI에서 직접 한 뒤 다시 확인하세요. 공식 구독 로그인만 인정합니다.</p>
+      <div id="providers" class="hosts"></div>
+    </div>
+    <div class="panel" id="setup" hidden>
+      <h2 id="setup-title">프로젝트 설정</h2>
+      <p id="setup-meta" class="muted"></p>
+      <h3>운영 정책</h3>
+      <p id="policy-source" class="muted"></p>
+      <div id="policy-fields" class="fields"></div>
+      <div class="row"><button type="button" id="policy-save" hidden>정책 저장</button></div>
+      <ul id="policy-candidates" class="requests"></ul>
+      <div id="policy-designate" class="row" hidden>
+        <label for="policy-path">정책 문서(프로젝트 기준 상대 경로, .md)</label>
+        <input id="policy-path" autocomplete="off" spellcheck="false">
+        <button type="button" id="policy-designate-save">이 문서를 정본으로 지정</button>
+        <button type="button" id="policy-designate-clear" class="quiet" hidden>지정 해제</button>
+      </div>
+      <h3>작성·검토 모델 라우팅</h3>
+      <p id="routing-source" class="muted"></p>
+      <div class="row">
+        <label for="routing-provider">provider</label><select id="routing-provider"></select>
+        <label for="routing-preset">preset</label><select id="routing-preset"></select>
+        <button type="button" id="routing-save" hidden>라우팅 저장</button>
+      </div>
+      <p id="routing-next" class="muted"></p>
+      <ul id="routing-roles" class="roles"></ul>
+      <div class="row"><label for="preview-author">작성 역할</label><select id="preview-author"></select></div>
+      <label for="preview-approved">승인한 조합 (한 줄에 하나: provider 모델ID effort speed)</label>
+      <textarea id="preview-approved" rows="3" spellcheck="false"></textarea>
+      <div class="row"><button type="button" id="routing-preview">다음 신규 Task 미리보기</button></div>
+      <pre id="routing-preview-result" class="settings"></pre>
+      <div id="conflict" class="confirm" hidden>
+        <p id="conflict-text"></p>
+        <ul id="conflict-list" class="requests"></ul>
+      </div>
+    </div>
+    <div class="panel" id="install" hidden>
+      <h2>도구 설치 · baton-flow 스킬</h2>
+      <p class="muted">신뢰된 설치기(install_flow_skill.py)를 고정 인자로만 실행합니다. 호스트마다 미리보기를 보고 따로 승인합니다. 사용자가 고친 기존 설치는 바꾸지 않습니다.</p>
+      <div class="row">
+        <label><input type="checkbox" id="install-codex"> Codex</label>
+        <label><input type="checkbox" id="install-claude"> Claude</label>
+        <button type="button" id="install-preview">설치 미리보기</button>
+      </div>
+      <div id="install-plans" class="hosts"></div>
+    </div>
+    <div class="panel" id="ai-request" hidden>
+      <h2>AI에 설정 요청</h2>
+      <div class="row">
+        <label for="ai-host">AI</label><select id="ai-host"></select>
+        <label for="ai-purpose">목적</label><select id="ai-purpose"></select>
+        <button type="button" id="ai-preview">요청 미리보기</button>
+      </div>
+      <p class="muted">승인하면 BATON이 선택한 구독 CLI에 아래 요청을 한 번 보냅니다. 모델은 프로젝트 파일에 접근하지 않고 제안만 돌려주며, BATON이 제안을 검사해 승인한 파일·revision의 값만 바꾼 뒤 끝나면 실제 상태를 다시 읽습니다.</p>
+      <pre id="ai-preview-text" class="settings"></pre>
+      <div class="row"><button type="button" id="ai-approve" hidden>승인하고 요청</button></div>
+      <p id="ai-result" class="muted"></p>
+    </div>
+    <div class="panel">
+      <h2>프로젝트 등록</h2>
+      <form id="register-form">
+        <label for="register-path">작업 폴더 경로</label>
+        <div class="row">
+          <input id="register-path" name="path" autocomplete="off" spellcheck="false">
+          <button type="submit">등록</button>
+        </div>
+      </form>
+      <div class="row">
+        <button type="button" id="browse-open">폴더 찾아보기</button>
+        <span id="browse-path" class="muted"></span>
+      </div>
+      <ul id="browse-list" class="browse"></ul>
+    </div>
+    <div class="panel">
+      <h2>기본 작업 폴더</h2>
+      <form id="default-form">
+        <div class="row">
+          <input id="default-folder" name="default_folder" autocomplete="off" spellcheck="false">
+          <button type="submit">저장</button>
+        </div>
+      </form>
+    </div>
+    </div>
+  </section>
+</main>
+<script src="/static/lounge.js"></script>
+<script src="/static/words.js"></script>
+<script src="/static/lounge-work.js"></script>
+<script src="/static/lounge-session.js"></script>
+<script src="/static/lounge-tasks.js"></script>
+<script src="/static/lounge-summary.js"></script>
+</body>
+</html>

@@ -20,6 +20,9 @@ CODES = {
     "recovery_confirmation_required", "execution_budget_exhausted", "dependency_not_completed", "dependency_not_merged",
     "validation_not_ready", "approval_requires_validated_result", "related_tests_required", "changes_since_validation",
     "state_directory_must_be_local_runtime", "invalid_input_or_storage",
+    "group_not_for_baton", "group_branch_exists", "group_task_approved_with_group", "group_task_collected",
+    "plan_field_not_allowed", "plan_paths_overlap", "plan_criterion_without_task",
+    "context_outside_scope", "context_too_large", "review_requires_assurance",
 }
 
 

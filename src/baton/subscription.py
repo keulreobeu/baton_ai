@@ -79,7 +79,26 @@ def _codex_findings(data):
 
 
 def _claude_billing(env, user_home, project):
-    data = claude_settings(env, user_home)
+    return _claude_findings(claude_settings(env, user_home))
+
+
+def claude_project_findings(project):
+    """The same for the project's own settings files, which only an interactive session loads.
+
+    BATON's runs pass `--setting-sources user`. A session keeps the project's settings, so a file
+    that bills elsewhere or switches the permission questions off has to be found before it opens.
+    """
+    found = []
+    for name in ("settings.json", "settings.local.json"):
+        data = _json_object(Path(project) / ".claude" / name)
+        found += [f"project.{name}:{item}" for item in _claude_findings(data)]
+        permissions = (data or {}).get("permissions")
+        if isinstance(permissions, dict) and permissions.get("defaultMode") == "bypassPermissions":
+            found.append(f"project.{name}:settings.permissions.defaultMode")
+    return found
+
+
+def _claude_findings(data):
     if data is None:
         return ["claude_settings_unreadable"]
     settings_env = data.get("env") if isinstance(data.get("env"), dict) else {}

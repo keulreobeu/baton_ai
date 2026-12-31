@@ -25,7 +25,9 @@ REASONS = {"review_required": "승인을 기다립니다", "worker_stopped": "�
            "validation_failed": "테스트가 실패했습니다", "clean_check_failed": "새 폴더에서 테스트가 실패했습니다", "auth": "로그인이 필요합니다",
            "quota": "구독 한도에 걸렸습니다", "provider_chain_exhausted": "쓸 수 있는 AI가 없습니다", "execution_budget_exhausted": "실행 횟수나 시간을 다 썼습니다",
            "dependency_cancelled": "선행 Task가 취소됐습니다", "dependency_not_merged": "선행 Task의 병합이 필요합니다", "checkpoint": "중간 점검 지점입니다",
-           "experiment_limit": "실험 횟수를 다 썼습니다", "time_limit": "시간 상한에 닿았습니다"}
+           "experiment_limit": "실험 횟수를 다 썼습니다", "time_limit": "시간 상한에 닿았습니다",
+           "group_plan_ready": "나눈 계획의 승인을 기다립니다", "group_review_required": "모은 변경 전체의 승인을 기다립니다", "group_checks_failed": "함께 모은 상태에서 테스트가 실패했습니다",
+           "group_run_limit": "AI 실행 횟수의 상한에 닿았습니다", "auto_review_not_passed": "검토 지적이 남았습니다"}
 UNKNOWN = "확인이 필요합니다"
 
 # Windows PowerShell 5.1 reads the notice from its environment, as ASCII XML: never as part of the script.
@@ -108,7 +110,7 @@ def test():
 
 def waiting(store):
     """{key: {name, reason, mark}} of everything in the inbox; a different mark is a new decision."""
-    from . import inbox, rd
+    from . import group, inbox, rd
     found = {"task:" + item["task"]: {"name": item["task"], "reason": item["reason"], "mark": [item["state"], item["reason"], item["attempt"]]}
              for item in inbox.waiting(store)}
     experiments = rd.Experiments(store)
@@ -116,6 +118,8 @@ def waiting(store):
         name = item["experiment"]
         found["experiment:" + name] = {"name": f"{name} (실험)", "reason": item["reason"],
                                        "mark": [item["status"], item["reason"], experiments.get(name)["elapsed"]]}
+    for item in group.waiting(store):
+        found["group:" + item["group"]] = {"name": f"{item['group']} (묶음)", "reason": item["reason"], "mark": item["mark"]}
     return found
 
 

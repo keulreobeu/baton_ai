@@ -3,12 +3,23 @@
 ```toml
 kind = "task"
 id = "TASK-PARALLEL-DESIGN-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/SDD-001.md"]
 scope = ["docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md",
          "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md"]
+acs = ["SDD-001-AC-01"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 52752917455 (pull_request, headSha 60a215f): plan, offline windows-latest 3.11/3.12 official V3, gate"
+result = "passed"
+tests_run = 1211
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/tasks/TASK-PARALLEL-DESIGN-001.md"
 acs = ["SDD-001-AC-01"]
 ```
 
@@ -31,3 +42,8 @@ Route A. 새 구조이고 실행과 복구 경계에 닿는다. 기준 코드는
 - 2026-12-29 1차(Claude 하위 에이전트, 같은 모델 계열, 읽기 전용, 코드 `068efb1`, 초안 `5288103`): 승인 준비 안 됨. 차단 5건, 중요 10건, 나머지 4건을 반영했다.
   원인: 구성 Task의 개별 승인 경로, 일시 정지가 끝난 Task를 다시 실행함, 수정 뒤 검사 누락, 합치기 중 취소와 중단, 승인과 검사한 commit의 연결 누락.
   이 반영은 다시 검토받지 않았다. 의심으로 남은 것: 작업 폴더를 동시에 여러 개 만들 때 저장소 잠금 10초 대기를 넘을 수 있어 P1에서 시험한다.
+
+## 마무리
+
+이 Task가 만들기로 한 문서는 모두 main에 있다. PARALLEL-001을 사용자가 승인했고 구현은 [TASK-PARALLEL-001](TASK-PARALLEL-001.md)에서 한다. 남은 의심이던 저장소 잠금 대기는 그 Task의 P1에서 60초로 늘렸다.
+위의 검증 기록은 문서가 저장소의 형식 검사와 전체 테스트를 통과했다는 뜻이며, 설계의 AC를 검증했다는 뜻이 아니다.

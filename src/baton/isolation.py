@@ -106,7 +106,8 @@ def prepare_worktree(store, task):
         raise HarnessError("unclaimed_worktree_requires_review")
     # Detached HEAD avoids changing any user's branch; review then explicitly cherry-pick/merge later.
     with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
-        git(store.root, "worktree", "add", "--detach", str(target), "HEAD")
+        from .group import start_point
+        git(store.root, "worktree", "add", "--detach", str(target), start_point(store, task["task"]))
     return target
 
 
@@ -164,6 +165,39 @@ def check_scope(task, changes):
             raise HarnessError("changed_files_outside_scope")
 
 
+def _context_path(task, root, name):
+    """The file behind one context name, once its path alone allows it to be shown."""
+    check_scope(task, {name: "context"})
+    p = (root / name).resolve()
+    if not p.is_relative_to(root.resolve()) or p.suffix.lower() not in {".py", ".js", ".css", ".html", ".md", ".json", ".toml"}:
+        raise HarnessError("context_not_code")
+    if any(part.lower() in {"data", "raw", "logs", "credentials", ".local_runtime"} for part in p.relative_to(root).parts):
+        raise HarnessError("sensitive_context_path")
+    return p
+
+
+def check_context(task, root):
+    """Refuse at registration a path or a size that `pack_context` would refuse when the Task starts.
+
+    The Task starts from the commit, so a size counts only while the files are the committed ones, and
+    not for a Task that waits for others: they may still change them. A missing or unreadable file is
+    left to the run.
+    """
+    root = Path(root).resolve()
+    for name in task["context_files"]:
+        try: _context_path(task, root, name)
+        except HarnessError as exc:
+            raise HarnessError("context_outside_scope" if str(exc) == "changed_files_outside_scope" else str(exc)) from None
+    if task["depends_on"]: return
+    present = [name for name in task["context_files"] if (root / name).is_file()]
+    try: pack_context({**task, "context_files": present}, root)
+    except ValueError as exc:  # also a HarnessError, or text that is not UTF-8
+        if str(exc) != "context_too_large": return
+        try: uncommitted = bool(present) and bool(git(root, "status", "--porcelain", "--", *(":(literal)" + name for name in present)).strip())
+        except HarnessError: uncommitted = False
+        if not uncommitted: raise
+
+
 def pack_context(task, root, previous=None, *, keys=False):
     """`keys` tells an author which API keys are registered, by name only (VAULT-001 REQ-03)."""
     sections = ["Task specification (trusted local operator input):", task["objective"],
@@ -177,12 +211,7 @@ def pack_context(task, root, previous=None, *, keys=False):
         # Keep only bounded previous diagnostics. Never forward raw provider logs.
         sections.append("Prior validation/failure: " + str(previous)[:4000])
     for name in task["context_files"]:
-        check_scope(task, {name: "context"})
-        p = (root / name).resolve()
-        if not p.is_relative_to(root.resolve()) or p.suffix.lower() not in {".py", ".js", ".css", ".html", ".md", ".json", ".toml"}:
-            raise HarnessError("context_not_code")
-        if any(part.lower() in {"data", "raw", "logs", "credentials", ".local_runtime"} for part in p.relative_to(root).parts):
-            raise HarnessError("sensitive_context_path")
+        p = _context_path(task, root, name)
         try:
             if p.stat().st_size > 24000: raise HarnessError("context_too_large")
             text = p.read_text(encoding="utf-8-sig")
@@ -191,9 +220,9 @@ def pack_context(task, root, previous=None, *, keys=False):
         safe(text)
         sections.append("File: " + name + "\n" + text)
     context = "\n\n".join(sections)
-    safe(context)
     fits = lambda text: len(text.encode("utf-8")) <= 32000
-    if not fits(context): raise HarnessError("context_too_large")
+    if not fits(context): raise HarnessError("context_too_large")  # before `safe`, which has another name for a very long text
+    safe(context)
     if keys:
         from .credential_registry import with_keys
         return with_keys(context, fits)

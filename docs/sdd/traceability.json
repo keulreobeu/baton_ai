@@ -80,6 +80,7 @@
     "docs/plans/parallel-group.md",
     "docs/tasks/TASK-PARALLEL-DESIGN-001.md",
     "docs/tasks/TASK-PARALLEL-001.md",
+    "docs/tasks/TASK-PARALLEL-002.md",
     "docs/tasks/TASK-SWAP-001.md",
     "docs/specs/PROVIDER-001.md",
     "docs/plans/provider-chain.md",
@@ -113,8 +114,33 @@
     "docs/tasks/TASK-VAULT-001.md",
     "docs/tasks/TASK-REALWORK-001.md",
     "docs/tasks/TASK-SELECT-001.md",
+    "docs/tasks/TASK-SELECT-RUN-001.md",
     "docs/tasks/TASK-WIKIMEM-001.md",
-    "docs/tasks/TASK-REALWORK-002.md"
+    "docs/tasks/TASK-REALWORK-002.md",
+    "docs/specs/lounge-web-001.md",
+    "docs/plans/lounge-web-mvp.md",
+    "docs/adr/adr-lounge-web-001.md",
+    "docs/tasks/task-lounge-web-mvp-001.md",
+    "docs/tasks/task-lounge-web-unit1-001.md",
+    "docs/tasks/task-lounge-web-unit1-fix-001.md",
+    "docs/tasks/task-lounge-web-unit1-fix-002.md",
+    "docs/tasks/task-lounge-web-unit1-fix-003.md",
+    "docs/tasks/task-lounge-web-unit1-fix-004.md",
+    "docs/tasks/task-lounge-web-unit1-version-001.md",
+    "docs/tasks/task-lounge-web-unit2-001.md",
+    "docs/tasks/task-lounge-web-unit2-fix-001.md",
+    "docs/tasks/task-lounge-web-unit2-fix-002.md",
+    "docs/tasks/task-lounge-web-unit2-fix-003.md",
+    "docs/tasks/task-lounge-web-unit2-fix-004.md",
+    "docs/tasks/task-lounge-web-unit2-fix-005.md",
+    "docs/tasks/task-lounge-web-g3-design-001.md",
+    "docs/tasks/task-lounge-web-g0-boundary-001.md",
+    "docs/tasks/task-lounge-web-g0-reopen-001.md",
+    "docs/tasks/task-lounge-web-g0-command-001.md",
+    "docs/tasks/task-lounge-web-g0-shortcut-test-001.md",
+    "docs/tasks/task-lounge-web-port-001.md",
+    "docs/specs/LOUNGE-WORK-001.md",
+    "docs/tasks/TASK-REALWORK-003.md"
   ],
   "features": [
     {
@@ -2617,6 +2643,10 @@
           "tests": [
             {
               "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_checkpoint_asks_for_the_missing_review_only_when_told_to"
+            },
+            {
+              "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_findings_the_author_ignored_stay_open"
             },
             {
@@ -2779,6 +2809,10 @@
         {
           "id": "POLICY-001-AC-11",
           "tests": [
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_checkpoint_asks_for_the_missing_review_only_when_told_to"
+            },
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_a_small_change_to_baton_itself_is_completed_by_one_approval"
@@ -4408,6 +4442,110 @@
             }
           ]
         }
+      ]
+    },
+    {
+      "id": "PARALLEL-001",
+      "spec": "docs/specs/PARALLEL-001.md",
+      "requirements": [
+        {"id": "PARALLEL-001-REQ-01", "acs": ["PARALLEL-001-AC-01", "PARALLEL-001-AC-02", "PARALLEL-001-AC-03"]},
+        {"id": "PARALLEL-001-REQ-02", "acs": ["PARALLEL-001-AC-04", "PARALLEL-001-AC-05", "PARALLEL-001-AC-06"]},
+        {"id": "PARALLEL-001-REQ-03", "acs": ["PARALLEL-001-AC-07", "PARALLEL-001-AC-08", "PARALLEL-001-AC-09", "PARALLEL-001-AC-10"]},
+        {"id": "PARALLEL-001-REQ-04", "acs": ["PARALLEL-001-AC-11", "PARALLEL-001-AC-12", "PARALLEL-001-AC-13"]}
+      ],
+      "acs": [
+        {"id": "PARALLEL-001-AC-01", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_list_refused_twice_or_a_lead_that_writes_goes_to_a_person"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_lead_at_its_limit_hands_over_to_the_next_ai"}
+        ]},
+        {"id": "PARALLEL-001-AC-02", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_list_is_checked_before_anyone_sees_it"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_only_a_group_can_put_a_task_into_a_group"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"}
+        ]},
+        {"id": "PARALLEL-001-AC-03", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_shown_plan_is_registered_whole_or_not_at_all"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_approved_plan_starts_from_the_present_commit"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_branch_of_that_name_is_left_alone"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_page_shows_a_group_and_takes_its_answer"}
+        ]},
+        {"id": "PARALLEL-001-AC-04", "tests": [
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_ready_tasks_overlap_up_to_the_limit"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_task_that_must_wait_gets_no_process"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_run_started_by_hand_takes_a_place"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_one_worker_for_each_repository"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_run_that_never_starts_its_task_is_not_repeated_at_once"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_an_experiment_takes_turns_with_tasks_in_the_same_places"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_the_limit_is_checked_and_one_is_the_plain_worker"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_many_worktrees_are_added_at_once"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_a_killed_worker_leaves_its_runs_and_the_next_one_counts_them"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_on_the_next_worker_ends_the_runs_of_a_killed_one"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_while_a_run_is_being_started_ends_it_too"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_ends_the_runs"},
+          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_the_stop_file_ends_a_run_and_ctrl_c_writes_it"}
+        ]},
+        {"id": "PARALLEL-001-AC-05", "tests": [
+          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_tests_run_one_at_a_time_while_authors_overlap"},
+          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_the_wait_is_recorded_and_is_not_the_tasks_time"},
+          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_pause_and_cancel_count_while_waiting"},
+          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_the_stop_file_ends_a_run_that_waits"},
+          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_a_plain_run_does_not_wait"}
+        ]},
+        {"id": "PARALLEL-001-AC-06", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_only_a_person_raises_the_number_of_runs"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_waits_when_others_met_every_limit"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_reset_too_far_away_is_a_persons_matter"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_raised_limit_goes_on_where_the_limit_came"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_run_refused_by_the_limit_is_no_try"}
+        ]},
+        {"id": "PARALLEL-001-AC-07", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_unclear_checks_changed_files_and_secrets_stop_one_task"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"}
+        ]},
+        {"id": "PARALLEL-001-AC-08", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_change_that_breaks_the_others_goes_back_once"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_second_break_goes_to_a_person_who_can_start_the_task_over"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_crash_around_the_move_is_finished_or_undone"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_pause_or_cancel_during_the_checks_moves_nothing"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_combined_tree_keeps_deletions_and_refuses_two_changes_of_one_file"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_parallel_worker_finishes_a_group_by_itself"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_folder_of_a_fix_belongs_to_no_other_task"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_unexpected_error_stops_one_step_and_not_the_worker"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_folder_deleted_by_hand_does_not_block_a_restart"}
+        ]},
+        {"id": "PARALLEL-001-AC-09", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"}
+        ]},
+        {"id": "PARALLEL-001-AC-10", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_pause_keeps_what_is_finished_and_a_cancel_ends_the_rest"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_question_during_a_pause_is_still_asked"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
+        ]},
+        {"id": "PARALLEL-001-AC-11", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_strict_needs_an_ai_that_writes_nothing_and_its_pass"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_whole_that_cannot_be_reviewed"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_without_another_ai_says_that_nobody_reviewed_the_whole"}
+        ]},
+        {"id": "PARALLEL-001-AC-12", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_approval_is_for_everything_or_nothing"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_branch_changed_after_the_checks_is_not_offered_for_approval"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"}
+        ]},
+        {"id": "PARALLEL-001-AC-13", "tests": [
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_failed_whole_is_planned_again_around_what_is_done"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_new_plan_waits_until_the_old_tasks_have_stopped"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
+        ]}
       ]
     }
   ]
