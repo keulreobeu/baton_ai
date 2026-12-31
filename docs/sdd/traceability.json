@@ -4879,6 +4879,10 @@
             {
               "file": "tests/test_lounge_open.py",
               "symbol": "SessionTests.test_a_model_survey_gets_the_format_and_needs_to_know_what_to_look_at"
+            },
+            {
+              "file": "tests/test_lounge_work.py",
+              "symbol": "PageTests.test_a_session_offers_a_survey_only_without_a_task"
             }
           ]
         },

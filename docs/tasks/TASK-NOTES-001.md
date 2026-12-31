@@ -7,7 +7,7 @@ status = "in_progress"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/NOTES-001.md"]
-scope = ["src/baton/model_notes.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/lounge_open.py", "src/baton/group_split.py", "src/baton/static/lounge-session.js", "tests/test_model_notes.py", "tests/test_lounge_open.py", "tests/test_group.py", "tests/test_cli_help.py", "tests/test_error_help.py", "README.md", "skills/baton-flow/references/model-routing.md", "docs/specs/NOTES-001.md", "docs/tasks/TASK-NOTES-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/model_notes.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/lounge_open.py", "src/baton/group_split.py", "src/baton/static/lounge-session.js", "tests/test_model_notes.py", "tests/test_lounge_open.py", "tests/test_lounge_work.py", "tests/test_group.py", "tests/test_cli_help.py", "tests/test_error_help.py", "README.md", "docs/specs/NOTES-001.md", "docs/tasks/TASK-NOTES-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["NOTES-001-AC-01", "NOTES-001-AC-02", "NOTES-001-AC-03", "NOTES-001-AC-04", "NOTES-001-AC-05", "NOTES-001-AC-06", "NOTES-001-AC-07", "NOTES-001-AC-08", "NOTES-001-AC-09", "NOTES-001-AC-10"]
 
 [[verification]]
@@ -38,3 +38,11 @@ P2는 검토 역할에 쓸 수 없는 줄을 제안함, 한도에 걸린 지금 
 ## 검증
 
 모두 가짜 자료로 시험하며 모델 호출과 인터넷 접속은 없다. 실제 AI의 조사 세션은 아직 해 보지 않았다.
+
+Linux 전체 실행에서 1,601개 가운데 1,590개가 돌았고 실패가 있었다.
+
+- 스킬 묶음의 무결성 시험은 이 작업이 `model-routing.md`를 고친 탓이라 그 수정을 되돌렸고 통과했다.
+- 라운지의 실행 아이콘, 알림, 폴더 시험은 Windows 기능이 필요하다. 실패한 시험만 `70cfcd9`에서 따로 돌려 같은 실패를 확인했다.
+- 여러 프로세스를 띄우는 시험 3개(`test_harness`, `test_harness_gateway`, `test_managed_harness`)는 전체 실행에서만 실패했고 따로 돌리면 이전 코드와 이 후보 모두 통과했다.
+
+전체 결과는 Windows CI로 확인한다.
