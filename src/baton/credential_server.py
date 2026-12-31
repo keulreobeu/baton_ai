@@ -33,8 +33,9 @@ class _VaultHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
 
-    def __init__(self, port: int, vault: CredentialVault) -> None:
+    def __init__(self, port: int, vault: CredentialVault, lounge: str = "") -> None:
         self.vault = vault
+        self.lounge = lounge  # the origin of the lounge that opened this page, or empty
         self.csrf_token = secrets.token_urlsafe(32)
         super().__init__(("127.0.0.1", port), _CredentialRequestHandler)
 
@@ -83,6 +84,7 @@ class _CredentialRequestHandler(LocalPageHandler):
                 self._json(500, {"error": "설정 화면을 불러올 수 없습니다."})
                 return
             page = page.replace("__BATON_CSRF_TOKEN__", self.server.csrf_token)
+            page = page.replace("__BATON_LOUNGE__", self.server.lounge)
             self._send(200, page.encode("utf-8"), content_type="text/html; charset=utf-8")
             return
         if path in ASSETS:
@@ -173,9 +175,10 @@ class _CredentialRequestHandler(LocalPageHandler):
             self._json(500, {"error": "보관함 요청을 처리할 수 없습니다."})
 
 
-def create_credential_server(vault: CredentialVault, *, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
+def create_credential_server(vault: CredentialVault, *, port: int = DEFAULT_PORT,
+                             lounge: str = "") -> ThreadingHTTPServer:
     """Create a loopback-only server. Port 0 is useful for isolated tests."""
-    return _VaultHTTPServer(port, vault)
+    return _VaultHTTPServer(port, vault, lounge)
 
 
 def serve_credentials(*, port: int = DEFAULT_PORT, open_browser: bool = True) -> None:

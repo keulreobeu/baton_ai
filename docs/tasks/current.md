@@ -6,7 +6,7 @@
 
 ## 로컬 웹 라운지
 
-[TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 예전 설계가 독립 검토를 통과하지 못해 다시 설계한다. Windows 회귀와 사용자 승인이 남았다.
+[TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 사용자가 승인한 LOUNGE-WORK-001(보고함, 작업 맡기기, 새 세션, AI 요약)로 바꿔 구현했고 2026-12-31 main에 병합했다. PC 확인이 남았다.
 
 ## V1을 1분 안으로 줄이기
 

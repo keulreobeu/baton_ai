@@ -1,17 +1,21 @@
 """LOUNGE-WORK-001 REQ-01: the overview and the report box. No model is called and no window is opened."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from baton import inbox
+from baton import inbox, lounge_folder, lounge_keys
 from baton.lounge_projects import ProjectError, Registry
 from baton.lounge_server import classify
 from baton.lounge_session import READ, WRITE
@@ -254,12 +258,84 @@ class ReportTests(WorkCase):
         with self.assertRaises(ProjectError):
             self.work.report("no-such-project")
 
-    def test_the_key_page_is_opened_as_its_own_program(self):
-        self.work.open_keys()
-        (argv, _, _), = self.opened
-        self.assertEqual(argv[-1], "credentials")
+    def key_page(self, code):
+        page = lounge_keys.KeyPage([sys.executable, "-c", code])
+        self.addCleanup(page.close)
+        self.work.keys = page
+        return page
+
+    def test_the_key_page_is_one_process_that_ends_with_the_lounge(self):
+        page = self.key_page("import json, sys; print(json.dumps({'url': sys.argv[1] + '/keys'}), flush=True); sys.stdin.read()")
+        self.assertEqual(self.work.open_keys("http://x"), {"url": "http://x/keys"})
+        process = page.process
+        self.work.open_keys("http://x")
+        self.assertIs(page.process, process)
+        page.close()
+        self.assertEqual(process.returncode, 0)
+        self.work.open_keys("http://x")  # a page that ended is started again
+        self.assertIsNot(page.process, process)
+
+    def test_a_key_page_that_cannot_start_says_why(self):
+        for code, expected in (('print(\'{"error": "credentials_extra_required"}\')', "credentials_extra_required"),
+                               ("print('no')", "keys_unavailable"), ("raise SystemExit(1)", "keys_unavailable")):
+            with self.subTest(code=code):
+                self.key_page(code)
+                self.refused(expected, self.work.open_keys, "http://x")
+        with patch.dict(sys.modules, {"baton.credential_server": None}), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(lounge_keys.main(["http://x"]), 2)
+        self.assertEqual(json.loads(output.getvalue()), {"error": "credentials_extra_required"})
+
+    def test_the_key_page_stops_by_its_lifeline_or_when_unused(self):
+        class Handler(BaseHTTPRequestHandler):
+            pass
+        for lifeline, idle in ((lambda: None, 60), (threading.Event().wait, 0.05)):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=lounge_keys.serve, args=(server, lifeline, idle, 0.01), daemon=True)
+            thread.start()
+            thread.join(10)
+            self.assertFalse(thread.is_alive())
+
+    def test_the_folder_window_starts_at_the_default_folder(self):
+        starts = []
+        self.work.picker = lambda start, stopping: starts.append(start) or None
+        self.assertEqual(self.work.choose_folder(), {"path": None})
+        folder = os.path.realpath(self.tmp)
+        self.registry.set_default_folder(folder)
+        self.work.choose_folder()
+        self.assertEqual([os.path.normcase(s) for s in starts], [os.path.normcase(s) for s in (str(Path.home()), folder)])
+
+    def test_the_answer_of_the_folder_window(self):
+        def window(code):
+            return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        self.assertEqual(lounge_folder._answer(window('print(\'{"path": "x"}\')'), lambda: False), "x")
+        self.assertIsNone(lounge_folder._answer(window('print(\'{"path": null}\')'), lambda: False))
+        for code in ("raise SystemExit(1)", "print('{}')", "print('x')"):
+            with self.subTest(code=code):
+                self.refused("folder_window_unavailable", lounge_folder._answer, window(code), lambda: False)
+        waiting = window("import time; time.sleep(60)")
+        self.refused("lounge_stopping", lounge_folder._answer, waiting, lambda: True)
+        self.assertIsNotNone(waiting.returncode)
+
+    def test_only_one_folder_window_at_a_time(self):
+        with lounge_folder._open, patch.object(lounge_folder.os, "name", "nt"):
+            self.refused("folder_window_open", lounge_folder.pick_folder, "x")
+
+    def test_the_folder_window_is_on_top_and_prints_a_native_path(self):
+        dialog = Mock(askdirectory=Mock(side_effect=["a/b", ""]))
+        root = Mock(**{"winfo_screenwidth.return_value": 900, "winfo_screenheight.return_value": 800})
+        toolkit = Mock(Tk=Mock(return_value=root), filedialog=dialog)
+        output = io.StringIO()
+        with patch.dict(sys.modules, {"tkinter": toolkit, "tkinter.filedialog": dialog, "ctypes": Mock()}), \
+                contextlib.redirect_stdout(output):
+            lounge_folder.main(["start"])
+            lounge_folder.main(["start"])
+        self.assertEqual([json.loads(line)["path"] for line in output.getvalue().splitlines()], [os.path.join("a", "b"), None])
+        root.attributes.assert_called_with("-alpha", 0.0, "-topmost", True)
+        self.assertEqual(dialog.askdirectory.call_args.kwargs["initialdir"], "start")
 
     def test_routes(self):
+        self.assertEqual(classify("POST", "/api/folder"), (WRITE, "choose_folder"))
         self.assertEqual(classify("GET", "/api/overview"), (READ, "overview"))
         self.assertEqual(classify("GET", "/api/projects/x/report"), (READ, "report"))
         self.assertEqual(classify("POST", "/api/projects/x/answer"), (WRITE, "answer"))

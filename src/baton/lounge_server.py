@@ -49,6 +49,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
           "/static/lounge-tasks.js": ("lounge-tasks.js", "text/javascript; charset=utf-8"),
           "/static/lounge-summary.js": ("lounge-summary.js", "text/javascript; charset=utf-8"),
+          "/static/credentials.css": ("credentials.css", "text/css; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
 QUERY_PATHS = {"/", "/api/browse"}
 PROJECT_STATUS = {"project_not_found": 404, "path_in_use": 409, "project_not_active": 409,
@@ -70,6 +71,7 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
              ("GET", "/api/overview"): (READ, "overview"),
              ("POST", "/api/answer-name"): (WRITE, "answer_name"),
              ("POST", "/api/keys"): (WRITE, "open_keys"),
+             ("POST", "/api/folder"): (WRITE, "choose_folder"),
              ("POST", "/api/projects"): (WRITE, "register"),
              ("POST", "/api/settings"): (WRITE, "save_settings"),
              ("POST", "/api/select"): (WRITE, "select"),
@@ -440,7 +442,9 @@ class LoungeHandler(BaseHTTPRequestHandler):
         elif name == "answer_name":
             self._json(200, work.set_name(body))
         elif name == "open_keys":
-            self._json(200, work.open_keys())
+            self._json(200, work.open_keys(self.server.origin))
+        elif name == "choose_folder":
+            self._json(200, work.choose_folder(lambda: self.server.stopping))
         elif name == "session_options":
             self._json(200, opener.options(project_id))
         elif name == "session_preview":
@@ -618,6 +622,7 @@ def serve(home: Path, *, port: int = 0, clock=time.time, identity=self_identity,
         return 0
     finally:
         if httpd is not None:
+            httpd.work.keys.close()
             httpd.server_close()
         lock.close()
 

@@ -238,5 +238,12 @@
     dialog.close();
   });
 
+  // Opened from the lounge: the same menu leads back to it in this tab.
+  const lounge = document.querySelector('meta[name="baton-lounge"]').content;
+  if (/^http:\/\/127\.0\.0\.1:\d+$/.test(lounge)) {
+    for (const link of document.querySelectorAll("#lounge-top [data-view]")) link.href = `${lounge}/#${link.dataset.view}`;
+    document.getElementById("lounge-top").hidden = false;
+  }
+
   refresh().catch((error) => showMessage(error.message, "error-text"));
 })();
