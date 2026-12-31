@@ -79,6 +79,20 @@ class SddTests(unittest.TestCase):
         after = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths if p.is_file()}
         self.assertEqual(before, after)
 
+    def test_the_same_test_file_is_parsed_once(self):
+        """VERIFY-LITE-001 AC-08: hundreds of references name the same files. A changed file is read again."""
+        self.write("tests/test_many.py", "import unittest\nclass T(unittest.TestCase):\n def test_a(self): pass\n @unittest.skip('x')\n def test_b(self): pass\n")
+        look = lambda name: sdd.test_reference(lambda file: sdd.read(self.root, file), {"file": "tests/test_many.py", "symbol": "T." + name})
+        real, seen = sdd.ast.parse, []; sdd._test_symbols.cache_clear()
+        with patch.object(sdd.ast, "parse", lambda *a, **k: seen.append(1) or real(*a, **k)):
+            self.assertEqual((look("test_a"), look("test_b"), look("test_a"), len(seen)), (True, False, True, 1))
+            with self.assertRaisesRegex(sdd.SddError, "MISSING_TEST"): look("test_c")
+            self.write("tests/test_many.py", "class T:\n def test_c(self): pass\n"); self.assertTrue(look("test_c"))
+            with self.assertRaisesRegex(sdd.SddError, "MISSING_TEST"): look("test_a")
+            self.write("tests/test_many.py", "class T(:\n")
+            for _ in range(2):
+                with self.assertRaisesRegex(sdd.SddError, "INVALID_TEST_SOURCE"): look("test_c")
+
     def test_l0_is_explicit_and_rules_are_not_exempt(self):
         self.assertEqual(sdd.validate(self.root, changed=["README.md"], readme_only=True)["status"], "PASS")
         with self.assertRaisesRegex(sdd.SddError, "INVALID_L0_EXEMPTION"):

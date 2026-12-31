@@ -277,6 +277,8 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
             runs = [c.args[0] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
             self.assertEqual(sorted(i for argv in runs for i in argv[6:]), ids)
             self.assertEqual(len({argv[5] for argv in runs}), 3)
+            quick = lambda process: {(c.args[0][3:4] == ["-c"], c.kwargs["env_overrides"]["BATON_V1_QUICK_GIT"]) for c in process.call_args_list}
+            self.assertEqual(quick(process), {(True, "1"), (False, "0")})  # AC-07: the V1 batches only, not the Task's own check
             # A V2 selection over the argv bound splits, but its batches never overlap.
             modules = ["tests.test_%03d_%s" % (i, "x" * 200) for i in range(130)]
             self.plan.update(effective_tier="V2", selected_modules=modules, selected_ids=modules)
@@ -288,7 +290,7 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 with lock: running[0] -= 1
             _, process = self.run_validation(self.batched_runner(meet=overlap), stage="checkpoint", target_base="b" * 40)
         self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
-        self.assertEqual(most[0], 1)
+        self.assertEqual(most[0], 1); self.assertEqual(quick(process), {(True, "0"), (False, "0")})
 
     def test_one_failed_or_unrecorded_batch_fails_v1(self):
         """VERIFY-LITE-001: one bad batch fails the V1 and the other batches are still reported."""

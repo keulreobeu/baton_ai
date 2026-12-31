@@ -108,6 +108,9 @@
     "docs/plans/verify-lite.md",
     "docs/adr/ADR-VERIFY-LITE-001.md",
     "docs/tasks/TASK-VERIFY-LITE-001.md",
+    "docs/plans/v1-minute.md",
+    "docs/adr/ADR-V1-MINUTE-001.md",
+    "docs/tasks/TASK-V1-MINUTE-001.md",
     "docs/specs/VAULT-001.md",
     "docs/plans/vault-unify.md",
     "docs/adr/ADR-VAULT-001.md",
@@ -3682,6 +3685,13 @@
           "acs": [
             "VERIFY-LITE-001-AC-05"
           ]
+        },
+        {
+          "id": "VERIFY-LITE-001-REQ-04",
+          "acs": [
+            "VERIFY-LITE-001-AC-07",
+            "VERIFY-LITE-001-AC-08"
+          ]
         }
       ],
       "acs": [
@@ -3800,6 +3810,56 @@
             {
               "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_validate_says_how_many_tests_it_left_out"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_every_answer_is_gits_own"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_every_answer_is_gits_own_where_line_endings_are_converted"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_other_questions_settings_and_places_go_to_git"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_a_commit_only_in_packed_refs_and_a_broken_index_go_to_git"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_only_a_v1_uses_it"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_v1_batches_run_together_and_v2_does_not"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "PreparationTests.test_test_databases_do_not_wait_for_the_disk"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "PreparationTests.test_a_copied_repository_is_the_one_git_would_make"
+            },
+            {
+              "file": "tests/test_sdd.py",
+              "symbol": "SddTests.test_the_same_test_file_is_parsed_once"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_fast_batches_cover_every_test_once"
             }
           ]
         }

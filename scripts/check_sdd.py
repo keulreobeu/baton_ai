@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ast
 from datetime import date
+from functools import lru_cache
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -191,24 +192,31 @@ def changes(root, registry, base=None, ci_event=None):
                            "pre_adoption_history_excluded": requested != effective}
 
 
-def test_reference(root, reference):
+def test_reference(sources, reference):
+    """`sources` gives the text of a file by its name."""
     require(isinstance(reference, dict) and set(reference) == {"file", "symbol"}, "INVALID_TEST_REFERENCE")
     name, symbol = reference["file"], reference["symbol"]
     require(isinstance(name, str) and name.startswith("tests/") and name.endswith(".py"), "INVALID_TEST_REFERENCE")
     require(isinstance(symbol, str) and re.fullmatch(r"[A-Za-z_]\w*\.test_\w+", symbol), "INVALID_TEST_REFERENCE")
     try:
-        tree = ast.parse(read(root, name))
+        skipped = _test_symbols(sources(name)).get(symbol)
     except (SyntaxError, RecursionError):
         raise SddError("INVALID_TEST_SOURCE") from None
-    cls, method = symbol.split(".")
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == cls:
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name == method:
-                    decorators = node.decorator_list + child.decorator_list
-                    names = [ast.unparse(d).lower() for d in decorators]
-                    return not any(re.search(r"(?:^|\.)(?:skip|skipif|skipunless|expectedfailure)(?:\(|$)", s) for s in names)
-    raise SddError("MISSING_TEST")
+    if skipped is None:
+        raise SddError("MISSING_TEST")
+    return not skipped
+
+
+@lru_cache(maxsize=256)
+def _test_symbols(source):
+    """{"Class.test_method": whether it may be skipped}. Hundreds of references name the same few files, so the same text is parsed once."""
+    found = {}
+    for node in ast.parse(source).body:
+        for child in node.body if isinstance(node, ast.ClassDef) else ():
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test_"):
+                names = [ast.unparse(d).lower() for d in node.decorator_list + child.decorator_list]
+                found.setdefault(node.name + "." + child.name, any(re.search(r"(?:^|\.)(?:skip|skipif|skipunless|expectedfailure)(?:\(|$)", s) for s in names))
+    return found
 
 
 def required_level(name):
@@ -251,6 +259,7 @@ def validate(root, *, changed=None, base=None, ci_event=None, readme_only=False,
     features = registry["features"]
     require(isinstance(features, list) and 1 <= len(features) <= 100, "INVALID_FEATURES")
     all_acs, test_effective, feature_ids = set(), {}, set()
+    sources = lru_cache(maxsize=None)(lambda name: read(contracts, name))  # hundreds of references, a few files; each file is read once for this check
     for feature in features:
         require(isinstance(feature, dict) and set(feature) == {"id", "spec", "requirements", "acs"}, "INVALID_FEATURE")
         require(isinstance(feature["id"], str) and feature["id"] not in feature_ids, "DUPLICATE_ID")
@@ -268,7 +277,7 @@ def validate(root, *, changed=None, base=None, ci_event=None, readme_only=False,
             require(key not in ids, "DUPLICATE_ID"); ids.add(key); local.add(key)
             require(key in headings, "MISSING_AC_HEADING")
             require(isinstance(ac["tests"], list) and 1 <= len(ac["tests"]) <= 30, "MISSING_TEST_REFERENCE")
-            effective = [test_reference(contracts, ref) for ref in ac["tests"]]
+            effective = [test_reference(sources, ref) for ref in ac["tests"]]
             test_effective[key] = all(effective)
         require(isinstance(feature["requirements"], list) and 1 <= len(feature["requirements"]) <= 100, "INVALID_REQUIREMENTS")
         covered, requirement_ids = set(), set()

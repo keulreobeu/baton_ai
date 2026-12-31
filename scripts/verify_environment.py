@@ -116,6 +116,7 @@ REUSE_ONLY_OPTIONS = (("--evidence-dir", "evidence_dir"), ("--lock-home", "lock_
 
 
 def main(argv=None):
+    for name in ("BATON_V1_QUICK_GIT", "BATON_V1_QUICK_GIT_OUTSIDE"): os.environ.pop(name, None)  # the whole suite asks the real Git (VERIFY-LITE-001 AC-07)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
     parser.add_argument("--ci", action="store_true")

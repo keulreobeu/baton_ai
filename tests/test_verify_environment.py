@@ -12,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from scripts import suite_groups as split, verify_environment as verify
+from tests import quick_git
+from tests.repository import commit_fixture
 
 
 # CI-OPT-001 2026-11-19: run in a fresh interpreter. An audit hook or a patched
@@ -223,6 +225,15 @@ class OfficialRunnerTests(unittest.TestCase):
         discover.assert_not_called()
         self.assertEqual(stdout.getvalue(), "")
 
+    def test_the_whole_suite_never_uses_the_quick_git_answers_of_a_v1(self):
+        seen = []
+        def check(*args, **kwargs):
+            seen.append([name for name in os.environ if name.startswith("BATON_V1_")]); return subprocess.CompletedProcess([], 7)
+        with patch.dict(os.environ, {quick_git.FLAG: "1", quick_git.OUTSIDE: "[]"}), patch.object(verify, "prepare_git_path"), \
+                patch.object(verify.subprocess, "run", check):
+            self.assertEqual(verify.main([]), 7)
+        self.assertEqual(seen, [[]])
+
     def test_readset_flag_writes_json_without_changing_final_stdout_line(self):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "readset.json"
@@ -398,9 +409,7 @@ class EvidenceReuseTests(unittest.TestCase):
         self.repo = Path(self.temp.name) / "repo"
         (self.repo / "tests").mkdir(parents=True)
         (self.repo / "tests" / "test_x.py").write_text("x = 1\n", encoding="utf-8")
-        for args in (["init", "-q"], ["config", "user.name", "Offline fixture"],
-                     ["config", "user.email", "offline@example.invalid"], ["add", "."], ["commit", "-q", "-m", "fixture"]):
-            subprocess.run(["git", "--no-optional-locks", "-C", str(self.repo), *args], check=True, capture_output=True)
+        commit_fixture(self.repo, ("user.name", "Offline fixture"), ("user.email", "offline@example.invalid"))
 
     def test_suite_lock_key_is_per_repository_not_per_commit_or_worktree(self):
         """CI-OPT-001 final cross review F05: equal input fingerprints from a docs-only
