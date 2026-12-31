@@ -285,8 +285,17 @@ class RuleTests(SkillCase):
         with patch.object(skill_rules, "open", side_effect=PermissionError, create=True): self.assertEqual(shown(), {"broken_text"})
         self.assertEqual(shown(), {"script", "runs_code"})
 
+    def test_an_answer_is_kept_for_a_large_file_too(self):
+        folder = self.skill(files={"SKILL.md": GOOD, "a.ttf": b"\xff\0" * 1_100_000})
+        self.assertEqual({item["rule"] for row in skills.listing(self.root) for item in row["findings"]}, {"unread"})
+        self.assertEqual(len(skills._seen), 1)
+        with open(folder / "a.ttf", "ab") as stream: stream.write(b"x")
+        skills.listing(self.root)
+        self.assertEqual(len(skills._seen), 2)
+
     def test_an_answer_is_not_kept_for_a_link_or_for_a_list_without_its_time(self):
         self.link(self.skill() / "more.md", self.write(self.base / "far", {"x.md": "x"}) / "x.md" if os.name != "nt" else self.write(self.base / "far", {"x.md": "x"}))
+        self.link(self.skill("packed") / "node_modules", self.write(self.base / "far2", {"x.md": "x"}))
         listed = self.write(self.base / "synced/account", {"manifest.json": '{"lastUpdated": 1, "d": "\\u0063url x"}'}) / "manifest.json"
         with patch.object(skills, "user_places", lambda: [listed]):
             skills.listing(self.root)

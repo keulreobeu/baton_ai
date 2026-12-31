@@ -204,9 +204,11 @@ def findings(path, contents, exact=None) -> list[dict]:
             if exact is not None and kind == "file": exact.add(name)  # its text plays no part
             continue
         try:
-            with open(file, "rb") as stream: data = stream.read(MAX_TEXT + 1)
+            with open(file, "rb") as stream:
+                data = stream.read(MAX_TEXT + 1); whole_file = hashlib.sha256(data)
+                while exact is not None and (more := stream.read(1 << 20)): whole_file.update(more)
         except OSError: add("broken_text", name, "읽지 못함"); continue
-        if exact is not None and hashlib.sha256(data).hexdigest() == own: exact.add(name)
+        if exact is not None and whole_file.hexdigest() == own: exact.add(name)
         if kinds := [rule for start, rule in MAGIC if data.startswith(start)]: add(kinds[0], name); continue
         text, whole = _text(data[:MAX_TEXT])
         if len(data) > MAX_TEXT or not whole:

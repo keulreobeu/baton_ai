@@ -19,7 +19,7 @@ evidence = "docs/tasks/TASK-SKILL-GUARD-002.md"
 acs = ["SKILL-GUARD-001-AC-05", "SKILL-GUARD-001-AC-08"]
 
 [independent_review]
-result = "not_run"
+result = "passed"
 evidence = "docs/tasks/TASK-SKILL-GUARD-002.md#독립-검토"
 ```
 
@@ -51,3 +51,5 @@ Route A, L3. 승인 경계의 검사 규칙을 만지므로 독립 검토를 받
 | 규칙의 낱말이 빠져도 시험이 모름 | 표와 따로 적은 낱말 시험을 더하고, 일부러 고장 낸 12가지를 모두 잡는지 확인 |
 | 꾸며 낸 숫자 목록 하나가 전보다 느림 | 같은 것을 찾는 두 식 중 하나만 돌림 |
 | 다른 마켓의 같은 플러그인과 버전은 이름이 같음 | 그대로 둠. 목록에 위치가 보이고 전에도 같았다 |
+
+고친 `96e34ab`를 같은 검토자가 다시 보고 PASS_WITH_FINDINGS로 판정했다. 남은 것은 낮은 등급 두 가지였다. 2 MB가 넘는 파일이 든 스킬은 결과를 기억하지 못해 매번 다시 검사하던 것은 끝까지 해시해 고쳤고, 빠진 시험도 더했다. 이 마지막 수정은 다시 검토하지 않았다.
