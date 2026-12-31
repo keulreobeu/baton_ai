@@ -763,6 +763,9 @@ def ingest(store, task_id, receipt, client=None):
             else:
                 try:
                     check_scope(row["task"], changes)
+                    from . import untouched
+                    files, record = untouched.starting_files(store, row, path, binding["base_sha"])  # Orca made the worktree
+                    untouched.check_files(row["task"], path, files, changes)
                 except HarnessError as exc:
                     _settle_author(store, task_id, row["lease"], "BLOCKED",
                                    {"runtime": binding, "changed_files": changes, "validation_passed": False, "reason": str(exc)})
@@ -770,13 +773,15 @@ def ingest(store, task_id, receipt, client=None):
                     return store.export(task_id)
                 if observed["state"] == "succeeded" and not row["control"]:
                     from .orchestrator import Orchestrator
+                    refused = None
                     try:
                         # CI-VTIER-001 AC-05: the author's end of work is a V2 checkpoint; the
                         # completion/integration evidence gate (evidence._checks) still runs V3.
-                        checks = Orchestrator(store).validate(row["task"], path, lambda: store.get(task_id)["control"],
-                                                              stage="checkpoint")
-                    except (HarnessError, OSError, ValueError):
+                        checks = Orchestrator(store).validate_clean(task_id, row["task"], path, lambda: store.get(task_id)["control"],
+                                                                    binding["base_sha"], changes, files, stage="checkpoint")
+                    except (HarnessError, OSError, ValueError) as exc:
                         checks = []
+                        if str(exc) in untouched.REFUSED: refused = str(exc)
                     passed = bool(checks) and all(x["exit_code"] == 0 for x in checks)
                     control = store.get(task_id)["control"]
                     from .orchestrator import mark_state_changed, validation_stop_reason
@@ -791,6 +796,7 @@ def ingest(store, task_id, receipt, client=None):
                         check_scope(row["task"], final_changes)
                         if git(path, "rev-parse", "HEAD").strip() != binding["base_sha"]:
                             raise HarnessError("worktree_head_changed")
+                        if refused: raise HarnessError(refused)
                         if final_changes != changes:
                             # CI-VTIER-001 8th review R801: the checks ran on the file contents
                             # of `changes`; a tree whose contents differ now is not the
@@ -810,7 +816,7 @@ def ingest(store, task_id, receipt, client=None):
                     status = outcome["validation_status"]
                     skip = status == "not_run"
                     settled = _settle_author(store, task_id, row["lease"], state,
-                                             {"base_commit": binding["base_sha"], "changed_files": final_changes,
+                                             {"base_commit": binding["base_sha"], "changed_files": final_changes, "file_record": record,
                                               "runtime": binding, "author_worker": "orca:" + binding["dispatch_id"],
                                               "validation": checks,
                                               "wiki": {"action": "SKIP", "reason": "validation_not_run", "blocking": False}

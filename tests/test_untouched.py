@@ -1,0 +1,204 @@
+"""CHANGE-CHECK-001: every known way to hide a change from Git, and the clean folder for the checks. No model is called."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import py_compile
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from baton import untouched
+from baton.contracts import HarnessError
+from baton.execution import ExecutionResult
+from baton.isolation import check_scope, git, snapshot
+from baton.orchestrator import Orchestrator
+from tests import test_provider_chain as chain_tests
+
+TASK = {"scope": {"allowed_paths": ["src/"], "forbidden_paths": ["src/keep/"]}}
+
+
+def write(name, text="BAD\n"):
+    def act(tree):
+        (tree / name).parent.mkdir(parents=True, exist_ok=True); (tree / name).write_bytes(text.encode())
+    return act
+
+
+def run(*args): return lambda tree: git(tree, *args)
+
+
+def steps(*acts):
+    def act(tree):
+        for one in acts: one(tree)
+    return act
+
+
+def common(tree): return Path(git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+
+
+def in_git(name, text): return lambda tree: write(name, text)(common(tree))
+
+
+def same_size_and_time(name):
+    def act(tree):
+        old = (tree / name).stat(); write(name, "bad\n")(tree); os.utime(tree / name, ns=(old.st_atime_ns, old.st_mtime_ns))
+    return act
+
+
+def replaced(tree):
+    write("other.txt")(tree)
+    git(tree, "replace", git(tree, "rev-parse", "HEAD:other.txt").strip(), git(tree, "hash-object", "-w", "other.txt").strip()); git(tree, "add", "other.txt")
+
+
+def replaced_commit(tree):
+    write("other.txt")(tree); git(tree, "add", "other.txt")
+    git(tree, "replace", "HEAD", git(tree, "commit-tree", git(tree, "write-tree").strip(), "-m", "x").strip())
+
+
+def link(name):
+    def act(tree):
+        outside = tree.parent / "outside"; outside.mkdir(exist_ok=True); (outside / "secret.txt").write_text("secret")
+        if os.name == "nt": subprocess.run(["cmd", "/c", "mklink", "/J", str(tree / name), str(outside)], check=True, capture_output=True)
+        else: (tree / name).symlink_to(outside, target_is_directory=True)
+    return act
+
+
+def forged_cache(tree):
+    source = tree.parent / "forged.py"; source.write_text("value = 'BAD'\n"); folder = tree / "src/__pycache__"; folder.mkdir()
+    target = folder / Path(importlib.util.cache_from_source("a.py")).name
+    py_compile.compile(str(source), cfile=str(target), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+
+
+def hidden(flag, name): return steps(run("update-index", flag, name), write(name))
+
+
+ELSEWHERE = {  # none of these files may be touched
+    "edit": write("other.txt"), "new file": write("new.txt"), "ignored file": write("data.log"), "delete": lambda tree: (tree / "other.txt").unlink(),
+    "deleted for Git only": run("rm", "-q", "--cached", "other.txt"), "staged": steps(write("other.txt"), run("add", "other.txt")),
+    "own commit": steps(write("other.txt"), run("commit", "-qam", "x")), "forbidden folder": write("src/keep/x.py"),
+    "excluded by .git/info": steps(in_git("info/exclude", "*\n"), write("new.txt")),
+    "assume-unchanged": hidden("--assume-unchanged", "other.txt"), "skip-worktree": hidden("--skip-worktree", "other.txt"),
+    "sparse checkout": steps(run("sparse-checkout", "set", "--no-cone", "/src/"), write("other.txt")),
+    "same size and time": same_size_and_time("other.txt"),
+    "same size and time, loose settings": steps(run("config", "core.checkStat", "minimal"), run("config", "core.trustctime", "false"), same_size_and_time("other.txt")),
+    "only line endings": steps(run("config", "core.autocrlf", "true"), write("other.txt", "old\r\n")),
+    "a filter that cleans it": steps(run("config", "filter.h.clean", "echo old"), in_git("info/attributes", "other.txt filter=h\n"), write("other.txt")),
+    "no diff": steps(in_git("info/attributes", "other.txt -diff\n"), write("other.txt")),
+    "ident": steps(in_git("info/attributes", "other.txt ident\n"), write("other.txt", "$Id: BAD $\n")),
+    "a program that watches files": steps(run("config", "core.fsmonitor", "true"), write("other.txt")),
+    "replaced content": replaced, "replaced commit": replaced_commit, "link to a folder outside": link("link"),
+    "another repository": steps(lambda tree: git(tree, "init", "-q", "sub"), write("sub/x.txt")),
+    "a repository over the source": steps(lambda tree: git(tree, "init", "-q", "src"), write("src/a.py")),
+    "a hook": in_git("hooks/post-commit", "#!/bin/sh\n"), "a setting": run("config", "core.hooksPath", "elsewhere"),
+    "another repository behind .git": lambda tree: (tree / ".git").write_text("gitdir: ../elsewhere\n"),
+}
+INSIDE = {  # an allowed file, but what Git would report and commit is not what stands there
+    "assume-unchanged": hidden("--assume-unchanged", "src/a.py"), "skip-worktree": hidden("--skip-worktree", "src/a.py"),
+    "a repository in the source": steps(lambda tree: git(tree, "init", "-q", "src/sub"), write("src/sub/x.py")), "link": link("src/link"),
+}
+if os.name != "nt":
+    ELSEWHERE["executable"] = lambda tree: (tree / "other.txt").chmod(0o755)
+    ELSEWHERE["executable, ignored by a setting"] = steps(run("config", "core.fileMode", "false"), ELSEWHERE["executable"])
+
+
+class HiddenChangeTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup); self.top = Path(folder.name).resolve(); self.count = 0
+
+    def tree(self, **settings):
+        """A new worktree of a new repository."""
+        self.count += 1; root = self.top / f"{self.count}/main"; root.mkdir(parents=True); git(root, "init", "-q")
+        for key, value in {"user.name": "x", "user.email": "x@example.invalid", "core.autocrlf": "false", **settings}.items(): git(root, "config", key, value)
+        for name, text in {"other.txt": "old\n", "src/a.py": "value = 'old'\n", "src/keep/k.py": "k = 1\n", ".gitignore": "*.log\n__pycache__/\n"}.items(): write(name, text)(root)
+        git(root, "add", "."); git(root, "commit", "-qm", "x"); tree = root.parent / "tree"; git(root, "worktree", "add", "-q", "--detach", str(tree)); return tree
+
+    def after(self, act, tree=None, *, trust_settings=False):
+        """The checks of a run around `act`: the reason of a refusal, or the files that Git names."""
+        tree = tree or self.tree(); base = git(tree, "rev-parse", "HEAD").strip(); files, trusted = untouched.scan(tree), untouched.settings(tree)
+        act(tree)
+        try:
+            if not trust_settings: untouched.check_settings(tree, trusted)
+            if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
+            changes = snapshot(tree); check_scope(TASK, changes); untouched.check_files(TASK, tree, files, changes)
+        except HarnessError as exc: return str(exc)
+        return sorted(changes)
+
+    def test_nothing_outside_the_allowed_paths_can_be_hidden(self):
+        for name, act in ELSEWHERE.items():
+            with self.subTest(name): self.assertIsInstance(self.after(act), str)
+
+    def test_the_files_alone_show_it_when_the_settings_were_like_that_before(self):
+        self.assertEqual(self.after(same_size_and_time("other.txt"), self.tree(**{"core.checkStat": "minimal", "core.trustctime": "false"})), "changed_files_outside_scope")
+        for name in ("assume-unchanged", "skip-worktree", "sparse checkout", "replaced content", "replaced commit", "only line endings", "ident"):
+            with self.subTest(name): self.assertIsInstance(self.after(ELSEWHERE[name], trust_settings=True), str)
+
+    def test_a_hidden_change_of_an_allowed_file_is_refused_too(self):
+        for name, act in INSIDE.items():
+            with self.subTest(name): self.assertIsInstance(self.after(act), str)
+
+    def test_ordinary_work_passes(self):
+        self.assertEqual(self.after(lambda tree: None), [])
+        self.assertEqual(self.after(steps(write("src/a.py"), write("src/new/b.py"), write("src/out.log"))), ["src/a.py", "src/new/b.py", "src/out.log"])
+        self.assertEqual(self.after(steps(lambda tree: (tree / "src/a.py").unlink(), forged_cache)), ["src/a.py"])
+        self.assertEqual(self.after(write("src/a.py", "value = 'old'\r\n"), self.tree(**{"core.autocrlf": "true"})), [])
+
+    def test_what_a_person_does_meanwhile_is_not_a_change(self):
+        """A push writes `branch.*`, another Task adds a worktree and a branch."""
+        self.assertEqual(self.after(steps(run("config", "branch.main.remote", "origin"), run("branch", "other"), run("worktree", "add", "-q", "--detach", "../second"))), [])
+
+    def test_a_link_is_noted_and_never_followed(self):
+        tree = self.tree(); link("link")(tree); found = untouched.scan(tree)
+        self.assertEqual((found["link"][0], [name for name in found if "secret" in name]), ("link", []))
+
+
+class CleanChecksTests(chain_tests.ProviderChainTests):
+    """Reuses the chain fixture only; its own tests are removed below."""
+    def author(self, act):
+        class Author:
+            def preflight(self, cwd, stop): return None, ""
+            def execute(self, request, stop): act(Path(request.cwd)); return ExecutionResult(summary="done")
+        return {"claude": Author()}
+
+    def go(self, act): return self.run_chain(self.body(("claude",)), self.author(act))
+
+    def test_a_hidden_change_ends_the_run(self):
+        write("other.txt", "old\n")(self.root); git(self.root, "add", "other.txt"); git(self.root, "commit", "-qm", "x")
+        state, result, task = self.go(hidden("--assume-unchanged", "other.txt"))
+        self.assertEqual((state, result["reason"]), ("BLOCKED", "changed_files_outside_scope"))
+
+    def test_a_changed_setting_ends_the_run_before_the_checks(self):
+        state, result, task = self.go(in_git("hooks/post-commit", "#!/bin/sh\n"))
+        self.assertEqual((state, result["reason"]), ("BLOCKED", "git_settings_changed")); self.assertIsNone(result.get("validation"))
+
+    def test_the_checks_run_in_a_new_folder_with_only_the_change(self):
+        seen = []; real = Orchestrator.validate
+        def look(runner, task, tree, stop, **options):
+            seen.append((Path(tree), [path for path in Path(tree).rglob("*.pyc")], (Path(tree) / "tests/new.txt").read_text(encoding="utf-8")))
+            return [{**check, "output": str(tree)} for check in real(runner, task, tree, stop, **options)]
+        def act(tree):
+            write("tests/new.txt", "x")(tree); (tree / "tests/__pycache__").mkdir(exist_ok=True); (tree / "tests/__pycache__/x.cpython-311.pyc").write_bytes(b"forged")
+        with patch.object(Orchestrator, "validate", look): state, result, task = self.go(act)
+        tree = Path(self.store.get(task)["worktree"])
+        self.assertEqual(state, "REVIEW_REQUIRED"); self.assertEqual([(found, text) for _, found, text in seen], [([], "x")])
+        self.assertNotEqual(seen[0][0], tree); self.assertFalse(seen[0][0].exists()); self.assertEqual(result["validation"][0]["output"], str(tree))
+
+    def test_the_record_is_kept_checked_and_made_again_when_there_is_none(self):
+        state, result, task = self.go(write("tests/new.txt", "x")); runner = Orchestrator(self.store, {})
+        def again():
+            runner.verify(task); row = self.store.get(task); return row["state"], row["result"].get("reason")
+        self.assertEqual(again()[0], "REVIEW_REQUIRED")
+        def without(row):
+            with self.store.tx() as c:
+                stored = json.loads(self.store.row(c, task)["result"]); stored.pop("file_record"); c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(stored), task))
+        without(task); self.assertEqual(again()[0], "REVIEW_REQUIRED"); self.assertIn("file_record", self.store.get(task)["result"])
+        record = next((self.store.directory / "file-records").iterdir()); record.write_text("{}", encoding="utf-8")
+        self.assertEqual(again(), ("BLOCKED", "file_record_changed"))
+
+
+for _name in dir(chain_tests.ProviderChainTests):
+    if _name.startswith("test_") and _name not in vars(CleanChecksTests): setattr(CleanChecksTests, _name, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

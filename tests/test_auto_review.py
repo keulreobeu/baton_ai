@@ -339,7 +339,7 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         original = auto_review._remove
         with patch.object(auto_review, "_remove", side_effect=lambda store, target: left.append(target)):
             self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
-        self.assertEqual(self.leftovers(), left)
+        self.assertEqual(sorted(self.leftovers()), sorted(set(left)))  # the next copy tries again to remove an earlier one
         manifest = self.store.get(body["task_id"])["result"]["changed_files"]
         source = self.store.get(body["task_id"])["worktree"]
         with auto_review.review_copy(self.store, body["task_id"], source, git(self.root, "rev-parse", "HEAD").strip(), manifest) as (copy, _):

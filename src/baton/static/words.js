@@ -27,7 +27,7 @@ window.batonWords = {
     unsafe_commit_path: "작업 폴더 밖을 가리키는 파일이 있습니다", autocommit_manifest_mismatch: "커밋할 파일이 테스트한 파일과 다릅니다", autocommit_index_recovery_required: "작업 폴더의 스테이징 상태를 먼저 정리해야 합니다",
     author_question: "작성 AI가 질문했습니다", question_limit_reached: "질문 두 번에 이미 답했습니다. 취소하고 요구를 정리해 새 Task로 등록해 주세요", question_workspace_changed: "질문한 뒤 작업 폴더가 바뀌었습니다. 되돌린 뒤 답해 주세요",
     answer_text_required: "답을 적어 주세요", answer_too_long: "답은 2,000자까지 쓸 수 있습니다", answer_looks_sensitive: "비밀값이나 개인정보로 보이는 내용이 있어 저장하지 않았습니다", answer_not_text: "저장할 수 없는 글자가 있습니다",
-    ladder_exhausted: "올릴 단계가 없는데 같은 테스트가 또 실패했습니다", validation_state_changed: "테스트하는 동안 파일이 바뀌었습니다", validation_record_unreadable: "테스트 기록을 읽을 수 없습니다", validation_tests_skipped: "건너뛴 테스트가 있습니다",
+    ladder_exhausted: "올릴 단계가 없는데 같은 테스트가 또 실패했습니다", validation_state_changed: "테스트하는 동안 파일이 바뀌었습니다", changes_hidden_from_git: "Git에 보이지 않게 바뀐 파일이 있습니다", git_settings_changed: "작업하는 동안 Git 설정이 바뀌었습니다", starting_files_changed: "시작할 때의 파일을 다시 만들 수 없습니다", file_record_changed: "시작할 때 적어 둔 파일 기록이 바뀌었습니다", validation_record_unreadable: "테스트 기록을 읽을 수 없습니다", validation_tests_skipped: "건너뛴 테스트가 있습니다",
     required_tests_not_executed: "꼭 필요한 테스트가 실행되지 않았습니다", validation_tests_not_run: "실행된 테스트가 없습니다", validation_failure_unclear: "검사가 실패했지만 원인을 알 수 없습니다",
     group_plan_ready: "나눈 계획을 확인하고 승인해 주세요", group_review_required: "모두 모았고 마지막 검사를 통과했습니다. 전체를 승인할 수 있습니다", group_review_not_passed: "전체 검토를 통과하지 못해 승인할 수 없습니다",
     group_checks_failed: "함께 모은 상태에서 테스트가 실패했습니다", group_checks_stopped: "모은 상태의 검사를 끝내지 못했습니다", group_run_limit: "AI 실행 횟수의 상한에 닿았습니다", group_task_stopped: "멈춘 Task가 있습니다. 그 Task에 답하거나 남은 일을 다시 나눌 수 있습니다",

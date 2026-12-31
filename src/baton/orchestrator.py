@@ -501,7 +501,11 @@ class Orchestrator:
                 self.store.update(task_id, lease, "PLANNING", result={"metrics_run_id": metrics["run_id"]})
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
+            from . import untouched
+            files, record = untouched.starting_files(self.store, row, tree, base, new=not row["worktree"])
+            self.store.update(task_id, lease, "PLANNING", result={"file_record": record})
             before = snapshot(tree); check_scope(task, before)
+            untouched.check_files(task, tree, files, before)
             packed = pack_context(task, tree, row["result"].get("validation"), keys=True) + earlier_note(self.store, task)
             from . import author_report, knowledge_use
             plain, used, given = packed, None, False
@@ -634,6 +638,7 @@ class Orchestrator:
                 if invocation:
                     values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
+                trusted = untouched.settings(tree)
                 outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values)); given = True
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
@@ -644,8 +649,10 @@ class Orchestrator:
                         kept.update(ladder_index=position, session_id=outcome.session_id, ladder_history=[
                             *stored.get("ladder_history", []), steps.moved(confirmed, position, history[-1]["outcome"], row["attempt"], quota_wait.now())])
                     searched = len(history)
+                untouched.check_settings(tree, trusted)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
+                untouched.check_files(task, tree, files, after)
                 # Provider output is sanitized a second time at the persistence boundary.
                 # The report is read before the summary is cut: it stands at the end of the answer.
                 report = author_report.read(outcome.summary) if reports else None
@@ -706,7 +713,7 @@ class Orchestrator:
                     return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started, queued = time.monotonic(), self.queued
-                validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
+                validation = self.validate_clean(task_id, task, tree, stop, base, after, files, stage="in_progress")
                 if metrics:
                     self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started - (self.queued - queued))
                 reason = stop() or validation_stop_reason(validation)
@@ -1008,6 +1015,16 @@ class Orchestrator:
                 record()
                 return [] if reason else self._validate(task, tree, stop, stage=stage, target_base=target_base)
         finally: record()  # also when Ctrl+C ends the wait
+
+    def validate_clean(self, task_id, task, tree, stop, base, manifest, files, *, stage):
+        """CHANGE-CHECK-001: the checks see the starting files and the change, and nothing else the author left."""
+        from . import untouched
+        trusted = untouched.settings(tree)
+        with untouched.clean_folder(self.store, task_id, tree, base, manifest, files) as copy:
+            checks = untouched.relocated(self.validate(task, copy, stop, stage=stage, target_base=base), copy, tree)
+            untouched.check_settings(tree, trusted)  # a test can also write where the user can
+            if not validation_stop_reason(checks): untouched.checks_left_alone(copy, base, manifest)
+        return checks
 
     def _validate(self, task, tree, stop, *, stage, target_base):
         from .execution import redact, run_process
@@ -1467,14 +1484,19 @@ class Orchestrator:
                 review = row["result"].get("auto_review")
                 stale = outdated(review, files, row["result"].get("base_commit"))
                 return {"auto_review": stale} if stale and review["status"] != "changes_requested" else {}
+            from . import untouched
+            base = row["result"].get("base_commit") or git(tree, "rev-parse", "HEAD").strip()
+            files, record = untouched.starting_files(self.store, row, tree, base)
             before = snapshot(tree)
             # 4th review R402: a new validation replaces the previous result even when it
             # ends by an error or an interruption.
-            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **mark(before)})
+            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, "file_record": record, **mark(before)})
             check_scope(task, before)
+            if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
+            untouched.check_files(task, tree, files, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
-            checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"))
+            checks = self.validate_clean(task_id, task, tree, stop, base, before, files, stage=stage)
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,

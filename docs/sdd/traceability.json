@@ -140,7 +140,11 @@
     "docs/tasks/task-lounge-web-g0-shortcut-test-001.md",
     "docs/tasks/task-lounge-web-port-001.md",
     "docs/specs/LOUNGE-WORK-001.md",
-    "docs/tasks/TASK-REALWORK-003.md"
+    "docs/tasks/TASK-REALWORK-003.md",
+    "docs/specs/CHANGE-CHECK-001.md",
+    "docs/plans/change-check.md",
+    "docs/adr/ADR-CHANGE-CHECK-001.md",
+    "docs/tasks/TASK-CHANGE-CHECK-001.md"
   ],
   "features": [
     {
@@ -2675,7 +2679,7 @@
             },
             {
               "file": "tests/test_assurance.py",
-              "symbol": "AssuranceTests.test_strict_fails_when_only_the_author_workspace_passes"
+              "symbol": "AssuranceTests.test_strict_fails_when_the_second_run_of_the_checks_fails"
             },
             {
               "file": "tests/test_assurance.py",
@@ -4545,6 +4549,34 @@
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_new_plan_waits_until_the_old_tasks_have_stopped"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
+        ]}
+      ]
+    },
+    {
+      "id": "CHANGE-CHECK-001",
+      "spec": "docs/specs/CHANGE-CHECK-001.md",
+      "requirements": [
+        {"id": "CHANGE-CHECK-001-REQ-01", "acs": ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03"]},
+        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04"]}
+      ],
+      "acs": [
+        {"id": "CHANGE-CHECK-001-AC-01", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_nothing_outside_the_allowed_paths_can_be_hidden"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_the_files_alone_show_it_when_the_settings_were_like_that_before"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_hidden_change_of_an_allowed_file_is_refused_too"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_ordinary_work_passes"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_hidden_change_ends_the_run"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-02", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_changed_setting_ends_the_run_before_the_checks"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_what_a_person_does_meanwhile_is_not_a_change"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-03", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_record_is_kept_checked_and_made_again_when_there_is_none"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_link_is_noted_and_never_followed"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-04", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"}
         ]}
       ]
     }

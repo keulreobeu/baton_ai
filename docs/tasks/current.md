@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 변경 검사 강화
+
+[TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) in_progress. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다. 독립 검토와 Windows CI가 남았다. 쓰기 제한 실행은 PC에서 시험한 뒤 정한다.
+
 ## 로컬 웹 라운지
 
 [TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 예전 설계가 독립 검토를 통과하지 못해 다시 설계한다. Windows 회귀와 사용자 승인이 남았다.

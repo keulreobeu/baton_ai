@@ -257,7 +257,7 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b")); real = Orchestrator.validate
         def edits(runner, task, tree, stop, **options):
             done = real(runner, task, tree, stop, **options)
-            if task["task_id"] == "G-a" and "reviews" in str(tree): (Path(self.store.get("G-a")["worktree"]) / "src/a.py").write_text("value = 3\n", encoding="utf-8")
+            if task["task_id"] == "G-a" and not options: (Path(self.store.get("G-a")["worktree"]) / "src/a.py").write_text("value = 3\n", encoding="utf-8")
             return done
         with patch.object(Orchestrator, "validate", edits): self.work()
         self.assertEqual(self.pending("G-a")["reason"], "changes_since_validation"); self.assertNotIn("src/a.py", self.files())
@@ -266,7 +266,7 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b"), assurance="standard"); real = Orchestrator.validate
         def raises(runner, task, tree, stop, **options):
             done = real(runner, task, tree, stop, **options)
-            if task["task_id"] == "G-b" and "reviews" in str(tree): self.store.configure("G-b", assurance="strict")
+            if task["task_id"] == "G-b" and not options: self.store.configure("G-b", assurance="strict")
             return done
         with patch.object(Orchestrator, "validate", raises): self.work()
         self.assertEqual((self.states(), self.pending("G-b")["reason"]), ({"a": "COLLECTED", "b": "REVIEW_REQUIRED"}, "clean_check_not_passed"))
@@ -277,7 +277,7 @@ class GroupTests(test_ladder.LadderTests):
         for action, state in (("pause", "running"), ("cancel", "cancelled")):
             def stops(runner, task, tree, stop, **options):
                 done = real(runner, task, tree, stop, **options)
-                if "reviews" in str(tree): group.control(self.store, "G", action)
+                if not options: group.control(self.store, "G", action)
                 return done
             with self.subTest(action=action), patch.object(Orchestrator, "validate", stops): self.work()
             self.assertEqual((self.tip(), self.show()["status"]), (self.head, state))
