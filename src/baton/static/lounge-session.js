@@ -5,7 +5,7 @@
   const lounge = window.batonLounge;
   const $ = (id) => document.getElementById(id);
   const { item, button, say, call, reason, base } = lounge;
-  const WITHOUT_TASK = ["new", "models"];  // purposes that start without a Task
+  const WITHOUT_TASK = ["new", "research", "models"];  // purposes that start without a Task
   let options = null;  // of the project that is open
   let task = null;  // {name, project} of the Task the session is about, or null
   let plan = null;
@@ -14,7 +14,7 @@
     session_invalid: "세션 내용을 다시 골라 주세요.",
     session_model_invalid: "쓸 수 없는 모델이나 사고 수준입니다.",
     session_memo_too_long: "메모는 4,000자까지 쓸 수 있습니다.",
-    session_memo_required: "메모를 적어 주세요. 결정 전달에는 결정을, 모델 조사에는 모델과 일의 종류를 적습니다.",
+    session_memo_required: "메모를 적어 주세요. 결정 전달에는 결정을, 리서치에는 주제를, 모델 조사에는 모델과 일의 종류를 적습니다.",
     session_memo_sensitive: "비밀값처럼 보이는 내용이 있어 열지 않았습니다. 메모에서 지워 주세요.",
     session_task_running: "이 작업은 실행 중이라 이어서 할 수 없습니다. 멈춘 뒤 다시 여세요.",
     session_no_workspace: "이 작업의 작업 폴더가 없어 이어서 할 수 없습니다.",
@@ -53,10 +53,20 @@
     $("session-handoff").textContent = "";
   }
 
+  // What the chosen purpose is and which skills it brings, for the purposes that need explaining.
+  function explain() {
+    const about = options && options.about && options.about[$("session-purpose").value];
+    $("session-explain").hidden = !about;
+    $("session-explain-text").textContent = about ? about.text : "";
+    $("session-skills").replaceChildren(...(about ? about.skills : []).map((skill) =>
+      item("li", "", skill.name + ": " + skill.does + ". 쓰는 때: " + skill.when + ".")));
+  }
+
   function fillPurposes(selected) {
     const names = Object.keys(options.purposes).filter((name) => (task ? !WITHOUT_TASK.includes(name) : WITHOUT_TASK.includes(name)));
     $("session-purpose").replaceChildren(...names.map((name) => option(name, options.purposes[name])));
     $("session-purpose").value = selected && names.includes(selected) ? selected : names[0];
+    explain();
     $("session-detach").hidden = !task;
     $("session-about").textContent = task ? "작업 " + task.name + "에 대한 세션입니다. 세션을 열어도 작업 상태와 보고함은 그대로입니다."
       : lounge.current().name + " 폴더에서 새 대화를 엽니다.";
@@ -66,6 +76,7 @@
     drop();
     const project = lounge.current();
     options = null;
+    explain();
     $("session-preview").disabled = true;
     if (!project) { $("session-about").textContent = "먼저 홈에서 프로젝트를 고르세요."; return; }
     if (task && task.project !== project.project_id) task = null;
@@ -132,6 +143,7 @@
   $("menu-session").addEventListener("click", () => { wanted = null; });
   $("session-ai").addEventListener("change", () => { drop(); fillModels(); });
   for (const id of ["session-purpose", "session-model", "session-effort"]) $(id).addEventListener("change", drop);
+  $("session-purpose").addEventListener("change", explain);
   $("session-memo").addEventListener("input", drop);
   $("session-preview").addEventListener("click", preview);
   $("session-open").addEventListener("click", open);
@@ -143,5 +155,5 @@
     button("원인 조사", () => openFor(entry, "investigate")),
     button("내 결정 전달", () => openFor(entry, "decide")),
   ] : []));
-  lounge.onStop(() => { options = null; task = null; drop(); $("session-memo").value = ""; $("session-about").textContent = ""; });
+  lounge.onStop(() => { options = null; task = null; drop(); explain(); $("session-memo").value = ""; $("session-about").textContent = ""; });
 })();
