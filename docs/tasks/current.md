@@ -14,7 +14,7 @@
 
 ## 라운지의 채팅 기록
 
-[TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) draft. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 구현해 브랜치에 올렸고 Spec 승인을 기다린다.
+[TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) in_progress. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 2026-12-31 사용자가 설계와 병합을 승인했다. Windows 전체 시험이 남았다.
 
 ## V1을 1분 안으로 줄이기
 

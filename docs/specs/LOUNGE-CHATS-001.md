@@ -3,9 +3,12 @@
 ```toml
 kind = "spec"
 id = "LOUNGE-CHATS-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-31"
+approval_ref = "docs/tasks/TASK-LOUNGE-CHATS-001.md 사용자 승인"
 ```
 
 사용자 요청(2026-12-31 14:00 KST): "매일 일정 시간 또는 버튼을 누르면 채팅을 수집 및 저장해서 분석을 한 다음 어떤 대화를 했고 거기서 발견한 문제가 뭔지, 어떤걸 해결했고 어떤 결정이 있었는지 등 확인할 수 있도록".

@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-LOUNGE-CHATS-001"
-status = "draft"
+status = "in_progress"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/LOUNGE-CHATS-001.md"]
@@ -16,7 +16,11 @@ acs = ["LOUNGE-CHATS-001-AC-01", "LOUNGE-CHATS-001-AC-02", "LOUNGE-CHATS-001-AC-
 
 ## Route
 
-Route A. 대화 본문을 저장하고 AI에 보내므로 L3다. 사용자가 2026-12-31 14:00(KST)에 기능을 요청했고, AI에 읽힐 범위는 카드로 물었다. 세부 계약은 승인 전 초안이며, 구현을 먼저 해 별도 브랜치에 올린다. main 병합은 사용자가 정한다.
+Route A. 대화 본문을 저장하고 AI에 보내므로 L3다. 사용자가 2026-12-31 14:00(KST)에 기능을 요청했고, AI에 읽힐 범위는 카드로 물었다. 승인 전에 구현을 먼저 해 별도 브랜치에 올렸다.
+
+## 사용자 승인
+
+2026-12-31 15시 14분(KST) 사용자가 "채팅 기록 대시보드의 설계를 승인하고 병합할까요?" 카드에서 "승인하고 병합"을 골랐다. 카드가 말한 내용은 다음과 같다: Claude 대화의 내 글과 마지막 답변만 Claude가 읽는다. PR 56이 병합되고 Windows 전체 시험을 통과하면 병합한다. 에이전트가 실제 분석을 대신 돌리는 승인은 아니다.
 
 ## 이전 작업에서 확인한 것
 
@@ -50,4 +54,4 @@ Route A. 대화 본문을 저장하고 AI에 보내므로 L3다. 사용자가 20
 
 ## 남은 일
 
-- Windows CI, 고친 커밋으로 PC의 기록 사본 다시 모으기, Spec 승인, 실제 AI 분석(사용자가 처음 누른다).
+- Windows CI, 고친 커밋으로 PC의 기록 사본 다시 모으기, 실제 AI 분석(사용자가 처음 누른다).
