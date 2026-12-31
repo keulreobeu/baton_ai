@@ -117,16 +117,21 @@ def git_places():
 
 
 def run_worker(tests, folder, number, result_class):
-    ran = []
+    ran, seconds = [], Counter()
 
     class Recorded(result_class):
         def startTest(self, test):
             ran.append(test.id())
+            self.began = time.monotonic()
             super().startTest(test)
+
+        def stopTest(self, test):
+            super().stopTest(test)
+            seconds[type(test).__module__] += time.monotonic() - self.began
     result = unittest.TextTestRunner(verbosity=1, resultclass=Recorded).run(Claims(parts(tests), folder))
     report = {"ran": ran, "tests_run": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
               "skipped": len(result.skipped), "expected_failures": len(result.expectedFailures),
-              "unexpected_successes": len(result.unexpectedSuccesses), "git_places": git_places()}
+              "unexpected_successes": len(result.unexpectedSuccesses), "git_places": git_places(), "seconds": seconds}
     (folder / f"{number}.json").write_text(json.dumps(report), encoding="utf-8")
     return 0 if result.wasSuccessful() else 1
 
@@ -215,6 +220,10 @@ def run_parallel(root, tests, workers, group=None):
             for line in (folder / f"{number}.log").read_text(encoding="utf-8", errors="replace").splitlines():
                 # Callers look for the summary as a JSON line. What a test printed must not look like one.
                 print("> " + line if line.lstrip().startswith("{") else line, file=sys.stderr)
+    seconds = Counter()
+    for report in reports: seconds.update((report or {}).get("seconds", {}))
+    print("[verify] seconds by module: " + ", ".join(f"{name} {spent:.0f}" for name, spent in seconds.most_common() if spent >= 1),
+          file=sys.stderr, flush=True)  # to correct SECONDS by
     total = Total(tests, reports, codes)
     for problem in total.problems:
         print(f"[verify] {problem}", file=sys.stderr, flush=True)

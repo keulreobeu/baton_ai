@@ -38,9 +38,8 @@ class ShadowTests(FlowFixture, unittest.TestCase):
         return result
 
     def prepare(self):
-        self.author()
-        self.candidate()
-        record(self.store, "FLOW", self.proof("review"))
+        self.ready()
+        self.once("reviewed", lambda: record(self.store, "FLOW", self.proof("review")))
 
     def change_result(self, task_id, edit):
         with self.store.tx() as connection:

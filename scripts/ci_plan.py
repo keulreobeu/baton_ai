@@ -80,7 +80,7 @@ def freeze(root):
     """
     head = sdd.commit(root, "HEAD")
     index = sdd.git(root, "ls-files", "--stage", "-z")
-    tracked = sorted(set(sdd.git(root, "ls-files", "-z").split("\0")) - {""})
+    tracked = sorted({entry.split("\t", 1)[1] for entry in index.split("\0") if entry})
     other = sorted(set(sdd.git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")) - {""})
     # Ignored Python source in discovery/import roots can still execute. Hash
     # these relevant files too; bytecode/runtime stores remain excluded.

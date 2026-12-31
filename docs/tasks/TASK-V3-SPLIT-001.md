@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/V3-SPLIT-001.md"]
 plan = "docs/plans/v3-split.md"
 adr = "docs/adr/ADR-V3-SPLIT-001.md"
-scope = ["src/baton/verification_shadow.py", "tests/test_verification_shadow.py", "tests/__init__.py", "tests/repository.py", "tests/test_adapter_contract.py", "tests/test_managed_harness.py", "tests/test_parallel.py", "tests/test_provider_chain.py", "tests/test_rd.py", ".github/workflows/verify.yml", "scripts/verify_environment.py", "scripts/suite_groups.py", "scripts/ci_plan.py", "scripts/check_sdd.py", "tests/test_verify_environment.py", "tests/test_ci_plan.py", "tests/test_ci_workflow.py", "tests/test_sdd.py", "AGENTS.md", "README.md", "docs/sdd.md", "docs/specs/CI-OPT-001.md", "docs/adr/ADR-CI-TIME-001.md", "docs/specs/V3-SPLIT-001.md", "docs/plans/v3-split.md", "docs/adr/ADR-V3-SPLIT-001.md", "docs/tasks/TASK-V3-SPLIT-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/verification_shadow.py", "src/baton/handoff.py", "tests/test_flow_evidence.py", "tests/test_flow_runtime.py", "tests/test_handoff_flow_cli.py", "docs/tasks/TASK-WIKIMEM-001.md", "tests/test_verification_shadow.py", "tests/__init__.py", "tests/repository.py", "tests/test_adapter_contract.py", "tests/test_managed_harness.py", "tests/test_parallel.py", "tests/test_provider_chain.py", "tests/test_rd.py", ".github/workflows/verify.yml", "scripts/verify_environment.py", "scripts/suite_groups.py", "scripts/ci_plan.py", "scripts/check_sdd.py", "tests/test_verify_environment.py", "tests/test_ci_plan.py", "tests/test_ci_workflow.py", "tests/test_sdd.py", "AGENTS.md", "README.md", "docs/sdd.md", "docs/specs/CI-OPT-001.md", "docs/adr/ADR-CI-TIME-001.md", "docs/specs/V3-SPLIT-001.md", "docs/plans/v3-split.md", "docs/adr/ADR-V3-SPLIT-001.md", "docs/tasks/TASK-V3-SPLIT-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
 
 [[verification]]
@@ -19,7 +19,7 @@ evidence = "docs/tasks/TASK-V3-SPLIT-001.md"
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
 ```
 
-착수 base는 `e4c5059`이다. 사용자가 2026-12-31 10:01 KST에 아래 측정을 보고 이 방식을 쓰기로 했다. 10:03 KST에 V1과 V3는 빼고 병합하라고 해서 main 병합은 다시 확인한 뒤에 한다.
+착수 base는 `e4c5059`이다. 사용자가 2026-12-31 10:01 KST에 아래 측정을 보고 이 방식을 쓰기로 했고, 10:48 KST에 구조 개선까지 하고 한 번에 병합하기로 했다.
 
 ## Route
 
