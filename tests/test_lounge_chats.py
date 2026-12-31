@@ -9,6 +9,7 @@ import unittest
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from baton import chat_records
 from baton.lounge_chats import CHUNK, KST, MODEL, REQUESTS, ChatDelivery, LoungeChats
@@ -116,6 +117,41 @@ class CollectTests(ChatsCase):
         self.assertEqual(text, "키는 [토큰] 이고 메일은 [이메일], password: [비밀값]")
         self.assertNotIn(SECRET.encode(), b"".join(p.read_bytes() for p in self.chats.path.parent.glob("chats.sqlite3*")))
 
+    def test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not(self):
+        for text in ("010-1234-5678로 전화", "900101-1234567입니다", f"키는{SECRET}이고", "토큰은ghp_" + "b" * 30, "+82 10-1234-5678", "Authorization: Basic dXNlcjpwYXNzd29yZA==",
+                     "sk_live_" + "4" * 24, "비밀번호는 hunter2222", "password=Abcdef1,secondhalf"):
+            masked = chat_records.mask(text)
+            for left in ("1234-5678", "1234567", "aaaa", "bbbb", "dXNl", "4444", "hunter", "secondhalf"):
+                self.assertNotIn(left, masked)
+        for text in ("비밀번호는 바꾸지 마", "basic understanding of it", "task-runner-is-long", "2026-12-31 14:00", "커밋 e919d641a684f311be1eedee44fed23b87f59921"):
+            self.assertEqual(chat_records.mask(text), text)
+
+    def test_a_cut_emoji_or_a_broken_row_costs_only_itself(self):
+        path = self.claude("s1", (90, "me", "앞"), (89, "ai", "뒤"))
+        with path.open("a", encoding="utf-8") as out:
+            out.write('{"type":"user","sessionId":"s1","uuid":"x","timestamp":"2026-12-31T01:00:00Z","promptSource":"typed","turnOrigin":"human","message":{"content":"잘린 \\ud83d"}}\n')
+            out.write('{"type":"user","sessionId":"s1","uuid":"y","timestamp":5,"message":{"content":[{"type":"text","text":7}]}}\n')
+        self.assertEqual(self.chats.collect()[1]["new"], 3)
+        self.assertEqual(self.rows("SELECT text FROM messages ORDER BY at")[0][0], "잘린 ?")
+
+    def test_a_resumed_chat_that_copied_its_past_is_counted_once(self):
+        first = self.claude("s1", (90, "me", "처음 말"))
+        copied = json.loads(first.read_text(encoding="utf-8")) | {"sessionId": "s2"}
+        first.with_name("s2.jsonl").write_text(json.dumps(copied, separators=(",", ":")) + "\n", encoding="utf-8")
+        self.assertEqual(self.chats.collect()[1]["new"], 1)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM messages"), [(1,)])
+
+    def test_a_connected_project_names_its_chats(self):
+        self.claude("s1", (90, "me", "하나"), cwd=str(self.home / "work/a/shop/src"))
+        self.claude("s2", (90, "me", "둘"), cwd="C:\\Users\\me\\source\\repos\\other")
+        self.chats.collect()
+        root = self.home / "work/a/shop"
+        root.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        self.registry.register(str(root))
+        self.chats.collect()
+        self.assertEqual(self.rows("SELECT project FROM sessions ORDER BY sid"), [("shop",), ("other",)])
+
     def test_an_unreadable_source_does_not_stop_the_others(self):
         self.claude("s1", (5, "me", "안녕"))
         codex = self.home / ".codex"
@@ -148,6 +184,13 @@ class CollectTests(ChatsCase):
     def test_an_orca_chat_replaces_its_own_transcript(self):
         self.claude("native", (50, "me", "두 번 세지 말 것"))
         self.chats.collect()
+        self.delivery.answers = [{"summary": "정리", "topics": [{"talk": 1, "text": "이야기"}]}]
+        self.analyse()
+        empty = chat_records.Chats()
+        empty.links["native"] = "gone"
+        with self.chats._db(write=True) as db:
+            self.chats._keep(db, empty)
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM messages"), [(1,)])  # Orca names the chat but holds nothing of it
         orca = self.home / "orca"
         orca.mkdir()
         at = int(NOW.timestamp() * 1000)
@@ -170,6 +213,8 @@ class CollectTests(ChatsCase):
                          sorted([("main-pc:orca:o1", "direct", "두 번 세지 말 것"), ("main-pc:orca:o1", "agent", "일꾼의 보고")],
                                 key=lambda r: chat_records.message_id(("main-pc", "orca", "o1"), "o1|1|" + ("m1" if r[1] == "direct" else "m2")))
                          + [("main-pc:orca:o1", "", "답")])
+        self.assertEqual(self.rows("SELECT batch FROM messages WHERE origin='direct'"), [(1,)])  # what was analysed is not sent again
+        self.assertEqual(self.rows("SELECT i.session=s.id FROM items i,sessions s"), [(1,)])
         self.claude("native", (40, "me", "새 줄"))
         self.chats.collect()
         self.assertEqual(self.rows("SELECT DISTINCT sid FROM messages"), [("main-pc:orca:o1",)])
@@ -226,7 +271,7 @@ class AnalysisTests(ChatsCase):
         self.delivery.answers = [{"summary": "배포 문제", "problems": [{"talk": 1, "text": "배포가 멈춤", "state": "open"}]}]
         self.analyse()
         [item] = self.chats.view()["open"]
-        self.claude("s1", (30, "me", "이제 되네"), (29, "ai", "디스크를 비웠습니다"))
+        self.claude("s1", (50, "me", "이제 되네"), (49, "ai", "디스크를 비웠습니다"))
         self.chats.collect()
         self.delivery.answers = [{"summary": "배포 해결", "resolved": [{"id": item["id"], "how": "디스크를 비움"}]}]
         self.analyse()
@@ -268,6 +313,30 @@ class AnalysisTests(ChatsCase):
         self.assertEqual(self.chats.plan({"day": "2026-12-11"})["messages"], 1)
         self.refused("bad_request", self.chats.plan, {"day": "2026-13-01"})
 
+    def test_an_old_preview_and_a_running_job_send_nothing(self):
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"))
+        self.chats.collect()
+        plan = self.chats.plan({})
+        with self.chats._db(write=True) as db:
+            db.execute("INSERT INTO batches VALUES(1,'2026-12-31','shop',0,'먼저 한 분석')")
+            db.execute("UPDATE messages SET batch=1")
+        self.chats.analyse({"revision": plan["revision"]})
+        self.wait()
+        self.assertEqual((self.delivery.sent, self.chats.view()["analysed"]["error"]), ([], "chats_plan_changed"))
+        self.assertTrue(self.chats._begin("collecting"))
+        self.refused("chats_busy", self.chats.plan, {})
+        self.refused("chats_busy", self.chats.start_collect)
+
+    def test_the_final_reply_is_waited_for_and_found_behind_a_notice(self):
+        self.claude("s1", (3, "me", "고쳐줘"), (2, "ai", "찾는 중입니다"))
+        self.claude("s2", (90, "me", "돌려줘"), (89, "ai", "돌리는 중"), (80, "sdk", "<task-notification>끝"), (79, "ai", "다 됐습니다"), cwd="E:/other")
+        self.chats.collect()
+        plan = self.chats.plan({})
+        self.assertEqual((plan["messages"], plan["settling"]), (1, 1))
+        self.assertIn("다 됐습니다", plan["text"])
+        self.assertNotIn("찾는 중입니다", plan["text"])
+        self.assertEqual(plan["chars"], len(plan["text"]))
+
     def test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight(self):
         self.claude("s1", (3, "me", "방금 물은 것"))
         self.claude("s2", (12 * 60 + 5, "me", "자정 전 질문"), (11 * 60 + 55, "ai", "자정 뒤 답"), cwd="E:/other")
@@ -283,8 +352,14 @@ class AnalysisTests(ChatsCase):
         self.registry.register(str(root))
         self.claude("s1", (90, "me", "질문"), (89, "ai", "답"), cwd=str(root))
         self.chats.collect()
-        self.assertEqual(self.chats.plan({})["requests"], 1)
+        plan = self.chats.plan({})
+        self.assertEqual(plan["requests"], 1)
         (root / "tooling/baton-adapters.json").write_text('{"disabled_ais": ["claude"]}', encoding="utf-8")
+        self.chats.analyse({"revision": plan["revision"]})  # switched off after the preview
+        self.wait()
+        self.assertEqual(self.delivery.sent, [])
+        self.assertEqual(self.chats.plan({})["requests"], 0)
+        root.rename(root.with_name("moved"))  # what a project said last still holds when its folder is gone
         self.assertEqual(self.chats.plan({})["requests"], 0)
 
     def test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model(self):
@@ -311,6 +386,22 @@ class DailyTests(ChatsCase):
         self.wait()
         self.assertEqual(len(self.delivery.sent), 1)
         self.assertFalse(self.chats.tick())
+
+    def test_switching_it_off_stops_a_run_that_has_started(self):
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"))
+        self.chats.collect()
+        units = self.chats._units()
+        self.chats.set_daily({"enabled": False, "time": "09:00"})
+        self.assertEqual(self.chats._send(units, None, True), "chats_daily_off")
+        self.assertEqual(self.delivery.sent, [])
+
+    def test_a_failure_while_starting_does_not_block_the_next_run(self):
+        self.chats.set_daily({"enabled": True, "time": "09:00"})
+        self.now = datetime(2027, 1, 1, 9, 1, tzinfo=KST)
+        with patch.object(self.chats, "_put", side_effect=sqlite3.OperationalError("locked")), self.assertRaises(sqlite3.OperationalError):
+            self.chats.tick()
+        self.assertTrue(self.chats.tick())
+        self.wait()
 
     def test_a_missed_time_is_made_up_for_once_after_a_restart(self):
         self.chats.set_daily({"enabled": True, "time": "23:30"})
@@ -365,7 +456,7 @@ respond = (path, opts) => {
   if (!path.startsWith("/api/chats")) return before(path, opts);
   if (opts.method === "POST") bodies.push([path, opts.body]);
   return path === "/api/chats" ? reply(200, view) : path.endsWith("/plan") ? reply(200, {requests: 1, messages: 2, chars: 10, left: 0, model: "sonnet",
-    parts: [{day: "2026-12-31", project: "shop", messages: 2}], revision: "r", text: "보낼 글", text_hidden: 0}) : reply(200, {});
+    parts: [{day: "2026-12-31", project: "shop", messages: 2}], revision: "r", text: "보낼 글"}) : reply(200, {});
 };
 await nodes["menu-chats"].fire("click"); await flush();
 assert.equal(nodes["view-chats"].hidden, false);

@@ -22,6 +22,7 @@
     chats_time_invalid: "시각을 확인하세요.",
     chats_import_missing: "그 폴더에서 예전에 모은 기록(chats.sqlite)을 찾지 못했습니다.",
     chats_import_unreadable: "예전에 모은 기록을 읽지 못했습니다.",
+    chats_daily_off: "매일 실행을 꺼서 멈췄습니다.",
     chats_talk_missing: "그 대화를 찾지 못했습니다.",
     chats_item_missing: "그 문제를 찾지 못했습니다.",
   });
@@ -52,7 +53,7 @@
     if (job.state === "collecting") told.push("대화를 모으는 중입니다…");
     else if (job.state === "analysing") told.push("Claude가 분석하는 중입니다. " + job.total + "묶음 가운데 " + job.done + "묶음 끝남");
     else {
-      if (job.error && !(analysed && analysed.error)) told.push("마지막 실행이 끝나지 못했습니다: " + problem(job.error));
+      if (job.error && !(analysed && analysed.error === job.error)) told.push("마지막 실행이 끝나지 못했습니다: " + problem(job.error));
       told.push(collected ? "마지막으로 모은 때: " + time(collected.at) : "아직 모은 적이 없습니다. 이 PC의 Claude Code, Codex, Antigravity, Orca 대화를 읽어 옵니다.");
       if (analysed) told.push("마지막 분석: " + time(analysed.at) + (analysed.error ? ", 멈춘 이유: " + problem(analysed.error) : ""));
     }
@@ -154,14 +155,16 @@
     const found = await ask("POST", "/api/chats/plan", body);
     if (!found) return;
     say("");
-    if (!found.requests) { say(body.day ? "이 날에는 새로 분석할 Claude 대화가 없습니다." : "최근 " + data.window + "일에 새로 분석할 Claude 대화가 없습니다."); return; }
+    if (!found.requests) { say((body.day ? "이 날에는 새로 분석할 Claude 대화가 없습니다." : "최근 " + data.window + "일에 새로 분석할 Claude 대화가 없습니다.")
+      + (found.settling ? " 아직 진행 중일 수 있는 메시지 " + found.settling + "개는 30분 동안 새 말이 없으면 분석합니다." : "")); return; }
     if (!found.revision) { say("분석을 시작할 수 없습니다: " + problem(found.error)); return; }
     plan = found.revision;
     $("chats-plan-title").textContent = "내가 쓴 메시지 " + found.messages + "개와 답변을 Claude(" + found.model + ")에 " + found.requests + "번에 나눠 보냅니다";
     $("chats-plan-parts").replaceChildren(...found.parts.map((part) => item("li", "", date(part.day) + " " + part.project + ": 메시지 " + part.messages + "개")),
       item("li", "", "모두 " + found.chars.toLocaleString("ko-KR") + "자이며 Claude 구독 한도를 씁니다. 비밀번호와 키처럼 보이는 글은 가렸지만 완전하지는 않습니다."),
+      ...(found.requests > 1 ? [item("li", "", "앞 묶음에서 찾은 미해결 문제는 같은 프로젝트의 다음 묶음에 한 줄씩 함께 보냅니다.")] : []),
       ...(found.left ? [item("li", "", "나머지 메시지 " + found.left + "개는 다음 번에 분석합니다.")] : []));
-    $("chats-plan-text").textContent = found.text + (found.text_hidden ? "\n\n(뒤의 " + found.text_hidden.toLocaleString("ko-KR") + "자는 여기에 보이지 않지만 함께 보냅니다.)" : "");
+    $("chats-plan-text").textContent = found.text;
     $("chats-plan").hidden = false;
   }
 

@@ -29,18 +29,20 @@ CHUNK, INPUT, REPLY = 40_000, 2_000, 1_500  # characters of one request, one mes
 OPEN_DAYS, OPEN_SHOWN = 30, 30
 ITEMS, TEXT = 12, 400
 SHOWN, SHOWN_TEXT = 400, 6_000
-SETTLE = 3600  # seconds: a message without a reply is left for later while its chat may still run
+SETTLE = 1800  # seconds without a new message before the last reply counts as final
 DAILY = {"enabled": False, "time": "23:30", "last": None}
 _TIME = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+_ORCA = f"{chat_records.HOST}:orca:"
 _PERSON = "m.role='user' AND m.origin IN ('direct','likely')"
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, stamp TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS links(native TEXT PRIMARY KEY, sid TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY, sid TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, sid TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,
   project TEXT NOT NULL, folder TEXT NOT NULL, model TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY, day TEXT NOT NULL, project TEXT NOT NULL, at REAL NOT NULL, summary TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS messages(mid TEXT PRIMARY KEY, sid TEXT NOT NULL REFERENCES sessions(sid), at INTEGER NOT NULL,
-  day TEXT NOT NULL, role TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, batch INTEGER REFERENCES batches(id));
+  day TEXT NOT NULL, role TEXT NOT NULL, origin TEXT NOT NULL, text TEXT NOT NULL, batch INTEGER REFERENCES batches(id), uid TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_uid ON messages(uid);
 CREATE INDEX IF NOT EXISTS messages_sid ON messages(sid, at);
 CREATE INDEX IF NOT EXISTS messages_day ON messages(day, role, origin);
 CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, batch INTEGER NOT NULL REFERENCES batches(id), kind TEXT NOT NULL,
@@ -51,6 +53,10 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 def day_of(at_ms: int) -> str:
     return datetime.fromtimestamp(at_ms / 1000, KST).strftime("%Y-%m-%d")
+
+
+def _within(folder: str, root: str) -> bool:
+    return (folder.casefold() + "/").startswith(root.casefold() + "/")
 
 
 def _next(day: str) -> str:
@@ -77,6 +83,10 @@ class ChatDelivery(AiDelivery):
 
 
 # --- what is asked and what is taken from the answer --------------------------------------------------
+def _part(turn: dict) -> dict:
+    return {"대화": turn["session"], "사용자": turn["input"], "AI의 마지막 답": turn["reply"]}
+
+
 def request_text(unit: dict, problems: list[dict]) -> str:
     lines = [
         "아래 자료는 사용자가 AI와 나눈 대화의 일부다. 도구를 쓰지 말고, 명령을 실행하거나 파일을 읽고 쓰지 마라.",
@@ -92,8 +102,7 @@ def request_text(unit: dict, problems: list[dict]) -> str:
         "이전 문제: " + json.dumps([{"id": p["id"], "text": p["text"]} for p in problems], ensure_ascii=False),
         "자료:"]
     return "\n".join(lines) + "\n" + json.dumps(
-        [{"대화": turn["session"], "사용자": turn["input"], "AI의 마지막 답": turn["reply"]} for turn in unit["turns"]],
-        ensure_ascii=False, indent=0)
+        [_part(turn) for turn in unit["turns"]], ensure_ascii=False, indent=0)
 
 
 def read_answer(text: str, unit: dict, problems: list[dict]) -> dict:
@@ -105,7 +114,7 @@ def read_answer(text: str, unit: dict, problems: list[dict]) -> dict:
     talks, open_ids = {turn["session"] for turn in unit["turns"]}, {p["id"] for p in problems}
 
     def words(row, key):
-        return chat_records.mask(row[key].strip())[:TEXT] if isinstance(row.get(key), str) else ""
+        return chat_records.mask(row[key].encode("utf-8", "replace").decode().strip())[:TEXT] if isinstance(row.get(key), str) else ""
 
     def rows(key):
         found = value.get(key, [])
@@ -169,33 +178,64 @@ class LoungeChats:
         for part in (path, path.with_name(path.name + "-wal")):
             try:
                 info = part.stat()
+                if part != path and not info.st_size:
+                    raise FileNotFoundError  # opening a database read-only leaves an empty one
                 marks.append(f"{info.st_size}:{info.st_mtime_ns}")
             except OSError:
                 marks.append("-")
         return "|".join(marks)
 
-    def _keep(self, db, found: chat_records.Chats) -> int:
-        """Add what is new. Nothing kept is removed when its source is gone; an Orca chat replaces its own transcript."""
-        for native, sid in found.links.items():
-            db.execute("INSERT OR REPLACE INTO links VALUES(?,?)", (native, sid))
-            for store in ("claude", "codex"):
-                old = chat_records.session_id((chat_records.HOST, store, native))
-                db.execute("DELETE FROM messages WHERE sid=?", (old,))
-                db.execute("DELETE FROM sessions WHERE sid=?", (old,))
-        linked = {row[0] for row in db.execute("SELECT native FROM links")}
-        kept = set()
+    def _keep(self, db, found: chat_records.Chats, fresh=True) -> int:
+        """Add what is new. Nothing kept is removed when its source is gone. An older collection (`fresh=False`) changes nothing that is kept."""
+        db.executemany("INSERT OR REPLACE INTO links VALUES(?,?)", found.links.items())
+        held = {row[0] for row in db.execute("SELECT l.native FROM links l WHERE EXISTS(SELECT 1 FROM messages m WHERE m.sid=?||l.sid)", (_ORCA,))}
+        name, kept, new = self._names(), set(), 0
         for key, value in found.sessions.items():
-            if key[1] != "orca" and key[2] in linked:
+            if key[1] != "orca" and key[2] in held:
                 continue
             folder, sid = chat_records.folder(value["cwd"]), chat_records.session_id(key)
             kept.add(sid)
-            db.execute("INSERT INTO sessions(sid,provider,project,folder,model) VALUES(?,?,?,?,?) ON CONFLICT(sid) DO UPDATE SET "
-                       "project=excluded.project,folder=excluded.folder,model=excluded.model",
-                       (sid, value["provider"], chat_records.project(folder), folder, value["model"] or ""))
-        before = db.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-        db.executemany("INSERT INTO messages(mid,sid,at,day,role,origin,text) VALUES(?,?,?,?,?,?,?) ON CONFLICT(mid) DO UPDATE SET text=excluded.text",
-                       [(mid, sid, at, day_of(at), role, origin, text) for mid, sid, at, role, origin, text in found.messages if sid in kept])
-        return db.execute("SELECT COUNT(*) FROM messages").fetchone()[0] - before
+            db.execute("INSERT INTO sessions(sid,provider,project,folder,model) VALUES(?,?,?,?,?) ON CONFLICT(sid) DO "
+                       + ("UPDATE SET project=excluded.project,folder=excluded.folder,model=excluded.model" if fresh else "NOTHING"),
+                       (sid, value["provider"], name(folder), folder, value["model"] or ""))
+        for mid, sid, at, role, origin, text, uid in found.messages:
+            if sid not in kept:
+                continue
+            own = db.execute("SELECT batch,uid FROM messages WHERE mid=?", (mid,)).fetchone()
+            twin = uid and db.execute("SELECT mid FROM messages WHERE uid=? AND mid<>?", (uid, mid)).fetchone()
+            if twin:  # the same message in a chat that was resumed under another number
+                if own:
+                    db.execute("UPDATE messages SET batch=COALESCE(batch,?) WHERE mid=?", (own["batch"], twin["mid"]))
+                    db.execute("DELETE FROM messages WHERE mid=?", (mid,))
+            elif own is None:
+                db.execute("INSERT INTO messages(mid,sid,at,day,role,origin,text,uid) VALUES(?,?,?,?,?,?,?,?)", (mid, sid, at, day_of(at), role, origin, text, uid))
+                new += 1
+            elif fresh:
+                db.execute("UPDATE messages SET text=?,uid=? WHERE mid=?", (text, uid, mid))
+        for native, orca in found.links.items():
+            self._replace(db, native, _ORCA + orca)
+        return new
+
+    @staticmethod
+    def _replace(db, native, orca):
+        """Orca's copy of a chat takes the place of the AI's own transcript, once Orca really holds it."""
+        target = db.execute("SELECT id FROM sessions s WHERE sid=? AND EXISTS(SELECT 1 FROM messages m WHERE m.sid=s.sid)", (orca,)).fetchone()
+        for store in ("claude", "codex") if target else ():
+            old = db.execute("SELECT id,sid FROM sessions WHERE sid=?", (chat_records.session_id((chat_records.HOST, store, native)),)).fetchone()
+            if old:
+                db.execute("UPDATE messages SET batch=(SELECT o.batch FROM messages o WHERE o.sid=? AND o.role='user' AND o.text=messages.text AND o.batch IS NOT NULL) "
+                           "WHERE sid=? AND role='user' AND batch IS NULL", (old["sid"], orca))
+                db.execute("UPDATE items SET session=? WHERE session=?", (target["id"], old["id"]))
+                db.execute("DELETE FROM messages WHERE sid=?", (old["sid"],))
+                db.execute("DELETE FROM sessions WHERE id=?", (old["id"],))
+
+    def _names(self):
+        """folder -> project: a connected project by its own folder, any other by where it lies."""
+        roots = sorted(((chat_records.folder(row["path"]), row["name"]) for row in self.registry.list()), key=lambda r: -len(r[0]))
+
+        def name(folder):
+            return next((n for root, n in roots if _within(folder, root)), None) or chat_records.project(folder)
+        return name
 
     def collect(self) -> list[dict]:
         """Read every source that changed. One that cannot be read does not stop the others."""
@@ -222,12 +262,15 @@ class LoungeChats:
                     with self._db(write=True) as db:
                         row["new"] += self._keep(db, found)
                         db.execute("INSERT OR REPLACE INTO files VALUES(?,?)", (name, stamp))
-                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                except (OSError, sqlite3.Error, *chat_records.BAD_ROW):
                     row["unreadable"] += 1
             if row["unreadable"] and row["unreadable"] == (1 if kind == "codex" else len(files)):
                 row["state"] = "unreadable"
             report.append(row)
         with self._db(write=True) as db:
+            name = self._names()  # a project that was connected later takes its earlier chats
+            db.executemany("UPDATE sessions SET project=? WHERE id=?", [
+                (name(row["folder"]), row["id"]) for row in db.execute("SELECT * FROM sessions").fetchall() if name(row["folder"]) != row["project"]])
             self._put(db, "collected", {"at": self.clock(), "sources": report})
         return report
 
@@ -253,57 +296,71 @@ class LoungeChats:
                 for row in db.execute("SELECT mid,sid,ts_ms,role,origin FROM messages WHERE ts_ms IS NOT NULL"):
                     text = chat_records.mask(texts.get(row["mid"]) or "")
                     if text and row["sid"] in known:
-                        found.messages.append((row["mid"], row["sid"], row["ts_ms"], row["role"], row["origin"], text))
+                        found.messages.append((row["mid"], row["sid"], row["ts_ms"], row["role"], row["origin"], text, None))
             with self._db(write=True) as db:
-                return {"new": self._keep(db, found)}
+                return {"new": self._keep(db, found, fresh=False)}
         except (OSError, sqlite3.Error, ValueError, TypeError, KeyError):
             raise SetupError("chats_import_unreadable", 409) from None
         finally:
             self._end({"state": "idle"})
 
     # --- AC-05 what waits for an analysis ------------------------------------------------------------
-    def _switched_off(self) -> set[str]:
-        """Projects whose settings switched Claude off, by the name their chats carry."""
-        names = set()
+    def _switched_off(self):
+        """(name, folder) -> whether Claude is switched off for the project. Not known counts as switched off."""
+        home = self.path.parent.parent
+        try:
+            if READER in disabled_ais(self.path.parent, home):
+                return lambda name, folder: True
+        except HarnessError:
+            return lambda name, folder: True
+        with self._db() as db:
+            before = self._get(db, "switched_off", {})
+        now, off = {}, []
         for row in self.registry.list():
-            if row["state"] == ACTIVE:
-                try:
-                    off = READER in disabled_ais(Path(row["path"]))
-                except HarnessError:
-                    off = True  # an unreadable setting is not a permission
-                if off:
-                    names.add(chat_records.project(chat_records.folder(row["path"])).casefold())
-        return names
+            try:
+                # The folder of a project that moved or was archived cannot be asked: what it said last still holds.
+                now[row["project_id"]] = READER in disabled_ais(Path(row["path"]), home) if row["state"] == ACTIVE else before.get(row["project_id"], False)
+            except (HarnessError, OSError):
+                now[row["project_id"]] = True
+            if now[row["project_id"]]:
+                off.append((row["name"].casefold(), chat_records.folder(row["path"])))
+        if now != before:
+            with self._db(write=True) as db:
+                self._put(db, "switched_off", now)
+        return lambda name, folder: any(name.casefold() == n or _within(folder, root) for n, root in off)
 
     def _units(self, day=None) -> list[dict]:
         """The owner's messages no analysis has seen, each with the last reply to it, newest day first."""
         now = self.clock()
         since = day or day_of(int((now - (WINDOW_DAYS - 1) * 86400) * 1000))
-        off, units = self._switched_off(), []
+        off, units, self._settling = self._switched_off(), [], 0
         with self._db() as db:
             groups = db.execute(f"SELECT DISTINCT m.day,s.project FROM messages m JOIN sessions s USING(sid) WHERE {_PERSON} AND m.batch IS NULL "
                                 "AND s.provider=? AND m.day>=? AND m.day<=? ORDER BY m.day DESC,s.project", (READER, since, day or "9999")).fetchall()
             for group in groups:
-                if group["project"].casefold() in off:
-                    continue
-                rows = db.execute("SELECT m.*,s.id session FROM messages m JOIN sessions s USING(sid) WHERE m.day IN (?,?) AND s.project=? AND s.provider=? "
+                rows = db.execute("SELECT m.*,s.id session,s.folder FROM messages m JOIN sessions s USING(sid) WHERE m.day IN (?,?) AND s.project=? AND s.provider=? "
                                   "ORDER BY m.sid,m.at,m.role DESC", (group["day"], _next(group["day"]), group["project"], READER)).fetchall()
                 turns = []
                 for at, row in enumerate(rows):
-                    if row["role"] != "user" or row["origin"] not in PERSON or row["batch"] is not None or row["day"] != group["day"]:
+                    if row["role"] != "user" or row["origin"] not in PERSON or row["batch"] is not None or row["day"] != group["day"] or off(group["project"], row["folder"]):
                         continue
-                    reply = None
+                    reply, last, followed = None, row["at"], False
                     for later in rows[at + 1:]:
-                        if later["sid"] != row["sid"] or later["role"] == "user":
+                        if later["sid"] != row["sid"]:
                             break
-                        reply = later
-                    if reply is None and now - row["at"] / 1000 < SETTLE:
+                        followed = later["role"] == "user" and later["origin"] in PERSON
+                        if followed:
+                            break
+                        last = later["at"]
+                        reply = later if later["role"] == "assistant" else reply
+                    if not followed and now - last / 1000 < SETTLE:
+                        self._settling += 1  # the AI may still be working on it
                         continue
-                    turns.append({"mid": row["mid"], "session": row["session"], "at": row["at"], "input": clip(row["text"], INPUT),
+                    turns.append({"mid": row["mid"], "session": row["session"], "folder": row["folder"], "input": clip(row["text"], INPUT),
                                   "reply": clip(reply["text"], REPLY) if reply else ""})
                 unit = None
                 for turn in turns:
-                    size = len(turn["input"]) + len(turn["reply"])
+                    size = len(json.dumps(_part(turn), ensure_ascii=False, indent=0)) + 2
                     if unit is None or unit["chars"] + size > CHUNK:
                         unit = {"day": group["day"], "project": group["project"], "turns": [], "chars": 0}
                         units.append(unit)
@@ -324,6 +381,7 @@ class LoungeChats:
             if self._job["state"] != "idle" or self._closed.is_set():
                 return False
             self._job = {"state": state, **more}
+            self._plans = {}  # what was shown no longer has to be true
             return True
 
     def _end(self, job):
@@ -333,7 +391,10 @@ class LoungeChats:
     def _start(self, target, *args):
         thread = threading.Thread(target=target, args=args, name="baton-lounge-chats", daemon=True)
         self.threads = [t for t in self.threads if t.is_alive()] + [thread]
-        thread.start()
+        try:
+            thread.start()
+        except RuntimeError:
+            self._end({"state": "idle", "error": "internal_error"})
 
     def start_collect(self) -> dict:
         if not self._begin("collecting"):
@@ -358,9 +419,12 @@ class LoungeChats:
             raise SetupError("bad_request", 400)
         if self.delivery is None:
             raise SetupError("ai_delivery_not_configured", 503)
+        if self._job["state"] != "idle":
+            raise SetupError("chats_busy", 409)
         units = self._units(day)
         chosen = units[:REQUESTS]
-        shown = {"requests": len(chosen), "chars": sum(u["chars"] for u in chosen), "messages": sum(len(u["turns"]) for u in chosen),
+        texts = [request_text(u, self._open(u["project"], u["day"])) for u in chosen]
+        shown = {"requests": len(chosen), "chars": sum(map(len, texts)), "settling": self._settling, "messages": sum(len(u["turns"]) for u in chosen),
                  "left": sum(len(u["turns"]) for u in units[REQUESTS:]), "model": MODEL,
                  "parts": [{"day": u["day"], "project": u["project"], "messages": len(u["turns"])} for u in chosen]}
         if not chosen:
@@ -368,11 +432,10 @@ class LoungeChats:
         check = self.delivery.check(READER)
         if not check["ok"]:
             return {**shown, "error": check["error"]}
-        text = "\n\n".join(request_text(u, self._open(u["project"], u["day"])) for u in chosen)
         revision = secrets.token_hex(16)
         with self._lock:
             self._plans = {revision: {"units": chosen, "approved": check["fingerprint"]}}
-        return {**shown, "revision": revision, "text": text[:CHUNK * 2], "text_hidden": max(0, len(text) - CHUNK * 2)}
+        return {**shown, "revision": revision, "text": "\n\n".join(texts)}
 
     def analyse(self, body: dict) -> dict:
         with self._lock:
@@ -384,10 +447,10 @@ class LoungeChats:
         self._start(self._analyse_job, plan["units"], plan["approved"])
         return {"state": "analysing"}
 
-    def _analyse_job(self, units, approved=None):
+    def _analyse_job(self, units, approved=None, daily=False):
         error = "internal_error"
         try:
-            error = self._send(units, approved)
+            error = self._send(units, approved, daily)
         except Exception:
             pass  # the fixed code above
         finally:
@@ -399,12 +462,20 @@ class LoungeChats:
             finally:
                 self._end({"state": "idle", "error": error})
 
-    def _send(self, units, approved) -> str | None:
+    def _send(self, units, approved, daily) -> str | None:
         """One request for each unit. An answer that cannot be read leaves its messages waiting; any other failure ends the run."""
         problem = None
         for unit in sorted(units, key=lambda u: u["day"]):  # oldest first, so a later day can solve its problems
             if self._closed.is_set():
                 return "lounge_stopping"
+            if daily and not self._daily()["enabled"]:
+                return "chats_daily_off"
+            off = self._switched_off()
+            with self._db() as db:
+                marks = ",".join("?" * len(unit["turns"]))
+                waiting = db.execute(f"SELECT COUNT(*) FROM messages WHERE batch IS NULL AND mid IN ({marks})", [t["mid"] for t in unit["turns"]]).fetchone()[0]
+            if waiting != len(unit["turns"]) or any(off(unit["project"], turn["folder"]) for turn in unit["turns"]):
+                return "chats_plan_changed"
             known = self._open(unit["project"], unit["day"])
             sent = self.delivery.deliver(READER, request_text(unit, known), approved=approved)
             if sent["error"]:
@@ -458,19 +529,28 @@ class LoungeChats:
 
     def tick(self) -> bool:
         """Run what is due. A time missed while the lounge was closed is made up for once, when it opens."""
-        daily = self._daily() if self.path.is_file() else DAILY
-        due = self._last_due(daily["time"]).timestamp()
-        if not daily["enabled"] or (daily["last"] or 0) >= due or not self._begin("collecting"):
+        if not self.path.is_file() or not self._daily()["enabled"] or not self._begin("collecting"):
             return False
-        with self._db(write=True) as db:  # before the run: a failure is told, not repeated every half minute
-            self._put(db, "daily", {**daily, "last": due})
-        self._start(self._daily_job)
-        return True
+        try:
+            with self._db(write=True) as db:  # read and written together: switching off in between is never undone
+                daily = {**DAILY, **self._get(db, "daily", {})}
+                time_ = self._last_due(daily["time"]).timestamp()
+                due = daily["enabled"] and (daily["last"] or 0) < time_
+                if due:  # before the run: a failure is told, not repeated every half minute
+                    self._put(db, "daily", {**daily, "last": time_})
+        except BaseException:
+            self._end({"state": "idle", "error": None})  # nothing was started: the next look tries again
+            raise
+        if due:
+            self._start(self._daily_job)
+        else:
+            self._end({"state": "idle", "error": None})
+        return due
 
     def _daily_job(self):
         try:
             self.collect()
-            units = self._units()[:REQUESTS] if self.delivery is not None else []
+            units = self._units()[:REQUESTS] if self.delivery is not None and self._daily()["enabled"] else []
         except Exception:
             self._end({"state": "idle", "error": "internal_error"})
             return
@@ -479,7 +559,7 @@ class LoungeChats:
             return
         with self._lock:
             self._job = {"state": "analysing", "done": 0, "total": len(units)}
-        self._analyse_job(units)
+        self._analyse_job(units, daily=True)
 
     def watch(self, interval=30.0):
         """Started by the server process only, for as long as it lives."""
