@@ -367,6 +367,7 @@ def advance(runner, halt=lambda: None):
                 if step is None: continue
                 kind, task = step
                 check_repository(store)
+                if (groups.get(store, name)["result"]["trouble"] or "").startswith("git_settings_"): _trouble(store, name, None)
                 if kind == "collect": done = collect(runner, name, task, stop)
                 elif kind == "finish": done = finish(runner, name, stop)
                 elif kind == "verify": done = _verify(runner, name, task, stop)

@@ -207,14 +207,27 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
         self.assertNotEqual(self.store.get(task)["state"], "COMPLETED")
 
     def test_a_forged_commit_on_the_branch_of_the_task_is_not_taken(self):
-        """A test can compute the receipt and write a commit with one more file; the message alone proves nothing."""
-        state, result, task = self.run_chain(self.body(("claude",), assurance="fast"), self.author(write("tests/new.txt", "good\n"))); self.assertEqual(state, "REVIEW_REQUIRED")
-        tree, base, branch = Path(self.store.get(task)["worktree"]), result["base_commit"], "codex/harness-" + task.lower()
-        env = {**os.environ, "GIT_INDEX_FILE": str(self.temp / "forged")}; call = lambda *args: subprocess.run(["git", "-C", str(tree), *args], env=env, check=True, capture_output=True, text=True).stdout.strip()
-        evil = tree / "evil.py"; evil.write_text("EVIL = 1\n"); call("read-tree", base); call("add", "-f", "evil.py", "tests/new.txt"); evil.unlink()
-        call("branch", branch, call("commit-tree", call("write-tree"), "-p", base, "-m", "harness", "-m", "Harness-Receipt: " + autocommit._receipt(task, base, result["changed_files"])))
-        self.store.approve(task, "operator"); done = self.store.get(task)["result"]; self.assertEqual(self.store.get(task)["state"], "COMPLETED")
-        self.assertNotEqual(done["branch"], branch); self.assertEqual(git(self.root, "diff", "--name-only", base, done["commit_sha"]).split(), ["tests/new.txt"])
+        """A test can compute the receipt and write a commit with something more; the message alone proves nothing."""
+        blob = lambda text: lambda call: call("hash-object", "-w", "--stdin", input=text)
+        more = {"another file": ("100644", blob("EVIL"), "evil.py"), "the same name in other letters": ("100644", blob("EVIL"), "tests/NEW.txt"),
+                "a file behind the link to the changed file": ("100644", blob("EVIL"), "alias.txt"), "a submodule that Git is told to ignore": ("160000", lambda call: "1" * 40, "vendor")}
+        write(".gitmodules", '[submodule "vendor"]\n\tpath = vendor\n\turl = ./x\n\tignore = all\n')(self.root); git(self.root, "add", "-f", ".gitmodules")
+        git(self.root, "update-index", "--add", "--cacheinfo", "120000," + blob("tests/new.txt")(self.caller(self.root)) + ",alias.txt", "--cacheinfo", "160000," + "2" * 40 + ",vendor")
+        git(self.root, "commit", "-qm", "x"); git(self.root, "reset", "-q", "--hard")
+        for name, (mode, make, path) in more.items():
+            with self.subTest(name):
+                state, result, task = self.run_chain(self.body(("claude",), assurance="fast"), self.author(write("tests/new.txt", "good\n"))); self.assertEqual(state, "REVIEW_REQUIRED", result)
+                tree, base, branch = Path(self.store.get(task)["worktree"]), result["base_commit"], "codex/harness-" + task.lower(); call = self.caller(tree)
+                call("read-tree", base); call("add", "-f", "tests/new.txt"); call("update-index", "--add", "--cacheinfo", f"{mode},{make(call)},{path}")
+                forged = call("commit-tree", call("write-tree"), "-p", base, "-m", "harness", "-m", "Harness-Receipt: " + autocommit._receipt(task, base, result["changed_files"]))
+                call("branch", branch, forged); self.store.approve(task, "operator"); done = self.store.get(task)["result"]
+                self.assertEqual(self.store.get(task)["state"], "COMPLETED"); self.assertNotEqual((done["branch"], done["commit_sha"]), (branch, forged))
+                self.assertEqual(git(self.root, "diff", "--name-only", "--ignore-submodules=none", base, done["commit_sha"]).split(), ["tests/new.txt"])
+
+    def caller(self, folder):
+        """Git with an index of its own."""
+        env = {**os.environ, "GIT_INDEX_FILE": str(self.temp / "forged")}
+        return lambda *args, **options: subprocess.run(["git", "-c", "core.ignorecase=false", "-C", str(folder), *args], env=env, check=True, capture_output=True, text=True, **options).stdout.strip()
 
     def test_settings_that_are_put_back_need_no_answer(self):
         state, result, task = self.go(steps(write("tests/new.txt", "good\n"), self.POISON)); self.assertEqual(state, "BLOCKED")
