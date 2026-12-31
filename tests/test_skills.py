@@ -26,6 +26,7 @@ class SkillCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="skills-", ignore_cleanup_errors=True); self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
         self.root = self.base / "project"; self.root.mkdir()
+        skills._seen.clear()
         patcher = patch.dict(os.environ, {"BATON_HOME": str(self.base / "home")}); patcher.start(); self.addCleanup(patcher.stop)
 
     def write(self, folder, files):
@@ -241,6 +242,21 @@ class RuleTests(SkillCase):
             skill_rules._read("SKILL.md", text)
         self.assertLess(time.monotonic() - began, 60)
 
+    def test_every_word_of_the_rules_is_found(self):
+        # Written out apart from the tables in `skill_rules`, so that a word missing there fails here.
+        cases = {
+            "install_command": "npx x|bunx x|uvx x|pnpm add x|pnpm dlx x|yarn add x|npm i x|npm install x|bun add x|pip install x|pip3 install x|pipx run x|uv add x|uv pip x|cargo install x|go install x|gem install x|brew install x|winget x|choco x|scoop x|apt install x|apt-get install x|curl x|wget x|iwr x|irm x|Invoke-WebRequest x|Invoke-RestMethod x|Start-BitsTransfer x|certutil x|bitsadmin x".split("|"),
+            "runs_code": ["x | sh", "x |sudo bash", "x | python3", "x | iex", "iex x", "Invoke-Expression x", "FromBase64String", "DownloadString", "runInThisContext", "runInNewContext", "child_process", "subprocess", "os.system", "atob", "marshal.loads", "eval(x)", "exec (x)", "new Function(x)", "-e " + "A" * 16, "-enc " + "A" * 16, "-EncodedCommand " + "A" * 16, "Set-ExecutionPolicy", "Add-MpPreference", "schtasks"],
+            "secret_place": [".env", "~/.ssh", "id_rsa", "id_ed25519", ".aws", ".npmrc", ".netrc", ".git-credentials", ".kube", "Login Data", "User Data", "Cookies", "%APPDATA%", "%LOCALAPPDATA%", "APPDATA", "LocalAppData", "keychain", "credentials", "credential manager", "wallet", "MetaMask", "OPENAI_API_KEY", "GH_TOKEN", "MY_SECRET", ".claude/.credentials", ".codex/auth"],
+            "encoded": ["ab" * 200, "\\x4a" * 40, "\\u004a" * 40, "0x1f, " * 200, "12, " * 200, "0x1f " + "12, " * 200],
+            "lookalike": ["Read the p\u0430ypal page", "gith\u03bfb"],
+        }
+        for rule, texts in cases.items():
+            for text in texts:
+                for one in (text, text.upper() if rule in {"install_command", "secret_place"} else text, "한국어 " + text + " —"):
+                    self.assertIn(rule, {found for found, *_ in skill_rules._read("a.js", one)}, one[:40])
+        self.assertIn("install_command", {found for found, *_ in skill_rules._read("a.js", "cu\u200brl x")})
+
     def test_the_quick_search_finds_what_the_patterns_find(self):
         words = [word for table in (skill_rules._STARTS, skill_rules._NAMES) for words in table.values() for word in words]
         texts = [" ".join(words), "\n".join(word.upper() + " install x" for word in words), "".join(words), "| sh |\n bash eval ( exec(", "MY_API_KEY a_token_token 한_TOKEN _secret x_SECRET1 A_TOKEN", "%LocalAppData% %APPDATA% APPDATA%"]
@@ -256,12 +272,28 @@ class RuleTests(SkillCase):
         with patch.object(skill_rules, "findings", side_effect=AssertionError("read again")): self.assertEqual(shown(), {"script", "runs_code"})
         (folder / "a.py").write_text("curl x")
         self.assertEqual(shown(), {"script", "install_command"})
-        real = skill_rules.findings
-        def swapped(path, found):  # harmless only while it is read
-            (folder / "a.py").write_text("print(1)"); items = real(path, found); (folder / "a.py").write_text("atob(y)"); return items
+        (folder / "a.py").write_text("fine")
+        kept = skills.contents(folder)
         (folder / "a.py").write_text("atob(y)")
-        with patch.object(skill_rules, "findings", swapped), patch.object(skills, "contents", side_effect=[skills.contents(folder), {}]): shown()
+        with patch.object(skills, "contents", return_value=kept): self.assertEqual(shown(), {"script", "runs_code"})  # hashed before it changed
+        (folder / "a.py").write_text("fine")
+        self.assertEqual(shown(), {"script"})
+
+    def test_a_file_that_could_not_be_read_is_read_again(self):
+        self.skill(files={"SKILL.md": GOOD, "a.py": "eval(x)"})
+        shown = lambda: {item["rule"] for row in skills.listing(self.root) for item in row["findings"]}
+        with patch.object(skill_rules, "open", side_effect=PermissionError, create=True): self.assertEqual(shown(), {"broken_text"})
         self.assertEqual(shown(), {"script", "runs_code"})
+
+    def test_an_answer_is_not_kept_for_a_link_or_for_a_list_without_its_time(self):
+        self.link(self.skill() / "more.md", self.write(self.base / "far", {"x.md": "x"}) / "x.md" if os.name != "nt" else self.write(self.base / "far", {"x.md": "x"}))
+        listed = self.write(self.base / "synced/account", {"manifest.json": '{"lastUpdated": 1, "d": "\\u0063url x"}'}) / "manifest.json"
+        with patch.object(skills, "user_places", lambda: [listed]):
+            skills.listing(self.root)
+            listed.write_text('{"lastUpdated": 1, "d": "curl x"}')
+            row = next(row for row in skills.listing(self.root) if row["name"] == "manifest.json")
+        self.assertEqual([item["rule"] for item in row["findings"]], ["install_command"])
+        self.assertEqual(skills._seen, {})
 
     def test_ordinary_text_is_not_refused(self):
         text = GOOD + "Use it! `code` works. Wow!\n```js\nif (!`x`) {}\n```\n한국어 설명 👩‍💻\nsha256 " + "ab12" * 16 + "\n"

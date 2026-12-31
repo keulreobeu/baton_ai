@@ -313,14 +313,14 @@ _seen = {}  # fingerprint: findings, for as long as this program runs
 
 def _findings(path, found):
     """The rules' answer, kept while the content stays the same: the lounge asks again at each look and each approval."""
-    key = fingerprint(found)
-    if key not in _seen:
-        items = skill_rules.findings(path, found)
-        # Where a link leads depends on the place, and files that changed while they were read are not this content.
-        if any(entry[0] != "file" for entry in found.values()) or contents(path) != found: return items
+    key, exact = fingerprint(found), set()
+    items = _seen.get(key)
+    if items is None:
+        items = skill_rules.findings(path, found, exact)
+        if exact != set(found): return items  # not kept: a link, a file that could not be read, or other bytes than were hashed
         if len(_seen) >= 1000: _seen.clear()
         _seen[key] = items
-    return list(_seen[key])
+    return list(items)
 
 
 def listing(*folders) -> list[dict]:

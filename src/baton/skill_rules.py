@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 from bisect import bisect_left
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -37,7 +38,7 @@ _HIDDEN = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\u2028\u2029\u2800\ufe00-\
 _BASE64 = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 _WRAPPED = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _BYTES = tuple((sign, re.compile(pattern)) for sign, pattern in (("", r"(?:[0-9a-fA-F]{2}){200,}"), ("\\x", r"(?:\\x[0-9a-fA-F]{2}){40,}"), ("\\u", r"(?:\\u[0-9a-fA-F]{4}){40,}"),
-                                                                ("0x", r"(?:(?:0x[0-9a-fA-F]{1,2}|\d{1,3})\s*,\s*){200,}"), (",", r"(?:\d{1,3}\s*,\s*){200,}")))  # apart, and only where the sign is: faster than one pattern
+                                                                ("0x", r"(?:(?:0x[0-9a-fA-F]{1,2}|\d{1,3})\s*,\s*){200,}"), (",", r"(?:\d{1,3}\s*,\s*){200,}")))  # apart, and only where the sign is: faster than one pattern. "0x" finds all that "," does
 _TELLING = re.compile(rb"https?://|powershell|cmd\.exe|/bin/|curl |wget |eval|exec|import |require\(|child_process", re.I)
 _ADDRESS = re.compile(r"\b(?:https?|wss?|ftp)://([^\s/\"'<>`)\]}\\]+)", re.I)
 _INSTALL = re.compile(r"\b(?:npx|bunx|uvx|pnpm\s+(?:add|dlx|i|install)|yarn\s+(?:add|dlx)|npm\s+(?:i|install|ci|exec)|bun\s+(?:add|install|x)|pip[x3]?\s+(?:install|run)|uv\s+(?:add|pip|tool|run)|cargo\s+install|go\s+install|gem\s+install|brew\s+install|winget|choco|scoop|apt(?:-get)?\s+install|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|certutil|bitsadmin)\b[^\n]{0,100}", re.I)
@@ -120,7 +121,7 @@ def _encoded(text):
         run = match[0]
         mixed = re.search("[a-z]", run) and re.search("[A-Z]", run) and re.search("[0-9]", run)
         if len(run) >= 400 and mixed or _decoded(run): return match
-    if matches := [match for sign, pattern in _BYTES if sign in text and (match := pattern.search(text))]: return min(matches, key=lambda match: match.start())
+    if matches := [match for sign, pattern in _BYTES if sign in text and not (sign == "," and "0x" in text) and (match := pattern.search(text))]: return min(matches, key=lambda match: match.start())
     place = rows = 0
     for line in text.split("\n"):  # a block of wrapped Base64
         core = line.strip(" \t\r\"'#*+,\\")
@@ -183,24 +184,29 @@ def _read(name, text):
     return [(rule, detail, bisect_left(ends, place) + 1) for rule, detail, place in found]
 
 
-def findings(path, contents) -> list[dict]:
-    """What a person has to know about the files of `contents`, refused ones first."""
+def findings(path, contents, exact=None) -> list[dict]:
+    """What a person has to know about the files of `contents`, refused ones first.
+
+    The names of files that were read with just the hash in `contents` are added to the set `exact`."""
     path, found = Path(path), {}
     single = not path.is_dir()
     def add(rule, name, detail="", line=None):
         item = note(rule, name, detail, line)
         found.setdefault((rule, item["id"] if item["refused"] else item["detail"] if rule in {"address", "install_command", "runs_code", "secret_place"} else name), item)
-    for name, (kind, _) in sorted(contents.items()):
+    for name, (kind, own) in sorted(contents.items()):
         file = path if single else path / name
         if kind != "file":
             inside = " (폴더 안의 파일은 검사하지 않음)" if file.is_dir() else ""
             add(kind if kind in {"link", "repository"} else "special_file", name, os.path.realpath(file) + inside if kind == "link" else "")
             if kind != "link" or not file.is_file(): continue
         if refused := _by_name(name): add(*refused)
-        if refused and refused[0] == "packages": continue
+        if refused and refused[0] == "packages":
+            if exact is not None and kind == "file": exact.add(name)  # its text plays no part
+            continue
         try:
             with open(file, "rb") as stream: data = stream.read(MAX_TEXT + 1)
         except OSError: add("broken_text", name, "읽지 못함"); continue
+        if exact is not None and hashlib.sha256(data).hexdigest() == own: exact.add(name)
         if kinds := [rule for start, rule in MAGIC if data.startswith(start)]: add(kinds[0], name); continue
         text, whole = _text(data[:MAX_TEXT])
         if len(data) > MAX_TEXT or not whole:
