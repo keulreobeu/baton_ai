@@ -63,25 +63,35 @@ def _long(path):
     return "\\\\?\\UNC" + path[1:] if path.startswith("\\\\") else "\\\\?\\" + path
 
 
+def _at_once(work, items, few=32):
+    """[work(item)] with some threads: Windows checks a new file for viruses when it is first opened, which is mostly waiting."""
+    if len(items) <= few: return [work(item) for item in items]
+    try:
+        with ThreadPoolExecutor(8) as pool: return list(pool.map(work, items))
+    except RuntimeError: return [work(item) for item in items]  # no thread can start
+
+
 def scan(root):
     """{path: entry} of everything in a worktree except its own `.git` file. Links are never followed."""
     top = _long(root)
     found, folders = {}, [top]
+    def read(path):
+        try: return _read(path), True
+        except FileNotFoundError: return None, False  # gone since it was listed
     try:
         while folders:
-            folder = folders.pop()
-            try:
-                with os.scandir(folder) as entries: paths = [entry.path for entry in entries]
-            except FileNotFoundError:
-                if folder == top: raise
-                continue
-            for path in paths:
-                name = _name(path[len(top) + 1:])
-                if name.lower() == ".git": continue  # `settings` compares it
-                try: entry = _read(path)
-                except FileNotFoundError: continue  # gone since it was listed
-                if entry is None: folders.append(path)
-                else: found[name] = entry
+            paths = []
+            for folder in folders:
+                try:
+                    with os.scandir(folder) as entries: paths += [entry.path for entry in entries]
+                except FileNotFoundError:
+                    if folder == top: raise
+            names = {path: _name(path[len(top) + 1:]) for path in paths}
+            paths = [path for path in paths if names[path].lower() != ".git"]  # `settings` compares it
+            folders = []
+            for path, (entry, there) in zip(paths, _at_once(read, paths)):
+                if entry is not None: found[names[path]] = entry
+                elif there: folders.append(path)
     except OSError:
         raise HarnessError("workspace_scan_failed") from None
     return found
@@ -164,9 +174,7 @@ def _settings_or_none(tree):
 
 def _each_settings(trees):
     """[settings or None] of every tree. At the same time: starting Git is most of the time that this takes on Windows."""
-    try:
-        with ThreadPoolExecutor(len(trees)) as pool: return list(pool.map(_settings_or_none, trees))
-    except RuntimeError: return [_settings_or_none(tree) for tree in trees]  # no thread can start
+    return _at_once(_settings_or_none, trees, few=1)
 
 
 HELD = "git_settings_held"
