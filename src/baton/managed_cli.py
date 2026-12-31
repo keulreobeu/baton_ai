@@ -245,6 +245,8 @@ def main(argv=None, *, workspace=None):
             s.add_argument("--request", help="Exact candidate and reviewer approval for a stored author-only route.")
     evidence = sub.add_parser("evidence", help=_HELP["evidence"]).add_subparsers(dest="evidence_command", required=True)
     s = evidence.add_parser("record", help=_HELP["evidence record"]); s.add_argument("--task", required=True); s.add_argument("--request", required=True)
+    s = sub.add_parser("chats", help="Open the local page of your AI chats: problems found, solved and decided; analysis asks first")
+    s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("credentials", help="Open the local API key page")
     s.add_argument("--port", type=int, default=8786); s.add_argument("--no-browser", action="store_true")
     sub.add_parser("credentials-list", help="List the names of registered API keys; never their values")
@@ -272,6 +274,11 @@ def main(argv=None, *, workspace=None):
             result = registered()
             print(encode(result))
             return 0 if result["status"] == "ok" else 3
+        if args.command == "chats":
+            from .chat_dashboard import serve as serve_chats
+            try: serve_chats(port=args.port, open_browser=not args.no_browser)
+            except (OSError, OverflowError): raise HarnessError("local_server_unavailable") from None
+            return 0
         if args.command in {"credentials", "credentials-import"}:
             return _credentials(args)
         if args.command == "quota-window":

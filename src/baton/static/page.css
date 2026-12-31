@@ -1,0 +1,55 @@
+/* Controls and lists shared by the lounge and the chat page. The colours and the frame are in credentials.css. */
+body, .panel, .card { overflow-wrap: anywhere; word-break: keep-all; }
+.top:not([hidden]) + .shell { padding-top: 16px; }
+.shell > section h1 { margin-bottom: 22px; }
+.panel { margin-bottom: 18px; }
+.panel > h2, .panel > form { margin-bottom: 14px; }
+h3 { margin: 22px 0 8px; font-size: 15px; }
+label { color: #46534b; font-size: 13px; font-weight: 700; }
+button { min-height: 42px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); font-weight: 750; overflow-wrap: normal; }
+button:hover { background: #f7f9f7; }
+button.primary, form button[type="submit"] { border-color: transparent; background: var(--green); color: white; }
+button.primary:hover:not(:disabled), form button[type="submit"]:hover:not(:disabled) { background: var(--green-dark); }
+button.danger { color: var(--red); }
+button.quiet { color: var(--muted); }
+input[type="checkbox"] { width: auto; min-height: 0; margin: 0 4px 0 0; accent-color: var(--green); vertical-align: middle; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.row input:not([type="checkbox"]) { flex: 1; }
+.row select { width: auto; max-width: 100%; }
+.state { display: inline-block; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.muted { color: var(--muted); font-size: 13px; }
+.notice-line { margin: 0 0 8px; color: var(--green-dark); font-size: 14px; font-weight: 700; }
+.notice-line:empty { display: none; }
+.settings { margin: 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 13px; white-space: pre-wrap; }
+.settings:empty { display: none; }
+.cards { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; }
+.card { padding: 18px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.card h2, .card p { margin: 0 0 8px; }
+.facts { margin: 6px 0 10px; padding-left: 20px; }
+.glance > div { min-width: 0; }
+.glance { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 18px; }
+.feed { margin: 0; padding: 0; list-style: none; }
+.feed li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #edf1ee; font-size: 14px; }
+.feed li:first-child { border-top: 0; }
+.feed .what { flex: 1; min-width: 0; }
+.feed .project { display: block; color: var(--muted); font-size: 12px; font-weight: 700; }
+.feed .open .project { color: var(--green); }
+.feed .at { flex: none; width: 84px; font-size: 13px; font-weight: 700; }
+.feed .muted { flex: none; }
+.feed button { flex: none; min-height: 34px; padding: 5px 11px; font-size: 13px; }
+.card h3 { margin: 0 0 4px; }
+@media (max-width: 760px) { .glance { grid-template-columns: minmax(0, 1fr); gap: 0; } .feed li { flex-wrap: wrap; } .feed .what { flex-basis: 60%; } }
+.said { margin: 0; padding: 0; list-style: none; }
+.said li { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; white-space: pre-wrap; }
+.said .person { background: var(--green-pale); border-color: #c5ddce; }
+.said b { display: block; color: var(--muted); font-size: 12px; }
+.found { margin: 4px 0 12px; padding-left: 20px; }
+.found li { margin: 6px 0; }
+.found button { min-height: 30px; margin-left: 6px; padding: 2px 9px; font-size: 12px; }
+.found .state.open { border-color: #f0c9c3; background: var(--red-pale); color: var(--red); }
+.found .state.resolved { border-color: #c5ddce; background: var(--green-pale); color: var(--green-dark); }
+.card h4 { margin: 14px 0 4px; font-size: 14px; }
+summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+#chats-plan-text { max-height: 420px; overflow: auto; }
+#chats-daily input[type="time"] { flex: none; width: auto; }
+[hidden] { display: none !important; }

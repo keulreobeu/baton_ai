@@ -16,11 +16,10 @@ import threading
 import time
 
 from . import chat_records
-from .adapter_settings import disabled_ais
+from .adapter_settings import PROJECT_FILE, disabled_ais
 from .chat_records import PERSON
 from .contracts import HarnessError
-from .lounge_projects import ACTIVE
-from .lounge_setup import AiDelivery, SetupError
+from .ai_delivery import AiDelivery, SetupError
 
 KST = timezone(timedelta(hours=9))
 READER, MODEL = "claude", "sonnet"  # an alias of the CLI: the current model of the cheaper line
@@ -135,13 +134,19 @@ def read_answer(text: str, unit: dict, problems: list[dict]) -> dict:
     return {"summary": words(value, "summary"), "items": items, "resolved": solved}
 
 
-class LoungeChats:
-    def __init__(self, registry, *, delivery=None, sources=chat_records.sources, clock=time.time):
-        self.registry, self.sources, self.clock = registry, sources, clock
+class ChatHistory:
+    """`path` is in BATON_HOME/lounge, whether or not the lounge is installed: every page shows one record.
+
+    `projects` names the connected projects (the lounge has them); without it a chat keeps the name its folder has."""
+
+    def __init__(self, path, *, projects=None, delivery=None, sources=chat_records.sources, clock=time.time, user_home=None):
+        self.projects, self.sources, self.clock = projects, sources, clock
+        self.user_home = Path(user_home or Path.home())
         self.delivery = ChatDelivery.like(delivery) if type(delivery) is AiDelivery else delivery
-        self.path = Path(registry.path).with_name("chats.sqlite3")
+        self.path = Path(path)
         self._lock, self._closed = threading.Lock(), threading.Event()
         self._job: dict = {"state": "idle"}
+        self._held = None  # the claim on the one job of this computer
         self._plans: dict[str, dict] = {}
         self.threads: list[threading.Thread] = []
 
@@ -231,11 +236,12 @@ class LoungeChats:
 
     def _names(self):
         """folder -> project: a connected project by its own folder, any other by where it lies."""
-        roots = sorted(((chat_records.folder(row["path"]), row["name"]) for row in self.registry.list()), key=lambda r: -len(r[0]))
-
-        def name(folder):
-            return next((n for root, n in roots if _within(folder, root)), None) or chat_records.project(folder)
-        return name
+        if self.projects is None:
+            with self._db() as db:
+                known = dict(db.execute("SELECT folder,project FROM sessions WHERE folder<>'' ORDER BY id").fetchall())
+            return lambda folder: known.get(folder) or chat_records.project(folder)
+        roots = sorted(((chat_records.folder(row["path"]), row["name"]) for row in self.projects()), key=lambda r: -len(r[0]))
+        return lambda folder: next((n for root, n in roots if _within(folder, root)), None) or chat_records.project(folder)
 
     def collect(self) -> list[dict]:
         """Read every source that changed. One that cannot be read does not stop the others."""
@@ -305,36 +311,49 @@ class LoungeChats:
             self._end({"state": "idle"})
 
     # --- AC-05 what waits for an analysis ------------------------------------------------------------
-    def _switched_off(self):
-        """(name, folder) -> whether Claude is switched off for the project. Not known counts as switched off."""
+    def _switched_off(self, folders):
+        """(name, folder) -> whether Claude is switched off there. A setting that cannot be read counts as switched off."""
         home = self.path.parent.parent
         try:
             if READER in disabled_ais(self.path.parent, home):
                 return lambda name, folder: True
         except HarnessError:
             return lambda name, folder: True
+        connected = {chat_records.folder(row["path"]): row for row in (self.projects() if self.projects else ())}
+        places = {folder: self.user_home / folder[2:] if (folder + "/").startswith("~/") else Path(folder) for folder in folders if folder}
+        places |= {folder: Path(row["path"]) if row["state"] == "active" else None for folder, row in connected.items()}
         with self._db() as db:
             before = self._get(db, "switched_off", {})
-        now, off = {}, []
-        for row in self.registry.list():
+        now, names, roots = {}, set(), []
+        for folder, place in places.items():
             try:
-                # The folder of a project that moved or was archived cannot be asked: what it said last still holds, and never asked is off.
-                now[row["project_id"]] = READER in disabled_ais(Path(row["path"]), home) if row["state"] == ACTIVE else before.get(row["project_id"], True)
+                if place is None or not place.is_dir():
+                    raise FileNotFoundError
+                # Outside Git only one folder is read, so ask those above it that have a setting as well.
+                above = [root for root in place.parents if (root / PROJECT_FILE).exists()]
+                now[folder] = off = any(READER in disabled_ais(root, home) for root in (place, *above))
+            except FileNotFoundError:  # what it said last still holds; a connected project that was never asked is off
+                off = before[folder] if folder in before else folder in connected or any(value and _within(folder, root) for root, value in before.items())
             except (HarnessError, OSError):
-                now[row["project_id"]] = True
-            if now[row["project_id"]]:
-                off.append((row["name"].casefold(), chat_records.folder(row["path"])))
-        if now != before:
+                now[folder] = off = True
+            if off:
+                roots.append(folder)
+                if folder in connected:
+                    names.add(connected[folder]["name"].casefold())
+        if any(before.get(folder) != off for folder, off in now.items()):
             with self._db(write=True) as db:
-                self._put(db, "switched_off", now)
-        return lambda name, folder: any(name.casefold() == n or _within(folder, root) for n, root in off)
+                self._put(db, "switched_off", {**self._get(db, "switched_off", {}), **now})
+        return lambda name, folder: name.casefold() in names or any(_within(folder, root) for root in roots)
 
     def _units(self, day=None) -> list[dict]:
         """The owner's messages no analysis has seen, each with the last reply to it, newest day first."""
         now = self.clock()
         since = day or day_of(int((now - (WINDOW_DAYS - 1) * 86400) * 1000))
-        off, units, self._settling = self._switched_off(), [], 0
+        units, self._settling = [], 0
         with self._db() as db:
+            off = self._switched_off([row[0] for row in db.execute(
+                f"SELECT DISTINCT s.folder FROM messages m JOIN sessions s USING(sid) WHERE {_PERSON} AND m.batch IS NULL AND s.provider=? AND m.day>=? AND m.day<=?",
+                (READER, since, day or "9999"))])
             groups = db.execute(f"SELECT DISTINCT m.day,s.project FROM messages m JOIN sessions s USING(sid) WHERE {_PERSON} AND m.batch IS NULL "
                                 "AND s.provider=? AND m.day>=? AND m.day<=? ORDER BY m.day DESC,s.project", (READER, since, day or "9999")).fetchall()
             for group in groups:
@@ -372,7 +391,7 @@ class LoungeChats:
         since = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=OPEN_DAYS)).strftime("%Y-%m-%d")
         with self._db() as db:
             return [dict(row) for row in db.execute(
-                "SELECT i.id,i.text FROM items i JOIN batches b ON b.id=i.batch WHERE i.kind='problem' AND i.state='open' AND b.project=? "
+                "SELECT i.id,i.text,i.batch FROM items i JOIN batches b ON b.id=i.batch WHERE i.kind='problem' AND i.state='open' AND b.project=? "
                 "AND b.day BETWEEN ? AND ? ORDER BY i.id DESC LIMIT ?", (project, since, day, OPEN_SHOWN))]
 
     # --- one job at a time ----------------------------------------------------------------------------
@@ -380,16 +399,32 @@ class LoungeChats:
         with self._lock:
             if self._job["state"] != "idle" or self._closed.is_set():
                 return False
+            if not self._claim():
+                return False
             self._job = {"state": state, **more}
             self._plans = {}  # what was shown no longer has to be true
             return True
 
+    def _claim(self) -> bool:
+        """One job on this computer, whichever page started it. The claim ends with the process that holds it."""
+        db = sqlite3.connect(self.path.with_name("chats-job.sqlite3"), timeout=0, isolation_level=None, check_same_thread=False)
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+        except sqlite3.Error:
+            db.close()
+            return False
+        self._held = db
+        return True
+
     def _end(self, job):
         with self._lock:
             self._job = job
+            if self._held is not None:
+                self._held.close()
+                self._held = None
 
     def _start(self, target, *args):
-        thread = threading.Thread(target=target, args=args, name="baton-lounge-chats", daemon=True)
+        thread = threading.Thread(target=target, args=args, name="baton-chats", daemon=True)
         self.threads = [t for t in self.threads if t.is_alive()] + [thread]
         try:
             thread.start()
@@ -423,7 +458,11 @@ class LoungeChats:
             raise SetupError("chats_busy", 409)
         units = self._units(day)
         chosen = units[:REQUESTS]
-        texts = [request_text(u, self._open(u["project"], u["day"])) for u in chosen]
+        texts = []
+        for unit in chosen:
+            known = self._open(unit["project"], unit["day"])
+            unit["shown"] = {problem["id"] for problem in known}
+            texts.append(request_text(unit, known))
         shown = {"requests": len(chosen), "chars": sum(map(len, texts)), "settling": self._settling, "messages": sum(len(u["turns"]) for u in chosen),
                  "left": sum(len(u["turns"]) for u in units[REQUESTS:]), "model": MODEL,
                  "parts": [{"day": u["day"], "project": u["project"], "messages": len(u["turns"])} for u in chosen]}
@@ -464,19 +503,21 @@ class LoungeChats:
 
     def _send(self, units, approved, daily) -> str | None:
         """One request for each unit. An answer that cannot be read leaves its messages waiting; any other failure ends the run."""
-        problem = None
+        problem, made = None, set()
         for unit in sorted(units, key=lambda u: u["day"]):  # oldest first, so a later day can solve its problems
             if self._closed.is_set():
-                return "lounge_stopping"
+                return "chats_stopping"
             if daily and not self._daily()["enabled"]:
                 return "chats_daily_off"
-            off = self._switched_off()
+            off = self._switched_off({turn["folder"] for turn in unit["turns"]})
             with self._db() as db:
                 marks = ",".join("?" * len(unit["turns"]))
                 waiting = db.execute(f"SELECT COUNT(*) FROM messages WHERE batch IS NULL AND mid IN ({marks})", [t["mid"] for t in unit["turns"]]).fetchone()[0]
             if waiting != len(unit["turns"]) or any(off(unit["project"], turn["folder"]) for turn in unit["turns"]):
                 return "chats_plan_changed"
             known = self._open(unit["project"], unit["day"])
+            if "shown" in unit:  # another page may have changed the list since the preview
+                known = [p for p in known if p["id"] in unit["shown"] or p["batch"] in made]
             sent = self.delivery.deliver(READER, request_text(unit, known), approved=approved)
             if sent["error"]:
                 return sent["error"]
@@ -485,7 +526,7 @@ class LoungeChats:
             except (ValueError, RecursionError):
                 problem = "reply_unrecognized"
                 continue
-            self._save(unit, answer)
+            made.add(self._save(unit, answer))
             with self._lock:
                 self._job["done"] += 1
         return problem
@@ -500,6 +541,7 @@ class LoungeChats:
             db.executemany("UPDATE items SET state='resolved',how=?,resolved_day=? WHERE id=? AND state='open'",
                            [(how, unit["day"], item) for item, how in answer["resolved"].items()])
             db.executemany("UPDATE messages SET batch=? WHERE mid=?", [(batch, turn["mid"]) for turn in unit["turns"]])
+        return batch
 
     # --- AC-07 every day ---------------------------------------------------------------------------------
     def _daily(self) -> dict:
@@ -521,14 +563,14 @@ class LoungeChats:
         return {"enabled": body["enabled"], "time": body["time"], "next": self.due()}
 
     def due(self) -> float | None:
-        """When the next daily run is, for the schedule of the home page."""
+        """When the next daily run is, for a schedule."""
         if not self.path.is_file():
             return None
         daily = self._daily()
         return (self._last_due(daily["time"]) + timedelta(days=1)).timestamp() if daily["enabled"] else None
 
     def tick(self) -> bool:
-        """Run what is due. A time missed while the lounge was closed is made up for once, when it opens."""
+        """Run what is due. A time missed while the page's server was closed is made up for once, when it opens."""
         if not self.path.is_file():
             return False
         daily = self._daily()  # looked at first: a run that is not due leaves a shown preview alone
@@ -573,10 +615,17 @@ class LoungeChats:
                 except Exception:
                     pass  # the next look may succeed; the page shows what was not read
                 self._closed.wait(interval)
-        threading.Thread(target=loop, name="baton-lounge-chats-daily", daemon=True).start()
+        threading.Thread(target=loop, name="baton-chats-daily", daemon=True).start()
 
     def close(self):
         self._closed.set()
+
+    def act(self, name: str, body: dict, *where) -> dict:
+        """What the pages can ask for, by the name of the route."""
+        return {"chats": self.view, "chats_collect": self.start_collect, "chats_import": lambda: self.import_old(body),
+                "chats_plan": lambda: self.plan(body), "chats_analyse": lambda: self.analyse(body),
+                "chats_daily": lambda: self.set_daily(body), "chats_problem": lambda: self.mark(body),
+                "chats_day": lambda: self.day(where[0]), "chats_talk": lambda: self.talk(where[1], where[0])}[name]()
 
     # --- AC-04, AC-06 the page ------------------------------------------------------------------------------
     def view(self) -> dict:
@@ -644,6 +693,18 @@ class LoungeChats:
             if done.rowcount != 1:
                 raise SetupError("chats_item_missing", 404)
         return {"id": item, "state": state}
+
+
+def route(method: str, path: str) -> str | None:
+    """The name `act` knows for a request of a page."""
+    parts = path.split("/")
+    if path == "/api/chats":
+        return "chats" if method == "GET" else None
+    if parts[:3] != ["", "api", "chats"]:
+        return None
+    if method == "GET" and parts[3] == "day" and len(parts) in (5, 6) and all(parts[4:]):
+        return "chats_day" if len(parts) == 5 else "chats_talk"
+    return "chats_" + parts[3] if method == "POST" and len(parts) == 4 and parts[3] in ("collect", "import", "plan", "analyse", "daily", "problem") else None
 
 
 def _is_day(value) -> bool:

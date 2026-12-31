@@ -34,6 +34,8 @@
 
 [TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) in_progress. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 2026-12-31 사용자가 설계와 병합을 승인했다. Windows 전체 시험이 남았다.
 
+[TASK-LOUNGE-CHATS-002](TASK-LOUNGE-CHATS-002.md) in_progress. 라운지를 뺀 배포본에서도 `baton chats`로 채팅 기록만 있는 화면을 연다.
+
 ## V1을 1분 안으로 줄이기
 
 [TASK-V1-MINUTE-001](TASK-V1-MINUTE-001.md) verified. 편집 중 빠른 검사 V1을 사용자 PC에서 154초에서 57초로 줄였다. 사용자가 2026-12-31 11:27 KST에 쓰기로 정했다. PR 52로 병합했다.
