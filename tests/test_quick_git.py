@@ -272,7 +272,7 @@ class QuickGitTests(unittest.TestCase):
 
     def test_an_ignored_secret_is_neither_opened_nor_copied(self):
         root = self.repository("r", write(".gitignore", b".env\n")); write(".env", b"S=1")(root); edit(root); opened, real = [], open
-        look = lambda name, *a, **k: opened.append(Path(name).name) or real(name, *a, **k)
+        look = lambda name, *a, **k: opened.append(os.path.basename(str(name))) or real(name, *a, **k)
         with patch("builtins.open", look), patch("io.open", look):  # `Path.read_bytes` uses the second one
             for words in (QUESTIONS[0], ("ls-files", "--others", "-z")): quick_git.answer(root, words)
             for name in ("one", "two"): quick_git.write(root, ("worktree", "add", "--detach", str(self.temp / name), "HEAD")); self.assertFalse((self.temp / name / ".env").exists())
