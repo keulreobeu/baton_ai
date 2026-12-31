@@ -266,6 +266,12 @@ class SplitTests(unittest.TestCase):
         for index, count in ((0, 2), (3, 2)):
             with self.assertRaises(ValueError): split.machine_group(tests, index, count)
 
+    def test_a_windows_pc_runs_the_tests_at_lower_priority_and_ci_does_not(self):
+        with patch.object(split.os, "name", "nt"), patch.object(split.subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x4000, create=True):
+            self.assertEqual((split.priority(None), split.priority("1/3")), ({"creationflags": 0x4000}, {}))
+        with patch.object(split.os, "name", "posix"):
+            self.assertEqual(split.priority(None), {})
+
     def test_each_part_is_taken_by_one_process(self):
         tests = self.synthetic({"tests.test_verification_shadow": 29, "a": 2, "b": 1})
         units = split.parts(tests)

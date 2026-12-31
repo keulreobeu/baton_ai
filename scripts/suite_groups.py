@@ -173,6 +173,11 @@ def unreached(tests, reports):
     return [f"SAMPLE_TESTS no longer reach {place} ({test})" for place, test in sorted(left.items())]
 
 
+def priority(group):
+    """On someone's Windows PC the tests, and what they start, give way to the programs in use. A CI machine has no other user."""
+    return {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" and not group else {}
+
+
 def run_parallel(root, tests, workers, group=None):
     """Run the tests in several processes of this machine. Prints each process's output when all have ended."""
     began = time.monotonic()
@@ -184,7 +189,8 @@ def run_parallel(root, tests, workers, group=None):
                 log = open(folder / f"{number}.log", "wb")
                 command = [sys.executable, "-X", "utf8", str(root / "scripts/verify_environment.py"), "--worker", str(number),
                            "--worker-folder", str(folder), *(["--group", group] if group else [])]
-                jobs.append((subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT), log))
+                jobs.append((subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                              **priority(group)), log))
             waiting = set(range(workers))
             while waiting:
                 for number in sorted(waiting):
