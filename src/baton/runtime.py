@@ -713,6 +713,9 @@ def ingest(store, task_id, receipt, client=None):
         if not terminal:
             raise HarnessError("orca_execution_not_settled")
         previous = json.loads(encode(binding))
+        from . import confine
+        turned_off = binding.get("write_limit") == "on" and not confine.is_on(store)
+        if turned_off: confine.switch(store, True)  # before anything below can end this early
         try:
             path = register_workspace(store, observed, binding["base_sha"], finished=True)
         except HarnessError as exc:
@@ -743,8 +746,7 @@ def ingest(store, task_id, receipt, client=None):
                 _reserve_slot(store, task_id, binding["role"], row["task"]["execution"]["orca"].get("max_active_tasks", 2), release=True)
                 return store.export(task_id)
             if key == "review_runtime":
-                from .confine import is_on, switch
-                if binding.get("write_limit") == "on" and not is_on(store): switch(store, True)  # a review runs no check; the next Task does
+                if turned_off: binding["write_limit"] = "turned_on_again"  # a review runs no check, so it goes on
                 if row["control"]:
                     binding["verdict"] = "CANCELLED" if row["control"] == "cancel" else "PAUSED"
                 else:
@@ -770,8 +772,7 @@ def ingest(store, task_id, receipt, client=None):
                 from . import untouched
                 try:
                     untouched.check_repository(store)
-                    from .confine import still_on
-                    still_on(store, binding.get("write_limit") == "on")
+                    if turned_off: raise HarnessError(confine.CHANGED)
                     check_scope(row["task"], changes)
                     files, record = untouched.starting_files(store, row, path, binding["base_sha"])  # Orca made the worktree
                     untouched.check_files(row["task"], path, files, changes)

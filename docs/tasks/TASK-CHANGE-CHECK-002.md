@@ -44,6 +44,9 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 
 세 번째 검토(`2aefc8a`)는 PASS였다. 남은 Low 두 가지(임시 폴더를 따로 정한 프로젝트를 AI를 부른 뒤에야 거부, Orca 검토자가 끈 제한)도 고쳤다.
 
+네 번째 검토(`e47c1f3`, 세 번째 뒤에 바뀐 부분)는 PASS_WITH_FINDINGS였고 구멍은 없었다. Low 두 가지를 고쳤다. Orca의 AI가 제한을 끄고 자기 작업 폴더를 망가뜨려
+일찍 끝나면 꺼진 채로 남던 것을 먼저 다시 켜게 했고, 검토자가 끈 것은 검토 기록에 적는다.
+
 ## 사용자 PC의 확인
 
 `bde2494`, codex-cli 0.180.0, 모델 호출 없음.
@@ -76,6 +79,7 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 | 원인 미확인(`test_flow_evidence`의 `git rev-list` 실패) | 1 |
 
 나머지는 앞서 찾은 `test_readset`, `test_quick_git`, `test_scope_path`의 6개다. SAMPLE_TESTS는 하나도 들어 있지 않다.
+`test_existing_w1_restore_is_read_from_its_owned_management_directory`는 여럿을 함께 돌릴 때 밖에서도 한 번 실패했고, 혼자 두 번 돌리면 통과했다.
 
 ## V1 시간
 

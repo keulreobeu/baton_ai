@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from contextlib import redirect_stdout
 
+from baton import confine
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
 from baton.isolation import git, snapshot
@@ -1294,6 +1295,36 @@ status = "available"
         for path in (self.root, self.root / "src"):
             with self.assertRaisesRegex(HarnessError, "invalid_orca_workspace"):
                 register_workspace(self.store, {"workspace_id": "repo::" + str(path)}, self.base)
+
+    def test_a_write_limit_turned_off_meanwhile_is_on_again_however_the_run_ends(self):
+        from tests import write_limit_is_on
+        with patch.object(confine, "is_on", write_limit_is_on), patch.object(confine, "available", return_value=True):
+            self.orca(); client = FakeOrca(self.root)
+            tree = Path(dispatch(self.store, "ORCA", client)["worktree"])
+            confine.switch(self.store, False); (tree / ".git").rename(tree / "moved"); client.settle("dispatch-1")
+            with self.assertRaisesRegex(HarnessError, "invalid_orca_workspace"): ingest(self.store, "ORCA", self.receipt(), client)
+            self.assertEqual(confine.switch(self.store), {"write_limit": "on"})
+            (tree / "moved").rename(tree / ".git")
+
+            self.orca("SECOND")
+            row = dispatch(self.store, "SECOND", client); did = row["result"]["runtime"]["dispatch_id"]
+            confine.switch(self.store, False); client.settle(did)
+            row = ingest(self.store, "SECOND", self.receipt(did), client)
+            self.assertEqual((row["state"], row["result"]["reason"], confine.switch(self.store)), ("BLOCKED", confine.CHANGED, {"write_limit": "on"}))
+
+    def test_a_reviewer_that_turns_the_write_limit_off_is_noted(self):
+        from tests import write_limit_is_on
+        self.orca(); client = FakeOrca(self.root); row = dispatch(self.store, "ORCA", client)
+        (Path(row["worktree"]) / "src/value.py").write_text("value = 2\n", encoding="utf-8")
+        client.settle("dispatch-1"); ingest(self.store, "ORCA", self.receipt(), client); self.candidate("ORCA")
+        with patch.object(confine, "is_on", write_limit_is_on):
+            did = dispatch(self.store, "ORCA", client, review=True)["result"]["review_runtime"]["dispatch_id"]
+            candidate = self.store.get("ORCA")["result"]["candidate"]
+            client.report = {"candidate_sha": candidate["candidate_sha"], "base_sha": candidate["base_sha"], "verdict": "PASS", "findings": []}
+            confine.switch(self.store, False); client.settle(did)
+            row = ingest(self.store, "ORCA", self.receipt(did, role="reviewer"), client)
+            review = row["result"]["review_runtime"]
+            self.assertEqual((review["verdict"], review["write_limit"], confine.switch(self.store)), ("PASS", "turned_on_again", {"write_limit": "on"}))
 
     def test_validation_cannot_start_under_an_unsettled_review(self):
         self.orca(); client = FakeOrca(self.root)
