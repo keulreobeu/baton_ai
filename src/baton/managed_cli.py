@@ -216,6 +216,8 @@ def main(argv=None, *, workspace=None):
         if name == "plan": s.add_argument("--request", required=True, help="A JSON file with {\"tasks\": [...]}.")
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
+    s = sub.add_parser("git-settings", help="Show which Git settings changed while an AI or a test ran, and accept them")
+    s.add_argument("--accept", action="store_true", help="You looked at the settings and want to go on with them.")
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
     s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
@@ -458,6 +460,9 @@ def main(argv=None, *, workspace=None):
         elif args.command == "provider":
             result = store.configure(args.task, provider=args.name, model=args.model, effort=args.effort)
         elif args.command == "assurance": result = store.configure(args.task, assurance=args.value)
+        elif args.command == "git-settings":
+            from .untouched import accept_settings
+            result = accept_settings(store, args.accept)
         elif args.command == "dashboard":
             from .dashboard import serve
             with notify.watching(store): serve(store, args.by, port=args.port, open_browser=not args.no_browser)

@@ -28,7 +28,7 @@ ELSEWHERE = re.compile(r"GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTO
 PLAIN = re.compile(r"[A-Za-z0-9_./-]+")  # names that Git prints without quotes
 NO_REPOSITORY = b"fatal: not a git repository (or any of the parent directories): .git\n"
 real_run = subprocess.run
-_trees, _outside, _checkouts = {}, {}, {}
+_trees, _outside, _checkouts, _lists = {}, {}, {}, {}
 
 
 class AskGit(Exception):
@@ -63,6 +63,7 @@ def _places(root):
     if not (own / "HEAD").is_file() or not (common / "objects").is_dir(): raise AskGit("no repository")
     settings = _read(common / "config").lower() + _read(own / "config.worktree").lower()
     if re.search(rb"include|extensions|attributesfile|fsmonitor|worktree\s*=", settings): raise AskGit("settings")
+    if (common / "refs/replace").exists() or b" refs/replace/" in _read(common / "packed-refs"): raise AskGit("replaced objects")
     said = {}
     if not re.search(rb"(?m)^\s*repositoryformatversion = 0\r?$", settings): raise AskGit("settings")
     for name in (b"bare", b"filemode"):  # as `git init` writes them, once; anything else needs Git's own reading
@@ -134,7 +135,7 @@ def _tree(root, common, commit):
     """{name: (blob, mode)}. A commit is the same in every repository that has it, so Git is asked once for each."""
     key = commit
     if key not in _trees or not (common / "objects" / commit[:2] / commit[2:]).is_file():
-        ran = real_run(["git", "-C", str(root), "ls-tree", "-r", "-z", commit], capture_output=True, timeout=60)
+        ran = real_run(["git", "-C", str(root), "--no-replace-objects", "ls-tree", "-r", "-z", commit], capture_output=True, timeout=60)
         if ran.returncode: raise AskGit("commit")
         tree = {}
         for row in filter(None, ran.stdout.decode("utf-8").split("\0")):
@@ -169,6 +170,16 @@ def _outside_values():
         _outside[key] = [row[1] for row in said] if plain and all(len(row) == 2 and row[0] == "core.autocrlf" for row in said) else None
     if _outside[key] is None: raise AskGit("settings outside")
     return _outside[key]
+
+
+def _settings_list(root, common):
+    """All settings as Git lists them, asked once for the same files. `_places` and `_outside_values` refuse settings that name other files."""
+    _outside_values(); key = _read(common / "config"), _user_files()
+    if key not in _lists:
+        done = real_run(["git", "-C", str(root), "config", "--list", "-z"], capture_output=True, timeout=60)
+        if done.returncode or key != (_read(common / "config"), _user_files()): raise AskGit("settings")  # or changed meanwhile
+        _lists[key] = done.stdout
+    return _lists[key]
 
 
 def _converts(common):
@@ -298,6 +309,7 @@ def answer(root, words):
     if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
     if words[:2] == ("rev-parse", "--path-format=absolute") and _nowhere(root): raise NoRepository
     places = own, common, _ = _places(root)
+    if words == ("config", "--list", "-z"): return _settings_list(root, common)
     if words == ("rev-parse", "HEAD"): return _head(own).encode() + b"\n"
     if words == ("rev-parse", "--verify", "HEAD^{commit}"):
         commit = _head(own)

@@ -13,13 +13,14 @@ import re
 import tomllib
 
 from .contracts import HarnessError
-from .routing import (EFFORTS, FENCE, MAX_STEPS, MODEL, PLANS, WORD, _candidates, _day, _floating_model, _ordered, _profile,
+from .routing import (EFFORTS, FENCE, MAX_STEPS, MODEL, PLANS, WORD, _approval, _candidates, _day, _floating_model, _ordered, _profile,
                       _proposal, _support)
 
 FILE = "baton-model-notes.md"
 DRAFT = ".local_runtime/lounge-handoff/model-notes-draft.md"
 VALID_DAYS = 60
 MIN_ORIGINS = 2
+READY = ("subscription_only", "overages_disabled", "normal_speed", "quota_available", "plus_astra_ack", "single_model")
 KINDS = ("measured", "experiment", "opinion", "vendor")  # a vendor's own words are shown and never counted
 SAYS = ("for", "against", "neutral")
 MAX_TEXT, MAX_ITEMS, MAX_CARDS, MAX_BYTES, MAX_WEAK = 300, 8, 200, 128_000, 2000
@@ -48,7 +49,8 @@ def _text(value, where, limit=MAX_TEXT):
     if not isinstance(value, str) or not value.strip() or len(value) > limit or not value.isprintable() or "```" in value or "~~~" in value:
         _refuse("model_notes_invalid", where)
     try:
-        if persisted_text(value) != value: raise HarnessError("sensitive")
+        # A prompt holds the JSON form, whose added backslashes can look like a secret on their own.
+        if any(persisted_text(form) != form for form in (value, json.dumps(value, ensure_ascii=False))): raise HarnessError("sensitive")
         _scan(value)
     except HarnessError: _refuse("model_notes_sensitive", where)
 
@@ -110,10 +112,12 @@ def _load(path, roles):
         if not path.exists(): return None
         raw = path.read_bytes()
         if len(raw) > MAX_BYTES: _refuse("model_notes_too_large")
-        blocks = [match[2] for match in FENCE.finditer(raw.decode("utf-8").replace("\r\n", "\n"))]
+        text = raw.decode("utf-8").replace("\r\n", "\n")
+        # Counted first: many openings without an end would keep the pattern busy.
+        blocks = [match[2] for match in FENCE.finditer(text)] if len(re.findall(r"^(?:`{3}|~{3})toml", text, re.M)) == 1 else []
         if len(blocks) != 1: _refuse("model_notes_invalid", "toml")
         data = tomllib.loads(blocks[0])
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError, RecursionError): _refuse("model_notes_invalid", "toml")
+    except (OSError, ValueError, RecursionError): _refuse("model_notes_invalid", "toml")
     return _checked(data, roles), sha256(raw).hexdigest()
 
 
@@ -143,11 +147,15 @@ def _used(root, roles):
 
 # -- what a card is worth ----------------------------------------------------
 
+def _counted(card, source):
+    return source["kind"] != "vendor" and source["version"].casefold() == card["version"].casefold()
+
+
 def _origins(card, says):
     """{who wrote it: the kinds} of the sources that speak about this very version. Copies of one text count once."""
     found = {}
     for source in card["sources"]:
-        if source["kind"] != "vendor" and source["says"] == says and source["version"].casefold() == card["version"].casefold():
+        if source["says"] == says and _counted(card, source):
             found.setdefault(source["origin"].strip().casefold(), set()).add(source["kind"])
     return found
 
@@ -180,7 +188,7 @@ def overview(root, draft=None):
         fresh = [card for card in content["cards"] if have.get(_key(card)) != card]
         result["draft"] = {"path": str(path), "sha256": fingerprint, "cards": [_shown_card(card) for card in fresh],
                            "replaces": [" ".join(_key(card)) for card in fresh if _key(card) in have],
-                           "next": f"baton routing notes --accept {fingerprint}" if fresh else None}
+                           "next": f"baton routing notes{f' --draft {json.dumps(str(draft), ensure_ascii=False)}' if draft else ''} --accept {fingerprint}" if fresh else None}
     return result
 
 
@@ -216,7 +224,7 @@ def rate(root, role, model, verdict, note):
 
 def _now(roles, overrides, active, hosts, role):
     """(the choice the table makes for a role today, where it comes from)"""
-    if role in overrides["ladders"]: return overrides["ladders"][role][0], "ladder"
+    if role in overrides["ladders"] and roles[role]["group"] != "review": return overrides["ladders"][role][0], "ladder"
     provider = active["provider"]
     return _proposal(roles, overrides, role, provider, active["preset"], hosts.get(provider, {}).get("plan"))
 
@@ -228,15 +236,26 @@ def _exact(choice, hosts, models):
     return _candidates(choice, every, hosts, models, date.today())
 
 
+def _named(choice, hosts, models):
+    """The exact model the table means, even while its quota is used up or the subscription has to be confirmed again."""
+    host, today = hosts.get(choice["provider"]), date.today().isoformat()
+    ready = host and {**host, "confirmed": today, "expires": today, **{flag: True for flag in READY}}
+    return _exact(choice, {choice["provider"]: ready}, models)[0]
+
+
+def _step(option): return option and tuple(option[key] for key in ("provider", "model", "effort"))
+
+
 def _words(choice): return " ".join(choice[key] for key in ("provider", "family", "effort", "speed", "pin") if choice.get(key))
 
 
-def _line(role, choice, overrides):
+def _line(role, choice, roles, overrides, hosts, models):
     """(the table's section, the line to put there), or no line when the steps have to be arranged by hand."""
     ladder = overrides["ladders"].get(role)
-    if not ladder: return "[roles]", f'{role} = "{_words(choice)}"'
-    same = lambda step: all(step[key] == choice[key] for key in ("provider", "family", "effort"))
-    steps = [choice, *(step for step in ladder if not same(step))]
+    if not ladder or roles[role]["group"] == "review":  # a reviewer never reads the steps
+        return "[roles]", f'{role} = "{_words(choice)}"'
+    first = _step(_named(choice, hosts, models))
+    steps = [choice, *(step for step in ladder if _step(_named(step, hosts, models)) != first)]
     try:
         if len(steps) > MAX_STEPS: raise HarnessError("too_many")
         _ordered(steps, ("provider", "family", "effort", "pin"))
@@ -265,24 +284,28 @@ def suggest(root, store):
         rating, card = rated.get(key), item if "sources" in item else None
         effort = rating["effort"] if rating and rating["verdict"] == "good" else item["effort"]
         choice, source = _now(roles, overrides, active, hosts, role)
-        current = _exact(choice, hosts, models)[0]
+        current = _named(choice, hosts, models)
         shown = {"role": role, "label": roles[role]["label"], "now": _words(choice), "model": f"{provider} {model} {effort}",
-                 "own_runs": {"now": record(role, " ".join((current[k] for k in ("provider", "model", "effort")))) if current else None,
+                 "own_runs": {"now": record(role, " ".join(_step(current))) if current else None,
                               "model": record(role, f"{provider} {model} {effort}")},
                  "rating": rating and {key: rating[key] for key in ("verdict", "note", "date")},
-                 "sources": [{key: source[key] for key in ("url", "origin", "kind", "says", "note")} for source in card["sources"]] if card else [],
+                 "version": card["version"] if card else None,
+                 "sources": [{**{key: source[key] for key in ("url", "origin", "kind", "version", "says", "note")}, "counted": _counted(card, source)}
+                             for source in card["sources"]] if card else [],
                  "counter": card["counter"] if card else None}
         known = next((m for m in models if (m["provider"], m["id"]) == (provider, model)), None)
         wanted = known and {"provider": provider, "family": known["family"], "effort": effort, "speed": "normal", "pin": model}
         blocker = _exact(wanted, hosts, models) if wanted else (None, [], "model_not_listed", [])
-        newer = known and any(m["provider"] == provider and m["family"] == known["family"] and m["status"] == "available" and m["released"] > known["released"] for m in models)
+        newest = _exact({**wanted, "pin": None}, hosts, models)[0] if wanted else None
+        newer = wanted and (newest is None or newest["model"] != model)  # the family's name would mean another model
         liked = rating is not None and rating["verdict"] == "good"
         now_rating = rated.get((current["provider"], current["model"], role)) if current else None
         # The person's own word comes first, then BATON's finished runs, then what others wrote.
         if rating and not liked: why = "person_rated_bad"
-        elif current and (current["provider"], current["model"], current["effort"]) == (provider, model, effort): why = "already_in_table"
+        elif _step(current) == (provider, model, effort): why = "already_in_table"
         elif blocker[0] is None: why = blocker[1][0]["reason"] if blocker[1] else blocker[2]
         elif liked: why = None
+        elif current is None: why = "current_model_unknown"
         elif now_rating and now_rating["verdict"] == "good": why = "person_rated_current_good"
         elif (shown["own_runs"]["model"] or 0) >= MANY_CLIMBS: why = "own_runs_against"
         elif shown["own_runs"]["now"] is not None and shown["own_runs"]["now"] < MANY_CLIMBS: why = "own_runs_good_now"
@@ -292,9 +315,10 @@ def suggest(root, store):
         else: why = None
         if why:
             held.append({**shown, "why": why}); continue
-        section, line = _line(role, wanted if newer else {**wanted, "pin": None}, overrides)
-        cautions = [*(["replaces_your_choice"] if source != "preset" else []), *(["arrange_the_steps_by_hand"] if line is None else []),
-                    *(["compared_with_another_model"] if card and (current is None or all(s.get("compared") != current["model"] for s in card["sources"] if s["says"] == "for")) else []),
+        section, line = _line(role, wanted if newer else {**wanted, "pin": None}, roles, overrides, hosts, models)
+        cautions = [*(["replaces_your_choice"] if source != "preset" else []), *(["reviewer_must_be_another_ai_than_the_author"] if roles[role]["group"] == "review" else []),
+                    *(["arrange_the_steps_by_hand"] if line is None else []),
+                    *(["compared_with_another_model"] if card and (current is None or not any(s.get("compared") == current["model"] for s in card["sources"] if _counted(card, s))) else []),
                     *(["some_disagree"] if card and _origins(card, "against") else [])]
         proposals.append({**shown, "section": section, "line": line, "approve": f"{provider} {model} {effort} normal", "cautions": cautions})
     return {"proposals": proposals, "held": held, "table_changed": False,
@@ -311,16 +335,19 @@ def weak_points(root, names, routing):
         if not cards: return {}
         hosts, models, _ = _support(root)
         active = {"provider": routing.get("provider", active["provider"]), "preset": routing.get("preset", active["preset"])}
+        approved = {_approval(value) for value in routing["approved"]}
         found, size = {}, 0
         for role in names:
-            current = _exact(_now(roles, overrides, active, hosts, role)[0], hosts, models)[0]
+            choice = {**_now(roles, overrides, active, hosts, role)[0], "speed": "normal"}
+            current = _candidates(choice, approved, hosts, models, date.today())[0]
             card = current and next((card for card in cards if _key(card) == (current["provider"], current["model"], role)), None)
             if not card or _expired(card) or not card["weaknesses"]: continue
-            size += len(json.dumps(card["weaknesses"], ensure_ascii=False))
-            if size > MAX_WEAK: break
+            more = len(json.dumps(card["weaknesses"], ensure_ascii=False))
+            if size + more > MAX_WEAK: continue
+            size += more
             found[role] = card["weaknesses"]
         return found
-    except (HarnessError, OSError, ValueError): return {}
+    except (HarnessError, OSError, ValueError, KeyError): return {}
 
 
 def research_guide(root):

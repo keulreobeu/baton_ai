@@ -318,9 +318,13 @@ class ChecksTurnTests(ParallelFixture):
         later, real, wall = [], time.monotonic, time.time  # both clocks jump 22 seconds during the wait, which nobody sleeps through
         for name, clock in (("monotonic", real), ("time", wall)):
             jump = patch.object(time, name, lambda clock=clock: clock() + sum(later)); jump.start(); self.addCleanup(jump.stop)
-        with execution_lock(self.root, "checks", "repository"):
+        sleep = time.sleep
+        def asleep(seconds):  # the jump comes while the run sleeps: between its look at the clock and its question about the time it would count as work
+            sleep(seconds)
+            if seconds == parallel.TURN_SECONDS and not later: later.append(22)
+        with execution_lock(self.root, "checks", "repository"), patch.object(time, "sleep", asleep):
             thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20)
-            heard = runner.queued; later.append(22); eventually(lambda: runner.queued > heard + 20)
+            eventually(lambda: runner.queued > 20)
         thread.join(60); row = self.store.get("A")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
         self.assertLess(row["elapsed"], 20)

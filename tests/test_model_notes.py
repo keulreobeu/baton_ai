@@ -92,8 +92,17 @@ class CardTests(NotesCase):
         self.draft(card(), card()); self.refused("model_notes_repeated", lambda: notes.overview(self.root))
         for secret in ("password=hunter2secret", "someone@example.invalid"):
             self.draft(card(counter=secret)); self.refused("model_notes_sensitive", lambda: notes.overview(self.root))
+        self.draft(card(counter='omits service_key: "" in examples')); self.refused("model_notes_sensitive", lambda: notes.overview(self.root))
+        path = self.draft(card())
+        for broken in ("~~~toml\n" * 10_000, "~~~toml\nschema = " + "1" * 5000 + "\n~~~\n"):
+            path.write_text(broken, encoding="utf-8"); self.refused("model_notes_invalid", lambda: notes.overview(self.root))
         path = self.draft(card()); path.write_text("없음", encoding="utf-8"); self.refused("model_notes_invalid", lambda: notes.overview(self.root))
         path.unlink(); self.refused("model_notes_draft_missing", lambda: notes.accept(self.root, "0" * 64))
+
+    def test_another_draft_file_is_taken_over_as_the_shown_command_says(self):
+        path = self.draft(card()).rename(self.root / "my draft.md"); shown = notes.overview(self.root, str(path))["draft"]
+        self.assertEqual(shown["next"], f"baton routing notes --draft {json.dumps(str(path), ensure_ascii=False)} --accept {shown['sha256']}")
+        notes.accept(self.root, shown["sha256"], str(path)); self.assertEqual(len(notes.overview(self.root)["cards"]), 1)
 
     def test_a_rating_is_the_persons_own_and_the_newest_counts(self):
         rating = notes.rate(self.root, "clarify", NEON, "good", "논의가 잘 된다")["rating"]
@@ -120,6 +129,9 @@ class SuggestTests(NotesCase):
         self.assertEqual((found["cautions"], found["counter"], len(found["sources"])), (["replaces_your_choice", "compared_with_another_model"], "찾지 못함", 2))
         self.take(card(source(compared="sol-1"), source("bob"), source("carol", says="against")))
         self.assertEqual(self.suggest()["proposals"][0]["cautions"], ["replaces_your_choice", "some_disagree"])
+        self.take(card(source(), source("bob"), source("maker", kind="vendor", compared="sol-1"), source("old", version="Neon 3", compared="sol-1")))
+        found = self.suggest()["proposals"][0]; self.assertIn("compared_with_another_model", found["cautions"])
+        self.assertEqual((found["version"], [item["counted"] for item in found["sources"]]), ("Neon 4", [True, True, False, False]))
         # The line works as it is shown.
         self.table('[active]\nprovider = "codex"\npreset = "standard"\n[roles]\n' + found["line"]); self.assertEqual(self.why(), "already_in_table")
 
@@ -132,6 +144,8 @@ class SuggestTests(NotesCase):
         self.take(card(researched=(date.today() - timedelta(days=60)).isoformat())); self.assertEqual(len(self.suggest()["proposals"]), 1)
         self.take(card(researched=(date.today() - timedelta(days=61)).isoformat())); self.assertEqual(self.why(), "expired")
         self.take(card()); self.support(model("antigravity", "neon", "neon-5", "ultra", released="2024-02-01")); self.assertEqual(self.why(), "newer_version")
+        for other in (model("antigravity", "neon", "neon-5", "ultra", released="2099-02-01"), model("antigravity", "neon", "neon-5", "pro", released="2024-02-01")):
+            self.support(other); self.assertEqual(len(self.suggest()["proposals"]), 1)  # nobody can use that one yet
 
     def test_only_a_model_the_subscription_can_run_is_proposed(self):
         self.take(card(model="neon-9")); self.assertEqual(self.why(), "model_not_listed")
@@ -152,6 +166,23 @@ class SuggestTests(NotesCase):
         self.assertEqual([item["why"] for item in self.suggest()["held"]], ["already_in_table", "person_rated_current_good"])
         self.assertEqual(self.suggest()["proposals"], [])
 
+    def test_a_model_at_its_limit_keeps_what_is_known_about_it(self):
+        self.take(card()); notes.rate(self.root, "clarify", "codex sol-1 high", "good", "지금이 좋다"); path = self.root / ".local_runtime/routing-support.md"
+        text = path.read_text(encoding="utf-8"); path.write_text(text.replace("quota_available = true", "quota_available = false", 1), encoding="utf-8")
+        self.assertEqual([item["why"] for item in self.suggest()["held"]], ["already_in_table", "person_rated_current_good"])
+        path.write_text(text.replace('id = "sol-1"', 'id = "sol-9"').replace('family = "sol"', 'family = "other"'), encoding="utf-8")
+        self.assertIn("current_model_unknown", [item["why"] for item in self.suggest()["held"]])
+
+    def test_a_reviewer_is_no_step_and_must_be_another_ai(self):
+        self.take(card(role="review-final")); self.support(model("codex", "astra", "astra-1", "pro", efforts=("high", "xhigh", "max"))); self.table('[active]\nprovider = "codex"\npreset = "standard"\n[ladders]\nreview-final = ["codex sol high normal"]')
+        found, = self.suggest()["proposals"]; self.assertEqual((found["section"], found["line"]), ("[roles]", 'review-final = "antigravity neon high normal"'))
+        self.assertIn("reviewer_must_be_another_ai_than_the_author", found["cautions"])
+
+    def test_a_new_first_step_drops_only_the_same_exact_model(self):
+        self.support(model("codex", "sol", "sol-2", "pro", released="2024-02-01")); self.table('[ladders]\nclarify = ["codex sol high normal", "antigravity neon high normal"]')
+        notes.rate(self.root, "clarify", "codex sol-1 high", "good", "옛 버전이 낫다"); found, = self.suggest()["proposals"]
+        self.assertEqual(found["line"], 'clarify = ["codex sol high normal sol-1", "codex sol high normal", "antigravity neon high normal"]')
+
     def test_a_role_with_steps_gets_a_whole_new_list_or_none(self):
         def ladder(*steps): self.table(f'[active]\nprovider = "codex"\npreset = "standard"\n[ladders]\nclarify = {json.dumps(steps)}')
         self.take(card()); ladder("codex sol medium normal", "codex sol high normal"); found, = self.suggest()["proposals"]
@@ -161,17 +192,22 @@ class SuggestTests(NotesCase):
 
 
 class HandoverTests(NotesCase):
+    ROUTING = {"approved": ["codex sol-1 high normal"]}
+
     def test_the_lead_hears_only_of_cards_in_use_for_the_model_a_role_gets(self):
-        self.assertEqual(notes.weak_points(self.root, ["clarify"], {}), {})
+        self.assertEqual(notes.weak_points(self.root, ["clarify"], self.ROUTING), {})
         self.take(card(), card(provider="codex", model="sol-1", weaknesses=["설명이 짧다"]))
-        self.assertEqual(notes.weak_points(self.root, ["clarify", "diagnose-risk"], {}), {"clarify": ["설명이 짧다"]})
-        self.take(card(provider="codex", model="sol-1", researched=(date.today() - timedelta(days=61)).isoformat())); self.assertEqual(notes.weak_points(self.root, ["clarify"], {}), {})
-        (self.root / notes.FILE).write_text("깨진 파일", encoding="utf-8"); self.assertEqual(notes.weak_points(self.root, ["clarify"], {}), {})
+        self.assertEqual(notes.weak_points(self.root, ["clarify", "diagnose-risk"], self.ROUTING), {"clarify": ["설명이 짧다"]})
+        self.take(card(provider="codex", model="sol-1", researched=(date.today() - timedelta(days=61)).isoformat())); self.assertEqual(notes.weak_points(self.root, ["clarify"], self.ROUTING), {})
+        self.take(card(provider="codex", model="sol-1"), card(provider="codex", model="sol-2", weaknesses=["느리다"])); self.support(model("codex", "sol", "sol-2", "pro", released="2024-02-01"))
+        self.assertEqual(notes.weak_points(self.root, ["clarify"], self.ROUTING), {"clarify": card()["weaknesses"]})  # the approved one, not the newest
+        self.assertEqual(notes.weak_points(self.root, ["clarify"], {"approved": ["codex sol-9 high normal"]}), {})
+        (self.root / notes.FILE).write_text("깨진 파일", encoding="utf-8"); self.assertEqual(notes.weak_points(self.root, ["clarify"], self.ROUTING), {})
 
     def test_what_the_lead_hears_has_a_limit(self):
         long = ["가" * 290] * 5; self.table('[roles]\nclarify = "codex sol high normal"\ndiagnose-risk = "codex sol high normal"')
         self.take(*(card(provider="codex", model="sol-1", role=role, weaknesses=long) for role in ("clarify", "diagnose-risk")))
-        self.assertEqual(list(notes.weak_points(self.root, ["clarify", "diagnose-risk"], {})), ["clarify"])
+        self.assertEqual(list(notes.weak_points(self.root, ["clarify", "diagnose-risk"], self.ROUTING)), ["clarify"])
 
     def test_the_example_in_the_guide_passes_the_check(self):
         guide = notes.research_guide(self.root); self.assertIn("neon-4 (medium, high)", guide); self.assertIn("- clarify: ", guide)

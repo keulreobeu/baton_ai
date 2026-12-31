@@ -187,7 +187,8 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                 if not request.review and self.writes == 2: bad.write_text("raise SystemExit(1)\n", encoding="utf-8")
                 elif not request.review: bad.unlink(missing_ok=True)
                 return result
-        _, result, _ = self.go(claude=BreaksOnce("claude", self.log), codex=self.scripted("codex", *[CHANGES] * 5))
+        # With a level: this sample test (tests/git_sites.py) also reaches what a retry with a level asks Git.
+        _, result, _ = self.go(self.body(("claude", "codex"), assurance="standard"), claude=BreaksOnce("claude", self.log), codex=self.scripted("codex", *[CHANGES] * 5))
         self.assertIn("empty input is not handled", self.log[3]["context"])
         self.assertEqual((result["auto_review"]["status"], result["auto_review"]["fixes"]), ("unresolved", 2))
         self.assertEqual(sum(role == "review" for _, role in self.roles()), 3)
@@ -339,7 +340,7 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
         original = auto_review._remove
         with patch.object(auto_review, "_remove", side_effect=lambda store, target: left.append(target)):
             self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
-        self.assertEqual(self.leftovers(), left)
+        self.assertEqual(sorted(self.leftovers()), sorted(set(left)))  # the next copy tries again to remove an earlier one
         manifest = self.store.get(body["task_id"])["result"]["changed_files"]
         source = self.store.get(body["task_id"])["worktree"]
         with auto_review.review_copy(self.store, body["task_id"], source, git(self.root, "rev-parse", "HEAD").strip(), manifest) as (copy, _):

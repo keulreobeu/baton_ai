@@ -258,7 +258,7 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b")); real = Orchestrator.validate
         def edits(runner, task, tree, stop, **options):
             done = real(runner, task, tree, stop, **options)
-            if task["task_id"] == "G-a" and "reviews" in str(tree): (Path(self.store.get("G-a")["worktree"]) / "src/a.py").write_text("value = 3\n", encoding="utf-8")
+            if task["task_id"] == "G-a" and not options: (Path(self.store.get("G-a")["worktree"]) / "src/a.py").write_text("value = 3\n", encoding="utf-8")
             return done
         with patch.object(Orchestrator, "validate", edits): self.work()
         self.assertEqual(self.pending("G-a")["reason"], "changes_since_validation"); self.assertNotIn("src/a.py", self.files())
@@ -267,7 +267,7 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b"), assurance="standard"); real = Orchestrator.validate
         def raises(runner, task, tree, stop, **options):
             done = real(runner, task, tree, stop, **options)
-            if task["task_id"] == "G-b" and "reviews" in str(tree): self.store.configure("G-b", assurance="strict")
+            if task["task_id"] == "G-b" and not options: self.store.configure("G-b", assurance="strict")
             return done
         with patch.object(Orchestrator, "validate", raises): self.work()
         self.assertEqual((self.states(), self.pending("G-b")["reason"]), ({"a": "COLLECTED", "b": "REVIEW_REQUIRED"}, "clean_check_not_passed"))
@@ -278,7 +278,7 @@ class GroupTests(test_ladder.LadderTests):
         for action, state in (("pause", "running"), ("cancel", "cancelled")):
             def stops(runner, task, tree, stop, **options):
                 done = real(runner, task, tree, stop, **options)
-                if "reviews" in str(tree): group.control(self.store, "G", action)
+                if not options: group.control(self.store, "G", action)
                 return done
             with self.subTest(action=action), patch.object(Orchestrator, "validate", stops): self.work()
             self.assertEqual((self.tip(), self.show()["status"]), (self.head, state))
@@ -521,15 +521,18 @@ class GroupTests(test_ladder.LadderTests):
 
     def test_the_lead_hears_the_weak_points_of_the_ai_a_role_gets(self):
         from baton import model_notes
-        role = item("a")["role"]
-        self.lead([item("a"), item("b")])
-        with patch.object(model_notes, "_exact", lambda *_: ({"provider": "codex", "model": "sol-1", "effort": "medium"},)):
-            model_notes._save(self.root, {"ratings": [], "cards": [{
-                "provider": "codex", "model": "sol-1", "effort": "medium", "role": role, "version": "Sol 1", "researched": date.today().isoformat(), "strengths": [],
+        card = {"provider": "codex", "model": "sol-1", "effort": "medium", "role": "implement-local", "version": "Sol 1", "researched": date.today().isoformat(), "strengths": [],
                 "weaknesses": ["leaves tests out"], "counter": "none found",
-                "sources": [{"url": "https://example.com/a", "origin": "a", "kind": "opinion", "version": "Sol 1", "says": "for", "note": "x"}]}]})
-            self.create(); shown = self.work()
-        self.assertEqual(shown["reason"], "group_plan_ready"); self.assertIn('["leaves tests out"]', self.log[0][2].context)
+                "sources": [{"url": "https://example.com/a", "origin": "a", "kind": "opinion", "version": "Sol 1", "says": "for", "note": "x"}]}
+        model_notes._save(self.root, {"ratings": [], "cards": [card]})
+        self.lead([item("a"), item("b")]); self.create()
+        self.assertEqual(self.work()["reason"], "group_plan_ready"); self.assertIn('{"implement-local": ["leaves tests out"]}', self.log[0][2].context)
+
+    def test_weak_points_that_do_not_fit_are_left_out(self):
+        from baton import group_split
+        with patch.object(group_split, "weak_points", lambda *_: {"implement-local": ["x" * 120_000]}):
+            self.lead([item("a"), item("b")]); self.create(); self.assertEqual(self.work()["reason"], "group_plan_ready")
+        self.assertNotIn("Weak points", self.log[0][2].context)
 
     def test_a_list_refused_twice_or_a_lead_that_writes_goes_to_a_person(self):
         self.lead([item("a")], "Here you are."); self.create(); shown = self.work()

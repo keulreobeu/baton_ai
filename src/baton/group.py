@@ -554,6 +554,8 @@ def waiting(store):
 def answer(store, name, choice, token, by):
     """Apply one answer to the group shown with `token`; a group that changed since is refused."""
     from .runtime import execution_lock
+    from .untouched import check_repository
+    if choice == "approve": check_repository(store)
     identifier(by)
     if choice not in ANSWERS: raise HarnessError("unknown_answer")
     lock = execution_lock(store.root, "group", name) if choice in {"approve", "accept_plan"} else None

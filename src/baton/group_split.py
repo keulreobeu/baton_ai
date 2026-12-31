@@ -16,6 +16,7 @@ from .isolation import git, snapshot
 from .providers import REFUSED, check_provider
 from .model_notes import weak_points
 from .routing import check_local, resolve_local
+from .untouched import guarded
 
 MOVE_ON = {"quota", "quota_exhausted", "auth", "not_installed"}
 MAX_WHY = 6000
@@ -45,12 +46,11 @@ def _failure(row):
             **({"review_findings": [str(item.get("problem"))[:200] for item in findings[:5]]} if findings else {})}
 
 
-def _prompt(body, row, rows, root):
+def _prompt(body, row, rows, root, weak):
     """(objective, context) for the lead AI."""
     name = row["id"]
     done = groups.collected(row); final = row["result"]["final"]
     roles = {name: role["label"] for name, role in groups._roles(root).items()}
-    weak = weak_points(root, roles, body["routing"])
     kept = [{"name": groups.short(r["task"]), "criteria": r["task"]["acceptance_criteria"], "files": done[r["id"]]["files"][:50]} for r in rows if r["id"] in done]
     count = f"2 to {groups.MAX_TASKS}" if not kept else f"1 to {groups.MAX_TASKS - len(kept)}"
     parts = ["You split one goal into Tasks for other AIs. This is a read-only job: do not edit files, run commands or use git. Read the workspace to choose the paths and the tests.",
@@ -82,7 +82,9 @@ def split(runner, name, stop):
     if blocker := selection["author"]["blocker"]: raise HarnessError("routing_author_blocked:" + blocker)
     ladder = [{"provider": item["supported"]["provider"], "model": item["supported"]["model"],
                **({} if item["supported"]["effort"] == "default" else {"effort": item["supported"]["effort"]})} for item in selection["author"]["steps"]]
-    objective, context = _prompt(body, row, rows, store.root)
+    weak = weak_points(store.root, groups._roles(store.root), body["routing"])
+    objective, context = _prompt(body, row, rows, store.root, weak)
+    plain = _prompt(body, row, rows, store.root, {})[1] if weak else context
     commit = groups.branch_sha(store.root, name) if row["result"]["base"] else git(store.root, "rev-parse", "HEAD").strip()
     if commit is None: raise HarnessError("group_branch_missing")
     limits, began = body["limits"], time.monotonic()
@@ -96,6 +98,7 @@ def split(runner, name, stop):
             if provider is None: error = "not_installed"
             else:
                 asked = context + refusal
+                if prompt_problem(objective, asked): asked = plain + refusal  # what reviews say never stops a group
                 if problem := prompt_problem(objective, asked): raise HarnessError(problem)
                 checked = check_provider(entry["provider"], provider, folder, stop, store.root)
                 if stop(): return False
@@ -104,8 +107,9 @@ def split(runner, name, stop):
                     left = limits["total_timeout_seconds"] - (time.monotonic() - began)
                     if left <= 0: raise HarnessError("execution_budget_exhausted")
                     if not groups.spend(store, name): return False  # the group now waits for a higher limit
-                    outcome = checked.run(RunRequest(objective, asked, folder, "read-only", min(limits["timeout_seconds"], max(1, int(left))),
-                                                     entry["model"], entry.get("effort"), review=True, listed=True))
+                    with guarded(store, folder):
+                        outcome = checked.run(RunRequest(objective, asked, folder, "read-only", min(limits["timeout_seconds"], max(1, int(left))),
+                                                         entry["model"], entry.get("effort"), review=True, listed=True))
                     if snapshot(folder) or git(folder, "rev-parse", "HEAD").strip() != commit: raise HarnessError("lead_changed_files")
                     if stop(): return False
                     error = None if outcome.status == "success" else outcome.error or "unknown"

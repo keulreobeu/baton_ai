@@ -148,6 +148,10 @@
     "docs/plans/v3-split.md",
     "docs/adr/ADR-V3-SPLIT-001.md",
     "docs/tasks/TASK-V3-SPLIT-001.md",
+    "docs/specs/CHANGE-CHECK-001.md",
+    "docs/plans/change-check.md",
+    "docs/adr/ADR-CHANGE-CHECK-001.md",
+    "docs/tasks/TASK-CHANGE-CHECK-001.md",
     "docs/specs/NOTES-001.md",
     "docs/tasks/TASK-NOTES-001.md"
   ],
@@ -2684,7 +2688,7 @@
             },
             {
               "file": "tests/test_assurance.py",
-              "symbol": "AssuranceTests.test_strict_fails_when_only_the_author_workspace_passes"
+              "symbol": "AssuranceTests.test_strict_fails_when_the_second_run_of_the_checks_fails"
             },
             {
               "file": "tests/test_assurance.py",
@@ -4707,6 +4711,43 @@
             }
           ]
         }
+      ]
+    },
+    {
+      "id": "CHANGE-CHECK-001",
+      "spec": "docs/specs/CHANGE-CHECK-001.md",
+      "requirements": [
+        {"id": "CHANGE-CHECK-001-REQ-01", "acs": ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03"]},
+        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]}
+      ],
+      "acs": [
+        {"id": "CHANGE-CHECK-001-AC-01", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_nothing_outside_the_allowed_paths_can_be_hidden"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_the_files_alone_show_it_when_the_settings_were_like_that_before"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_hidden_change_of_an_allowed_file_is_refused_too"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_ordinary_work_passes"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_hidden_change_ends_the_run"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-02", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_changed_setting_ends_the_run_before_the_checks"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_settings_that_are_put_back_need_no_answer"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_what_a_person_does_meanwhile_is_not_a_change"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-03", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_record_is_kept_checked_and_made_again_when_there_is_none"},
+          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_link_is_noted_and_never_followed"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-04", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_checks_that_change_their_own_folder_do_not_count"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_main_folder_has_settings_of_its_own"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-05", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"}
+        ]}
       ]
     },
     {
