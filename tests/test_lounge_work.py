@@ -303,7 +303,7 @@ class ReportTests(WorkCase):
         folder = os.path.realpath(self.tmp)
         self.registry.set_default_folder(folder)
         self.work.choose_folder()
-        self.assertEqual(starts, [str(Path.home()), folder])
+        self.assertEqual([os.path.normcase(s) for s in starts], [os.path.normcase(s) for s in (str(Path.home()), folder)])
 
     def test_the_answer_of_the_folder_window(self):
         def window(code):
