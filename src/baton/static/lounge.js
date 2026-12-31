@@ -6,6 +6,7 @@
 (function () {
   const PROOF_KEY = "baton.lounge.proof";
   const MESSAGES = {
+    folder_window_open: "폴더 선택 창이 이미 열려 있습니다. 작업 표시줄을 확인하세요.",
     path_invalid: "경로를 확인하세요. 전체 경로를 입력해야 합니다.",
     path_not_found: "폴더가 없습니다.",
     path_not_directory: "폴더가 아닙니다.",
@@ -825,6 +826,21 @@
     }
   }
 
+  // The Windows folder window; the list in the page is only for a computer that cannot show it.
+  async function chooseFolder() {
+    $("browse-open").disabled = true;
+    say("폴더 선택 창을 열었습니다. 보이지 않으면 작업 표시줄을 확인하세요.");
+    const result = await call("POST", "/api/folder", {});
+    $("browse-open").disabled = false;
+    if (stopped || result.code === "network") return;
+    if (result.code === "folder_window_unavailable") { say("폴더 선택 창을 열 수 없어 목록으로 보여 줍니다."); return browseTo(""); }
+    if (!result.ok) { say(MESSAGES[result.code] || "폴더를 고르지 못했습니다."); return; }
+    if (!result.data.path) { say("폴더를 고르지 않았습니다."); return; }
+    cancelReconnect();
+    $("register-path").value = result.data.path;
+    say("폴더를 골랐습니다. 등록을 누르면 프로젝트로 등록합니다.");
+  }
+
   async function browseTo(path) {
     const query = path ? "?path=" + encodeURIComponent(path) : "";
     const data = await api("GET", "/api/browse" + query);
@@ -865,7 +881,7 @@
       event.preventDefault();
       if (await api("POST", "/api/settings", { default_folder: $("default-folder").value.trim() })) say("기본 작업 폴더를 저장했습니다.");
     });
-    $("browse-open").addEventListener("click", () => browseTo(""));
+    $("browse-open").addEventListener("click", chooseFolder);
     $("reconnect-confirm-yes").addEventListener("click", () => {
       if (pendingReconnect && !$("reconnect-confirm").hidden) return reconnectProject(pendingReconnect, true);
     });

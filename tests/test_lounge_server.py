@@ -120,6 +120,22 @@ const sent = requests.filter(r => r.body?.confirm);
 assert.deepEqual(sent, [{path: "/api/projects/project-B/reconnect", body: {path: "/second", confirm: true}}]);
 """)
 
+    def test_the_folder_button_fills_the_path_or_falls_back_to_the_list(self):
+        self.page(r"""
+const path = nodes["register-path"], fail = error => ({ok: false, status: 409, json: async () => ({error})});
+const press = async answer => { respond = answer; await nodes["browse-open"].fire("click"); await flush(); };
+await press(async () => ok({path: "C:\\work"}));
+assert.equal(path.value, "C:\\work");
+await press(async () => ok({path: null}));
+assert.equal(path.value, "C:\\work");
+await press(async () => fail("folder_window_open"));
+assert.ok(nodes.message.textContent.includes("이미 열려"));
+assert.equal(requests.filter(r => r.path === "/api/browse").length, 0);
+await press(async url => url === "/api/folder" ? fail("folder_window_unavailable") : ok({path: "/home", parent: null, entries: []}));
+assert.equal(nodes["browse-path"].textContent, "/home");
+assert.equal(nodes["browse-open"].disabled, false);
+""")
+
     def test_restored_tab_stops_on_401_headers_and_discards_delayed_bodies(self):
         self.page(r"""
 assert.deepEqual(requests.map(r => r.path), ["/api/projects", "/api/providers"]);
