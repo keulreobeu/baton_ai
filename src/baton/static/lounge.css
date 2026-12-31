@@ -74,4 +74,17 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 0 4px 0 0; accent-c
 .feed button { flex: none; min-height: 34px; padding: 5px 11px; font-size: 13px; }
 .card h3 { margin: 0 0 4px; }
 @media (max-width: 760px) { .glance { grid-template-columns: minmax(0, 1fr); gap: 0; } .feed li { flex-wrap: wrap; } .feed .what { flex-basis: 60%; } }
+.said { margin: 0; padding: 0; list-style: none; }
+.said li { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; white-space: pre-wrap; }
+.said .person { background: var(--green-pale); border-color: #c5ddce; }
+.said b { display: block; color: var(--muted); font-size: 12px; }
+.found { margin: 4px 0 12px; padding-left: 20px; }
+.found li { margin: 6px 0; }
+.found button { min-height: 30px; margin-left: 6px; padding: 2px 9px; font-size: 12px; }
+.found .state.open { border-color: #f0c9c3; background: var(--red-pale); color: var(--red); }
+.found .state.resolved { border-color: #c5ddce; background: var(--green-pale); color: var(--green-dark); }
+.card h4 { margin: 14px 0 4px; font-size: 14px; }
+summary { color: var(--muted); font-size: 13px; cursor: pointer; }
+#chats-plan-text { max-height: 420px; overflow: auto; }
+#chats-daily input[type="time"] { flex: none; width: auto; }
 [hidden] { display: none !important; }
