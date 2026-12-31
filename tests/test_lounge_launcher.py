@@ -2224,7 +2224,7 @@ class PrivateHomeTests(unittest.TestCase):
 
         # Feed actual self-relative descriptors to the Windows decoder, entirely
         # in memory. No ACL on disk is loosened to exercise a rejected grant.
-        api = launcher._advapi32()
+        api = private_dir._advapi32()
         acl = mock.Mock(wraps=api)
         record = self.tmp / "sample"
         record.touch()
@@ -2258,7 +2258,7 @@ class PrivateHomeTests(unittest.TestCase):
         paths.dir.mkdir(parents=True)
         launcher.secure_dir(paths.dir)
         paths.instance.write_bytes(b"retained")
-        real_state = launcher._windows_state
+        real_state = private_dir._windows_state
         def metadata(path, sid):
             if path.suffix == ".tmp":
                 self.assertEqual(path.stat().st_size, 0, "unverified temporary received a payload")
