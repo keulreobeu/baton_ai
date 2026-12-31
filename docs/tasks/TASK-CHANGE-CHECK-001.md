@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
 plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
-scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/evidence.py", "src/baton/group.py", "src/baton/managed.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/rd.py", "src/baton/managed_cli.py", "README.md", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/evidence.py", "src/baton/group.py", "src/baton/managed.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/rd.py", "src/baton/managed_cli.py", "README.md", "docs/guides/how-baton-checks.md", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
 acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [[verification]]
