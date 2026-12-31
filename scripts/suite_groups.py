@@ -29,7 +29,7 @@ SECONDS = {
     "tests.test_handoff_flow_cli": 177, "tests.test_group": 150, "tests.test_handoff": 149,
     "tests.test_auto_review": 119, "tests.test_ci_plan": 103, "tests.test_flow_runtime": 100,
     "tests.test_git_lifecycle": 83, "tests.test_ladder": 83, "tests.test_parallel": 77,
-    "tests.test_flow_evidence": 76, "tests.test_lounge_launcher": 67, "tests.test_wiki_memory": 51,
+    "tests.test_flow_evidence": 76, "tests.test_quick_git": 50, "tests.test_lounge_launcher": 67, "tests.test_wiki_memory": 51,
     "tests.test_provider_chain": 44, "tests.test_lounge_setup": 37, "tests.test_managed_harness": 37,
     "tests.test_lounge_server": 32, "tests.test_quota_wait": 31, "tests.test_adapter_contract": 29,
     "tests.test_notify": 29, "tests.test_lounge_notify": 24, "tests.test_sdd": 21, "tests.test_wiki_lifecycle": 18,
