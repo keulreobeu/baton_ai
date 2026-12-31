@@ -151,7 +151,11 @@
     "docs/specs/CHANGE-CHECK-001.md",
     "docs/plans/change-check.md",
     "docs/adr/ADR-CHANGE-CHECK-001.md",
-    "docs/tasks/TASK-CHANGE-CHECK-001.md"
+    "docs/tasks/TASK-CHANGE-CHECK-001.md",
+    "docs/specs/LOUNGE-CHATS-001.md",
+    "docs/plans/lounge-chats.md",
+    "docs/adr/ADR-LOUNGE-CHATS-001.md",
+    "docs/tasks/TASK-LOUNGE-CHATS-001.md"
   ],
   "features": [
     {
@@ -4745,6 +4749,49 @@
         {"id": "CHANGE-CHECK-001-AC-05", "tests": [
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"}
+        ]}
+      ]
+    },
+    {
+      "id": "LOUNGE-CHATS-001",
+      "spec": "docs/specs/LOUNGE-CHATS-001.md",
+      "requirements": [
+        {"id": "LOUNGE-CHATS-001-REQ-01", "acs": ["LOUNGE-CHATS-001-AC-01", "LOUNGE-CHATS-001-AC-02", "LOUNGE-CHATS-001-AC-03"]},
+        {"id": "LOUNGE-CHATS-001-REQ-02", "acs": ["LOUNGE-CHATS-001-AC-04"]},
+        {"id": "LOUNGE-CHATS-001-REQ-03", "acs": ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-06", "LOUNGE-CHATS-001-AC-07"]}
+      ],
+      "acs": [
+        {"id": "LOUNGE-CHATS-001-AC-01", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-02", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-03", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-04", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-05", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-06", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
         ]}
       ]
     }

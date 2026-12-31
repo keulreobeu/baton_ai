@@ -48,6 +48,7 @@
 
   function dueText(entry) {
     if (entry.kind === "resume") return entry.project + "의 " + entry.name + ": 한도가 풀리면 이어서 실행";
+    if (entry.kind === "chats") return "채팅 기록 모으고 분석";
     if (entry.kind === "reset") return (AI[entry.provider] || entry.provider) + " 사용 한도 초기화 예상";
     const today = Object.entries(entry.today).map(([name, state]) => (AI[name] || name) + " " + (PING[state] || state));
     return "구독 한도 시간 맞추기 (" + entry.providers.map((name) => AI[name] || name).join(", ") + ")" + (today.length ? ", 오늘 결과: " + today.join(", ") : "");
@@ -126,7 +127,7 @@
   }
 
   lounge.opened.home = load;
-  for (const view of ["session", "tasks", "report", "settings"]) $("go-" + view).addEventListener("click", () => lounge.show(view));
+  for (const view of ["session", "tasks", "report", "chats", "settings"]) $("go-" + view).addEventListener("click", () => lounge.show(view));
   $("go-connect").addEventListener("click", async () => { await lounge.show("settings"); $("register-path").focus(); });
   $("go-keys").addEventListener("click", () => lounge.openKeys());
   $("home-refresh").addEventListener("click", load);
