@@ -6,14 +6,14 @@ id = "TASK-LOUNGE-WEB-PORT-001"
 status = "in_progress"
 owner = "Claude Code"
 level = 3
-specs = ["docs/specs/lounge-web-001.md", "docs/specs/SETUP-001.md"]
+specs = ["docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/specs/SETUP-001.md"]
 plan = "docs/plans/lounge-web-mvp.md"
 adr = "docs/adr/adr-lounge-web-001.md"
 base = "e4c5059"
 source = "5fa818ee21f9f8d9057896f51bd617b6d77d7762"
 scope = ["SETUP.md", "src/baton/__main__.py", "src/baton/lounge_launcher.py", "src/baton/lounge_notify.py", "src/baton/lounge_projects.py", "src/baton/lounge_server.py", "src/baton/lounge_session.py", "src/baton/lounge_setup.py", "src/baton/static/lounge.css", "src/baton/static/lounge.html", "src/baton/static/lounge.js", "tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/test_lounge_projects.py", "tests/test_lounge_server.py", "tests/test_lounge_session.py", "tests/test_lounge_setup.py", "docs/specs/lounge-web-001.md", "docs/specs/LOUNGE-WORK-001.md", "docs/plans/lounge-web-mvp.md", "docs/adr/adr-lounge-web-001.md", "docs/tasks/task-lounge-web-g0-boundary-001.md", "docs/tasks/task-lounge-web-g0-command-001.md", "docs/tasks/task-lounge-web-g0-reopen-001.md", "docs/tasks/task-lounge-web-g0-shortcut-test-001.md", "docs/tasks/task-lounge-web-g3-design-001.md", "docs/tasks/task-lounge-web-mvp-001.md", "docs/tasks/task-lounge-web-port-001.md", "docs/tasks/task-lounge-web-unit1-001.md", "docs/tasks/task-lounge-web-unit1-fix-001.md", "docs/tasks/task-lounge-web-unit1-fix-002.md", "docs/tasks/task-lounge-web-unit1-fix-003.md", "docs/tasks/task-lounge-web-unit1-fix-004.md", "docs/tasks/task-lounge-web-unit1-version-001.md", "docs/tasks/task-lounge-web-unit2-001.md", "docs/tasks/task-lounge-web-unit2-fix-001.md", "docs/tasks/task-lounge-web-unit2-fix-002.md", "docs/tasks/task-lounge-web-unit2-fix-003.md", "docs/tasks/task-lounge-web-unit2-fix-004.md", "docs/tasks/task-lounge-web-unit2-fix-005.md", "docs/tasks/current.md", "docs/sdd/traceability.json", "src/baton/runtime.py", "src/baton/lounge_console.py", "src/baton/lounge_work.py", "src/baton/static/lounge-work.js", "src/baton/static/words.js", "tests/test_lounge_work.py", "src/baton/lounge_open.py", "src/baton/static/lounge-session.js", "tests/test_lounge_open.py", "src/baton/lounge_tasks.py", "src/baton/static/lounge-tasks.js", "tests/test_lounge_tasks.py", "src/baton/lounge_summary.py", "src/baton/static/lounge-summary.js", "tests/test_lounge_summary.py", "src/baton/subscription.py", "src/baton/contracts.py", "src/baton/evidence.py", "tests/git_sites.py"]
 acs = ["SETUP-001-AC-01"]
-implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13"]
+implementation_acs = ["LOUNGE-WEB-001-AC-01", "LOUNGE-WEB-001-AC-02", "LOUNGE-WEB-001-AC-03", "LOUNGE-WEB-001-AC-04", "LOUNGE-WEB-001-AC-05", "LOUNGE-WEB-001-AC-06", "LOUNGE-WEB-001-AC-07", "LOUNGE-WEB-001-AC-13", "LOUNGE-WORK-001-AC-01", "LOUNGE-WORK-001-AC-02", "LOUNGE-WORK-001-AC-03", "LOUNGE-WORK-001-AC-04", "LOUNGE-WORK-001-AC-05", "LOUNGE-WORK-001-AC-06", "LOUNGE-WORK-001-AC-07", "LOUNGE-WORK-001-AC-08"]
 ```
 
 ## Route
@@ -32,7 +32,7 @@ Route A. 새 기능을 넣지 않고 12월 7일에 사용자가 범위를 수락
 ## 승인 전에 먼저 구현한 부분
 
 2026-12-31(KST) 새벽, 사용자는 아침까지 할 수 있는 일을 전부 진행하고 어지간한 것은 스스로 판단하라고 했다. 그 말에 따라 Claude가 [LOUNGE-WORK-001](../specs/LOUNGE-WORK-001.md)의 구현을 먼저 시작했다.
-**사용자가 이 Spec을 승인한 것은 아니다.** Spec은 draft로 두고 이 Task의 완료 기준에도 넣지 않는다. 사용자가 범위를 줄이면 해당 커밋을 되돌릴 수 있게 단계마다 커밋을 나눈다. 승인 없이 main에 병합하지 않는다.
+구현할 때는 Spec이 승인되지 않은 초안이었고, 사용자가 범위를 줄이면 되돌릴 수 있게 단계마다 커밋을 나눴다.
 
 - L2(AC-01, 02, 03): 상단 메뉴, 홈의 프로젝트별 요약, 보고함. 답은 `inbox.respond`로만 한다. worker가 켜져 있는지는 잠금을 가져가지 않고 본다(`runtime.lock_held`). `baton worker`를 `--parallel` 없이 켠 경우는 잠금이 없어 `꺼짐`으로 보인다.
 - 화면의 한국어 문구는 `dashboard.js`의 것을 `words.js`에 복사했고 시험이 둘을 같게 유지한다. 관제 화면이 `words.js`를 함께 쓰게 하는 정리는 동시 실행 브랜치가 `dashboard.js`를 고치고 있어 미뤘다.
@@ -78,6 +78,11 @@ Linux에서 관련 시험을 다시 통과했다. `5ce3249`의 Windows CI는 Pyt
 PR 51의 `b662a71`(PR 50 포함)을 합쳤다. 합치기 전의 라운지 상태는 `5ce3249`에 있다. PR 50과 51에는 라운지 코드가 없다.
 묶음의 결정을 보고함과 홈의 건수, AI 요약에 넣고 화면 문구를 `dashboard.js`와 다시 맞췄다.
 Linux에서 관련 시험이 통과했다. `test_lounge_projects`의 4건은 Windows에서만 통과하며, 옮기기 전에도 같았다.
+
+### 사용자 승인
+
+2026-12-31 10시 1분(KST) 사용자가 확인 카드에서 "모두 승인하고 병합"을 골라 LOUNGE-WORK-001 전체를 승인했다. 10시 3분에는 "v1, v3빼고 병합시켜 지금 병합허용한것도 있는데 한번에 할 수 있으면 중단시키고 한번에해"라고 했다.
+합친 상태 `3f8c97f`는 Windows CI에서 Python 3.11과 3.12 각각 1,513건을 모두 통과했고(건너뜀 없음), PR 49 하나로 main에 병합했다(`e60c4d5`, PR 46, 47, 48, 50, 51 포함).
 
 ## 확인
 

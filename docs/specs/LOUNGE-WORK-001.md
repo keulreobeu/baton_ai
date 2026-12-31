@@ -3,13 +3,16 @@
 ```toml
 kind = "spec"
 id = "LOUNGE-WORK-001"
-status = "draft"
+status = "approved"
 owner = "Claude Code"
 revision = 1
+approved_by = "사용자"
+approved_at = "2026-12-31"
+approval_ref = "docs/tasks/task-lounge-web-port-001.md 사용자 승인"
 ```
 
 [LOUNGE-WEB-001](lounge-web-001.md)의 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결, 정책과 모델 설정) 위에 올린다.
-사용자가 11월 25일부터 12월 11일 사이에 말했지만 예전 설계에 빠졌거나 막힌 부분을 다룬다. 아직 승인받지 않은 초안이다.
+사용자가 11월 25일부터 12월 11일 사이에 말했지만 예전 설계에 빠졌거나 막힌 부분을 다룬다. 2026-12-31 사용자가 전체를 승인했다. 이 승인은 에이전트의 실제 모델 실행을 포함하지 않는다.
 
 ## 바꾸는 기존 계약
 
