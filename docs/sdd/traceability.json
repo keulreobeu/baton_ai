@@ -2686,7 +2686,7 @@
             },
             {
               "file": "tests/test_assurance.py",
-              "symbol": "AssuranceTests.test_strict_fails_when_only_the_author_workspace_passes"
+              "symbol": "AssuranceTests.test_strict_fails_when_the_second_run_of_the_checks_fails"
             },
             {
               "file": "tests/test_assurance.py",
