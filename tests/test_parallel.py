@@ -69,7 +69,7 @@ class ValueTests(unittest.TestCase):
 def code():
     """A copy of BATON whose compiled form is kept: a fresh checkout has none, and each run would compile it again."""
     kept = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); atexit.register(kept.cleanup); here = Path(__file__).resolve().parent
-    for source, name in ((Path(parallel.__file__).resolve().parent, "src/baton"), (here.parent / "scripts", "scripts")): shutil.copytree(source, Path(kept.name, name), ignore=shutil.ignore_patterns("__pycache__", ".*"))
+    for source, name in ((Path(parallel.__file__).resolve().parent, "src/baton"), (here.parent / "scripts", "scripts")): shutil.copytree(source, Path(kept.name, name), ignore=lambda folder, names: [name for name in names if name.startswith((".", "__pycache__")) or not (name.endswith(".py") or Path(folder, name).is_dir())])  # Python sources and nothing else
     Path(kept.name, "tests").mkdir()
     for name in ("__init__.py", "quick_git.py"): shutil.copy(here / name, Path(kept.name, "tests"))
     return Path(kept.name).resolve().as_posix()
