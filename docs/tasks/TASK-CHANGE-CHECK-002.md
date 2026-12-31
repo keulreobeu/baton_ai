@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-CHANGE-CHECK-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
@@ -11,6 +11,21 @@ plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
 scope = ["src/baton/confine.py", "src/baton/orchestrator.py", "src/baton/rd.py", "src/baton/git_lifecycle.py", "src/baton/untouched.py", "src/baton/runtime.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/parallel.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/static", "scripts/verify_environment.py", "scripts/suite_groups.py", "tests", "README.md", "docs/guides/how-baton-checks.md", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
 acs = ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 52927433641 (pull_request, headSha ee0bc3e): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1655
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/tasks/TASK-CHANGE-CHECK-002.md"
+acs = ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/tasks/TASK-CHANGE-CHECK-002.md#독립-검토"
 ```
 
 2026-12-31 15:14(KST) 사용자가 카드에서 "BATON과 모든 프로젝트에 적용"을 골랐다. 폴더 밖 쓰기가 막히고, 제한 안에서 못 도는 테스트는 GitHub에 맡기며, BATON의 V1이
@@ -45,7 +60,7 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 세 번째 검토(`2aefc8a`)는 PASS였다. 남은 Low 두 가지(임시 폴더를 따로 정한 프로젝트를 AI를 부른 뒤에야 거부, Orca 검토자가 끈 제한)도 고쳤다.
 
 네 번째 검토(`e47c1f3`, 세 번째 뒤에 바뀐 부분)는 PASS_WITH_FINDINGS였고 구멍은 없었다. Low 두 가지를 고쳤다. Orca의 AI가 제한을 끄고 자기 작업 폴더를 망가뜨려
-일찍 끝나면 꺼진 채로 남던 것을 먼저 다시 켜게 했고, 검토자가 끈 것은 검토 기록에 적는다.
+일찍 끝나면 꺼진 채로 남던 것을 먼저 다시 켜게 했고, 검토자가 끈 것은 검토 기록에 적는다. 이 수정(`ee0bc3e`)의 확인 검토는 PASS였다.
 
 ## 사용자 PC의 확인
 
@@ -66,7 +81,7 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 
 ## 제한 안에서 못 도는 테스트
 
-창을 여는 테스트를 뺀 나머지를 제한 안에서 돌리고, 실패한 것은 밖에서 다시 돌려 통과하는지 확인했다. `tests/left_to_ci.txt`에는 235개(전체 1,653개)가 있다.
+창을 여는 테스트를 뺀 나머지를 제한 안에서 돌리고, 실패한 것은 밖에서 다시 돌려 통과하는지 확인했다. `tests/left_to_ci.txt`에는 235개(`e47c1f3`의 전체 1,653개)가 있다.
 
 | 원인 | 수 |
 |---|---|
@@ -92,6 +107,11 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 
 약 24초(27%) 늘었다.
 
+## Windows CI
+
+`f9a29ca`에서 `test_harness_gateway`의 열 프로세스 테스트가 SQLite의 5초 기다림을 넘겨 한 번 실패했다. 확인하는 내용은 그대로 두고 기다리는 시간을 늘렸다.
+`ee0bc3e`는 두 Python 버전에서 1,655개씩 모두 통과했다.
+
 ## 남은 일
 
-- 목록을 넣은 커밋의 Windows CI.
+- 병합. 사용자에게 따로 묻는다.
