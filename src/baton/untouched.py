@@ -295,8 +295,7 @@ def clean_folder(store, task_id, tree, base, manifest, files):
     with disposable(store, task_id, base) as copy:
         plain = lambda found: {name: [*entry[:2], entry[3] or entry[2]] for name, entry in found.items() if not interpreter_cache(name)}
         if plain(scan(copy)) != plain(files): raise HarnessError("starting_files_changed")
-        fill(copy, tree, base, manifest)
-        git(copy, "reset", "--quiet")  # `git diff --check` must see the change, as in the author's workspace
+        fill(copy, tree, base, manifest, stage=False)  # `git diff --check` must see the change, as in the author's workspace
         yield copy
 
 

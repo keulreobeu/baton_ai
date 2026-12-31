@@ -76,8 +76,8 @@ def check_staged(target, manifest, env=None):
             raise HarnessError("review_material_incomplete")
 
 
-def fill(target, source, base, manifest):
-    """Copy exactly `manifest` from `source` into the clean worktree `target` and stage it."""
+def fill(target, source, base, manifest, *, stage=True):
+    """Copy exactly `manifest` from `source` into the clean worktree `target`, and stage it unless `stage` is false."""
     spelled = git_names(source, base) if manifest else {}  # a new file must not lose its upper case letters
     for name in sorted(manifest, key=lambda name: manifest[name] != "deleted"):  # a file may replace a directory
         origin, copy = Path(source) / spelled.get(name, name), target / spelled.get(name, name)
@@ -94,7 +94,7 @@ def fill(target, source, base, manifest):
     if snapshot(target, base=base) != manifest:
         raise HarnessError("review_copy_unavailable")
     # The index belongs to this disposable worktree. Ignored files were validated too.
-    git(target, "add", "--all", "--force")
+    if stage: git(target, "add", "--all", "--force")
 
 
 @contextmanager
