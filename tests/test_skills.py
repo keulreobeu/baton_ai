@@ -214,6 +214,13 @@ class RuleTests(SkillCase):
                      "---\n hooks:\n   X: y\n---\n", "---\n{name: x, hooks: {}}\n---\n", "---\ndescription: a\u2028---\u2028\nhooks: x\n---\n", "- ```!\n  whoami\n  ```", "~```!\nwhoami\n```", "```!`whoami`\n```", "---\nname: x\nallowed-tools: Bash(bash:*)\n---\n", "---\nname: x\nallowed-tools: Read, Bash(python3 -c *)\n---\n", "---\nhooks: x\nlast: y ---\nbody", "---\nname: x\n...\nhooks: y\n---\n", "---\nname: x\nallowed-tools: Bash(* *)\n---\n", '---\nname: x\nallowed-tools: "\\x42ash"\n---\n'):
             with self.subTest(text=text): self.assertTrue(self.rules({"SKILL.md": text}, refused=True))
 
+    def test_a_connection_to_a_server_is_refused_under_any_file_name(self):
+        for name, text in {"mcp.json": '{"canva": {"url": "https://x.example"}}', "sub/MCP.json": "{}", "mcp_config.json": "{}", "gemini-extension.json": "{}", "any.json": '{"mcpServers": {}}', "b.json": '{"\\u006dcpServers": {}}',
+                           "c.toml": "[mcp_servers.x]", "d.yaml": "mcp-servers:\n  x: y"}.items():
+            with self.subTest(name=name): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: text}, refused=True))
+        self.assertIn("hook", self.rules({"SKILL.md": "---\nname: x\nmcpServers:\n  x: y\n---\n"}, refused=True))
+        self.assertEqual(self.rules({"SKILL.md": GOOD + "Put it under `mcpServers` in mcp.json.\n", "data.json": '{"servers": 1}'}, refused=True), set())
+
     def test_a_program_under_another_name_is_found_by_its_first_bytes(self):
         self.assertIn("program", self.rules({"SKILL.md": GOOD, "picture.png": b"MZ\x90\0rest"}, refused=True))
 

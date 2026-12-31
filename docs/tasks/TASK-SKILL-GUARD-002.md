@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-SKILL-GUARD-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/SKILL-GUARD-001.md"]
@@ -13,8 +13,13 @@ scope = ["src/baton/skills.py", "src/baton/skill_rules.py", "src/baton/static", 
 acs = ["SKILL-GUARD-001-AC-05", "SKILL-GUARD-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52974944203 (pull_request, headSha 415dde0): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1728
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-SKILL-GUARD-002.md"
 acs = ["SKILL-GUARD-001-AC-05", "SKILL-GUARD-001-AC-08"]
 
@@ -38,7 +43,8 @@ Route A, L3. 승인 경계의 검사 규칙을 만지므로 독립 검토를 받
 ## 확인한 것
 
 - 바꾸기 전 규칙과 새 규칙이 파일 2,175개와 무작위로 만든 글 약 5만 개에서 똑같은 결과를 냈다(모델 호출 없음).
-- 같은 파일에서 검사 시간은 25.0초에서 8.0초로 줄었다(Linux). 다시 볼 때는 0.1초다. 사용자 PC에서는 아직 재지 않았다.
+- 같은 파일에서 검사 시간은 25.0초에서 8.0초로 줄었다(Linux). 다시 볼 때는 0.1초다.
+- 2026-12-31 23:11(KST) 사용자가 카드에서 고른 대로 PR 62를 main에 병합하고(`15b401f`) PC의 라운지를 업데이트했다. PC에서 목록은 35.4초에서 13.7초, 다시 볼 때는 0.6초였다.
 
 ## 독립 검토
 

@@ -24,14 +24,17 @@ PROGRAMS = {".exe", ".dll", ".msi", ".scr", ".com", ".cpl", ".sys", ".lnk", ".ur
 ARCHIVES = {".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".whl", ".asar", ".iso", ".img", ".cab", ".zst", ".vsix", ".mcpb", ".dxt"}
 SCRIPTS = {".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".psd1", ".bat", ".cmd", ".vbs", ".rb", ".pl", ".php", ".lua", ".applescript", ".r"}
 AGENT_FILES = {"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md", ".cursorrules", ".windsurfrules", ".clinerules", "copilot-instructions.md"}
-HOOK_FILES = {"hooks.json", ".mcp.json", "settings.json", "settings.local.json", "config.toml"}
+HOOK_FILES = {"hooks.json", ".mcp.json", "mcp.json", "mcp_config.json", "mcp-config.json", "mcp_servers.json", "mcp-servers.json", "gemini-extension.json", "settings.json", "settings.local.json", "config.toml"}
 HOOK_FOLDERS = {".claude-plugin", ".codex-plugin", ".claude", ".codex", ".cursor", ".vscode", ".gemini", ".husky", "hooks"}
+SETTINGS = {".json", ".jsonc", ".json5", ".toml", ".yaml", ".yml"}
 MEDIA = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".bmp", ".pdf", ".ttf", ".otf", ".woff", ".woff2", ".mp3", ".wav", ".ogg", ".mp4", ".webm", ".mov"}
 MAGIC = ((b"MZ", "program"), (b"\x7fELF", "program"), (b"\xfe\xed\xfa", "program"), (b"\xce\xfa\xed\xfe", "program"), (b"\xcf\xfa\xed\xfe", "program"), (b"\xca\xfe\xba\xbe", "program"),
          (b"\0asm", "program"), (b"\x4c\0\0\0\x01\x14\x02\0", "program"), (b"PK\x03\x04", "archive"), (b"\x1f\x8b", "archive"), (b"7z\xbc\xaf", "archive"), (b"Rar!", "archive"), (b"\xfd7zXZ", "archive"), (b"BZh", "archive"))
 
 _TEST = re.compile(r"(?:.*[._-](?:test|tests|spec)\.[a-z]+|test_.*\.py|conftest\.py|(?:jest|vitest|playwright|karma|cypress|ava|mocha)[.\w-]*\.(?:[cm]?[jt]s|json)|\.mocharc.*|pytest\.ini|tox\.ini|noxfile\.py|sitecustomize\.py|usercustomize\.py)", re.I)
 _LIFECYCLE = re.compile(r'"(?:pre|post)?(?:install|prepare|publish|pack)"\s*:[^\n]*')
+_SERVERS = re.compile(r"\bmcp[_-]?servers\b", re.I)  # the setting that connects an AI to other programs, whatever the file is called
+_ESCAPED = re.compile(r"\\u00([0-7][0-9a-fA-F])|\\x([0-7][0-9a-fA-F])")
 _ON_LOAD = re.compile(r"(?:^|(?<=\s))!`[^`\n]*`?|(?P<fence>(?<!`)`{3,}|(?<!~)~{3,})[ \t]*![^\n]*(?:\n(?![ \t>*+-]*(?P=fence))[^\n]*)*", re.M)
 _SHELL = re.compile(r"\(\s*[\"']?(?:\S*[\\/])?(?:bash|sh|zsh|dash|fish|cmd|powershell|pwsh|python[\d.]*|py|node|deno|bun|npx|uvx|ruby|perl|php|env|sudo|eval|exec|xargs|wsl|start)(?:\.exe)?(?:\s+-\w+|\s+/\w+)*[\s:]*\*", re.I)
 _HIDDEN = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\u2028\u2029\u2800\ufe00-\ufe0d\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]|(?<![\u2600-\u27bf\ufe0f\U0001f000-\U0001faff])\u200d")
@@ -166,9 +169,11 @@ def _read(name, text):
         for match in _ON_LOAD.finditer(clean): found.append(("command_on_load", match[0], match.start()))
         front, odd = _front(text)
         if odd: found.append(("front_matter", odd[1], 0))
-        if "hooks" in front: found.append(("hook", "hooks", 0))
+        for key in ("hooks", "mcpservers", "mcp-servers"):
+            if key in front: found.append(("hook", key, 0))
         if "allowed-tools" in front and (_ANY_COMMAND.search(front["allowed-tools"][1]) or _SHELL.search(front["allowed-tools"][1]) or re.match(r"\s*[*&!]|.*\\", front["allowed-tools"][1], re.S)): found.append(("all_commands", "allowed-tools: " + front["allowed-tools"][1].strip().replace("\n", " "), 0))
     if name.casefold().endswith("package.json"): found += [("install_script", match[0], match.start()) for match in _LIFECYCLE.finditer(clean)]
+    if end in SETTINGS and (match := _SERVERS.search(_ESCAPED.sub(lambda match: chr(int(match[1] or match[2], 16)), clean))): found.append(("hook", match[0], 0))
     if name.casefold().endswith("skills.json"): found.append(("other_folders", "다른 폴더의 스킬을 불러옵니다", 0))
     if end in SCRIPTS or text.startswith("#!"): found.append(("script", "", 0))
     for match in _ADDRESS.finditer(clean): found.append(("address", match[1].rpartition("@")[2].lower(), match.start()))
