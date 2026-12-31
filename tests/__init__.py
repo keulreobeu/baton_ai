@@ -8,6 +8,16 @@ from tests import quick_git
 # The tester's own BATON settings must not decide a test, for example an AI switched off there.
 os.environ["BATON_HOME"] = str(Path(tempfile.gettempdir()) / "baton-tests-without-personal-settings")
 
+# Nor may the restriction for the checks of a Task: the CI has no Codex, and inside one another cannot start.
+# tests/test_confine.py tests it itself.
+try:
+    from baton import confine
+except ImportError:
+    pass
+else:
+    write_limit_is_on = confine.is_on
+    confine.is_on = lambda store: False
+
 # Nor may the names in the tester's own API key vault reach a test's prompt.
 try:
     from baton import credential_registry

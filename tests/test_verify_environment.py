@@ -382,6 +382,10 @@ class SplitTests(unittest.TestCase):
             code, summary, log = run("--workers", "2", BREAK="b")
             self.assertEqual((code, summary["status"], summary["failures"]), (1, "FAIL", 1))
             self.assertIn("test_2 (tests.test_b.T", log)
+            names = root / "left.txt"; names.write_text("tests.test_a.T.test_1\ntests.test_gone.T.test_1", encoding="utf-8")
+            for workers in "12":  # CHANGE-CHECK-001 AC-07: what cannot run here is counted and makes the run no evidence
+                code, summary, log = run("--workers", workers, "--left-to-ci", str(names))
+                self.assertEqual((code, summary["tests_run"], summary["left_to_ci"], summary["verified_evidence_eligible"]), (0, 5, 1, False), log)
             seen = [run("--group", f"{index}/2", "--workers", "1")[1] for index in (1, 2)]
             self.assertEqual(sum(part["tests_run"] for part in seen), 6)
             self.assertEqual({(part["scope"], part["verified_evidence_eligible"], part["suite_tests"]) for part in seen},

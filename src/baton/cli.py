@@ -35,6 +35,7 @@ ERROR_HELP = {
     "review_requires_assurance": "`--review`는 검증 강도가 `standard`나 `strict`인 Task에만 쓸 수 있습니다. `baton status`로 `assurance`를 확인하고, 필요하면 `baton assurance`로 강도를 올린 뒤 다시 실행해 주세요.",
     "changes_since_validation": "검증한 뒤에 파일이나 Task의 상태가 바뀌어 그 검증 결과를 사용할 수 없습니다. `baton status`로 상태를 확인하고 바뀐 내용을 살펴본 뒤, 아직 완료되거나 취소되지 않은 Task라면 `baton validate`로 다시 검증해 주세요.",
     "git_settings_changed": "AI나 테스트가 도는 동안 이 저장소의 Git 설정이 바뀌어 더 진행하지 않습니다. `baton git-settings`로 바뀐 항목을 보고, 직접 바꾼 것이 아니면 되돌려 주세요. 되돌리면 다시 진행됩니다. 직접 바꾼 것이면 `baton git-settings --accept`로 알려 주세요.",
+    "checks_confinement_unavailable": "테스트가 작업 폴더 밖에 쓰지 못하게 막을 수 없어 실행하지 않았습니다. 최신 Codex와 Windows 11이 필요합니다. Codex를 업데이트한 뒤 다시 시도해 주세요. 이 프로젝트에서 제한 없이 테스트하려면 직접 `baton write-limit --set off`를 실행해 주세요.",
     "group_not_for_baton": "BATON 자체 저장소에서는 묶음을 쓸 수 없습니다. 작업을 하나씩 등록해 주세요.",
     "group_branch_exists": "이 묶음이 쓸 브랜치(`codex/group-이름`)가 이미 있습니다. 필요 없는 브랜치인지 확인해 직접 지우거나, 다른 이름의 묶음으로 다시 등록해 주세요.",
     "plan_field_not_allowed": "작업 목록에는 이름, 목표, 완료 기준, 역할, 허용 경로, 의존 관계, 자료 파일, 검사만 적을 수 있습니다. `where`에 나온 항목을 빼고 다시 실행해 주세요.",

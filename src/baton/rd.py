@@ -437,10 +437,10 @@ class _Run:
         from .untouched import guarded, standing
         before = standing(workspace)
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
-        with guarded(self.store, workspace):
-            code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
-                                                  self.seconds(settings["timeout_seconds"]), self.stop,
-                                                  env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
+        from .confine import checks
+        with guarded(self.store, workspace), checks(self.store, workspace, self.stop) as place:
+            code, out, err, stopped = place.run([sys.executable, "-X", "utf8", *settings["argv"][1:]], self.seconds(settings["timeout_seconds"]), self.stop,
+                                                env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
         self.check()
         log = (out + "\n" + err).strip()
         for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random

@@ -20,7 +20,7 @@ from .isolation import check_scope, git, interpreter_cache, snapshot
 
 WHOLE_FILE = 16 * 1024 * 1024  # a larger file is hashed in parts and has no line ending comparison
 REFUSED = {"validation_state_changed", "git_settings_changed", "starting_files_changed", "changes_hidden_from_git", "file_record_unavailable",
-           "workspace_scan_failed", "review_copy_unavailable", "ambiguous_file_name", "worker_busy", "git_operation_failed", "git_unavailable"}
+           "workspace_scan_failed", "review_copy_unavailable", "ambiguous_file_name", "worker_busy", "git_operation_failed", "git_unavailable", "checks_confinement_unavailable"}
 LINK_TAGS = {0xA000000C, 0xA0000003}  # Windows: a symbolic link, a junction
 
 

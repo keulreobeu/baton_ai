@@ -13,6 +13,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+LEFT, FOUND = set(), set()  # --left-to-ci: the names, and those of them in the suite
 
 
 def prepare_git_path():
@@ -66,7 +67,13 @@ def _summary(result, **suite):
 
 
 def _discover():
-    return unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+    found = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+    if not LEFT:
+        return found
+    from scripts import suite_groups
+    tests = list(suite_groups.flatten(found))
+    FOUND.update(test.id() for test in tests if test.id() in LEFT)
+    return unittest.TestSuite(test for test in tests if test.id() not in LEFT)
 
 
 def _run_suite(names=None):
@@ -74,7 +81,7 @@ def _run_suite(names=None):
     return unittest.TextTestRunner(verbosity=1, resultclass=ModuleProgressResult).run(suite)
 
 
-def _run_split(group, workers):
+def _run_split(group, workers, left=None):
     """(result, what a machine group adds to the summary). One process when there is nothing to share."""
     if not group and workers == 1:
         return _run_suite(), {}
@@ -84,7 +91,7 @@ def _run_split(group, workers):
         tests = suite_groups.machine_group(everything, *group)
     workers = min(workers, len(suite_groups.parts(tests)))
     if workers > 1:
-        result = suite_groups.run_parallel(ROOT, tests, workers, group and "/".join(map(str, group)))
+        result = suite_groups.run_parallel(ROOT, tests, workers, group and "/".join(map(str, group)), left)
     else:
         result = unittest.TextTestRunner(verbosity=1, resultclass=ModuleProgressResult).run(unittest.TestSuite(tests))
     if not group:
@@ -131,11 +138,17 @@ def main(argv=None):
                         help="Processes that share the suite on this machine (default: one per CPU, at most 8; 1 is the old order)")
     parser.add_argument("--group", type=_group, metavar="I/N",
                         help="Only part I of N of the suite, for N machines. Never evidence for the whole suite by itself")
+    parser.add_argument("--left-to-ci", type=Path, metavar="FILE",
+                        help="Test names that cannot run here. They do not run, and the result is no evidence for the whole suite")
     parser.add_argument("--worker", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--worker-folder", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.workers is not None and args.workers < 1:
         parser.error("--workers must be at least 1")
+    if args.left_to_ci and (args.ci or args.group or args.enable_suite_reuse):
+        parser.error("--left-to-ci is for a local run of the whole suite")
+    if args.left_to_ci:
+        LEFT.update(args.left_to_ci.read_text(encoding="utf-8").split())
     if args.enable_suite_reuse and (args.group or args.workers is not None):
         parser.error("--enable-suite-reuse runs the whole suite in one process")
     # 23rd review R2304: an option is given when it is not None; an empty value is an error.
@@ -174,7 +187,9 @@ def main(argv=None):
         return suite_reuse.verify_main(args, environ, root=ROOT, run_suite=_run_suite, summarize=_summary,
                                        disabled_fields=disabled_suite_fields)
     from scripts import suite_groups
-    result, extra = _run_split(args.group, args.workers or suite_groups.default_workers())
+    result, extra = _run_split(args.group, args.workers or suite_groups.default_workers(), args.left_to_ci)
+    if FOUND:
+        extra.update(left_to_ci=len(FOUND), verified_evidence_eligible=False)
     print(json.dumps(_summary(result, **disabled_suite_fields(result), **extra), sort_keys=True))
     return 0 if result.wasSuccessful() and result.testsRun > 0 else 1
 

@@ -104,6 +104,11 @@ def deferred_tests(checks):
     return sum(check["planner"].get("deferred", {}).get("tests", 0) for check in checks or [] if isinstance(check.get("planner"), dict))
 
 
+def left_to_ci_tests(checks):
+    """How many selected tests cannot run inside the restriction and are left to the CI (CHANGE-CHECK-001 AC-07)."""
+    return sum(check["planner"].get("left_to_ci", {}).get("tests", 0) for check in checks or [] if isinstance(check.get("planner"), dict))
+
+
 def owed_modules(checks):
     """{"deferred_modules": the slow test modules still to run before an approval}, or {} when these checks say nothing new."""
     left = [check["planner"]["deferred_modules"] for check in checks or [] if isinstance(check.get("planner"), dict) and "deferred_modules" in check["planner"]]
@@ -507,6 +512,8 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", result={"file_record": record})
             before = snapshot(tree); check_scope(task, before)
             untouched.check_files(task, tree, files, before)
+            from .confine import checks as confined_checks
+            with confined_checks(self.store, tree, stop): pass  # a PC that cannot run the checks says so before an AI starts
             packed = pack_context(task, tree, row["result"].get("validation"), keys=True) + earlier_note(self.store, task)
             from . import author_report, knowledge_use
             plain, used, given = packed, None, False
@@ -1004,7 +1011,11 @@ class Orchestrator:
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         """The checks of one Task. A run of a parallel worker waits for its turn; stopped while waiting, it has no result."""
-        if not self.queue_checks: return self._validate(task, tree, stop, stage=stage, target_base=target_base)
+        from .confine import checks as confined_checks
+        def run():
+            with confined_checks(self.store, tree, stop) as place:
+                return self._validate(task, tree, stop, place, stage=stage, target_base=target_base)
+        if not self.queue_checks: return run()
         from .parallel import RECORD_SECONDS, checks_turn
         recorded = self.queued
         def record():
@@ -1017,7 +1028,7 @@ class Orchestrator:
         try:
             with checks_turn(self.store.root, stop, waited) as reason:
                 record()
-                return [] if reason else self._validate(task, tree, stop, stage=stage, target_base=target_base)
+                return [] if reason else run()
         finally: record()  # also when Ctrl+C ends the wait
 
     def validate_clean(self, task_id, task, tree, stop, base, manifest, files, *, stage):
@@ -1031,8 +1042,9 @@ class Orchestrator:
             if not validation_stop_reason(checks): untouched.checks_left_alone(copy, base, manifest, before)
         return checks
 
-    def _validate(self, task, tree, stop, *, stage, target_base):
-        from .execution import redact, run_process
+    def _validate(self, task, tree, stop, place, *, stage, target_base):
+        from .confine import left_to_ci
+        from .execution import redact
         results = []
         # The optional API exposes fast/checkpoint validation; current completion
         # callers retain task_complete. No public validation-command relaxation.
@@ -1075,23 +1087,32 @@ class Orchestrator:
             if execution_state != local_plan["code_identity"]:
                 raise HarnessError("validation_state_changed")
         checks = list(task["validation"])
-        internal, deferred = [], []
+        internal, deferred, left = [], [], set()
         if local_plan is not None:
             tier = local_plan["effective_tier"]
+            # CHANGE-CHECK-001 AC-07: tests that cannot run inside the restriction belong to the CI of the pull request.
+            unable = left_to_ci(tree, target_base) if place.command else frozenset()
+            left = unable if tier == "V3" else unable & (set(local_plan["selected_ids"]) | set(local_plan.get("required_ids", [])))
             if tier == "V3":
                 # CI-OPT-001 2026-11-19: the separated offline_suite reuse feature is off, so
                 # the official verifier executes the whole suite (reuse_decision
                 # not_configured); sdd_static always runs inside the verifier.
                 internal.append({"argv": [sys.executable, "-X", "utf8", str(tree / "scripts/verify_environment.py"), "--base", target_base],
                                  "acs": [], "official": True})
+                if left:
+                    names = place.scratch / "left-to-ci.txt"; names.write_text("\n".join(sorted(left)), encoding="utf-8")
+                    internal[-1]["argv"] += ["--left-to-ci", str(names)]
             else:
-                if local_plan["selected_ids"] and tier == "V1":
+                here = [i for i in local_plan["selected_ids"] if i not in left]
+                if here and tier == "V1":
                     failures = known.get("ladder_due"), known.get("last_failure"), steps.verdict(known.get("validation"))[0]
-                    kept, deferred = split_slow(local_plan["selected_ids"], failures)
+                    kept, deferred = split_slow(here, failures)
                     internal.extend({"argv": ["python", "-m", "unittest", *batch], "acs": [], "recorded": True,
                                      "parallel": True} for batch in fast_batches(kept))
-                elif local_plan["selected_ids"]:
-                    targets = local_plan.get("selected_modules", local_plan["selected_ids"])
+                elif here:
+                    targets = local_plan.get("selected_modules", here)
+                    cut = {i.rsplit(".", 2)[0] for i in left}
+                    targets = [t for t in targets if t not in cut] + [i for i in here if i.rsplit(".", 2)[0] in cut] if cut else targets
                     # Bound argv size on Windows, preserving the entire selection.
                     batches, batch, size = [], [], 0
                     for target in targets:
@@ -1148,14 +1169,13 @@ class Orchestrator:
             # The tests of a V1 may answer Git's plain questions from the files. All else always starts Git (VERIFY-LITE-001 AC-07).
             overrides = {"PYTHONPATH": source_paths, "PYTHONDONTWRITEBYTECODE": "1", "BATON_V1_QUICK_GIT": "1" if check.get("parallel") else "0"}
             if not check.get("recorded"):
-                return *run_process(argv, tree, "", timeout, stop_now,
-                                    env_overrides=overrides, **longer), None
+                return *place.run(argv, timeout, stop_now, env_overrides=overrides, **longer), None
             overrides["PATH"] = direct_git_path(os.environ.get("PATH", ""), shutil.which("git.exe"))
-            record_dir = tempfile.mkdtemp(prefix="baton-unittest-")
+            record_dir = tempfile.mkdtemp(prefix="baton-unittest-", dir=place.scratch)
             try:
                 record_path = os.path.join(record_dir, "record.json")
                 argv = [sys.executable, "-X", "utf8", "-c", _RECORDED_UNITTEST, record_path, *argv[3:]]
-                ran = run_process(argv, tree, "", timeout, stop_now, env_overrides=overrides, **longer)
+                ran = place.run(argv, timeout, stop_now, env_overrides=overrides, **longer)
                 return *ran, read_unittest_record(record_path)
             finally:
                 shutil.rmtree(record_dir, ignore_errors=True)
@@ -1227,7 +1247,8 @@ class Orchestrator:
                         continue
                 suite = official_suite(summary)
                 valid = (summary is not None and summary.get("status") == "PASS"
-                         and summary.get("verified_evidence_eligible") is True
+                         # Tests left to the CI make the run no evidence for the whole suite, which the CI then gives.
+                         and (summary.get("verified_evidence_eligible") is True or type(summary.get("left_to_ci")) is int and 0 < summary["left_to_ci"] <= len(left))
                          and type(summary.get("tests_run")) is int and summary["tests_run"] > 0
                          and all(type(summary.get(k)) is int and summary[k] == 0
                                  for k in ("failures", "errors", "skipped", "expected_failures"))
@@ -1279,11 +1300,11 @@ class Orchestrator:
                 # regression modules included) must be recorded as run and passed; a test
                 # dropped by load_tests or never started fails the check.
                 wanted = set(local_plan.get("selected_ids", [])) | set(local_plan.get("required_ids", []))
-                wanted -= set(deferred)  # counted in the plan below; only a V1 has any
+                wanted -= {*deferred, *left}  # counted in the plan below; only a V1 has deferred ones
                 missing = sorted(wanted - executed_ids)
                 missing = sorted({m for m in local_plan.get("required_modules", [])
                                   if any(i.startswith(m + ".") for i in missing)
-                                  or not any(i.startswith(m + ".") for i in executed_ids)}) + missing
+                                  or not any(i.startswith(m + ".") for i in executed_ids | left)}) + missing
                 missing += ["duplicate:" + i for i in sorted(duplicate_ids)]
                 coverage = {"argv": ["required_tests_executed"], "acs": [], "exit_code": 2 if missing else 0,
                             "test_count": 0, "skipped": 0, "expected_failures": 0, "unexpected_successes": 0,
@@ -1317,6 +1338,7 @@ class Orchestrator:
                                        "final_evidence_eligible": False,
                                        **({"deferred": {"tests": len(deferred), "modules": sorted({i.rsplit(".", 2)[0] for i in deferred})}}
                                           if deferred else {}),
+                                       **({"left_to_ci": {"tests": len(left), "modules": sorted({i.rsplit(".", 2)[0] for i in left})}} if left else {}),
                                        # A passed V2 or V3 settles what the V1s before it left out.
                                        **({"deferred_modules": sorted({*owed, *(i.rsplit(".", 2)[0] for i in deferred)})
                                            if local_plan["effective_tier"] == "V1" or failed or not execution_complete
