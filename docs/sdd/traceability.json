@@ -158,7 +158,9 @@
     "docs/adr/ADR-LOUNGE-CHATS-001.md",
     "docs/tasks/TASK-LOUNGE-CHATS-001.md",
     "docs/specs/NOTES-001.md",
-    "docs/tasks/TASK-NOTES-001.md"
+    "docs/tasks/TASK-NOTES-001.md",
+    "docs/specs/RESEARCH-001.md",
+    "docs/tasks/TASK-RESEARCH-001.md"
   ],
   "features": [
     {
@@ -4975,6 +4977,62 @@
             {
               "file": "tests/test_group.py",
               "symbol": "GroupTests.test_the_lead_hears_the_weak_points_of_the_ai_a_role_gets"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RESEARCH-001",
+      "spec": "docs/specs/RESEARCH-001.md",
+      "requirements": [
+        {
+          "id": "RESEARCH-001-REQ-01",
+          "acs": [
+            "RESEARCH-001-AC-01",
+            "RESEARCH-001-AC-02"
+          ]
+        },
+        {
+          "id": "RESEARCH-001-REQ-02",
+          "acs": [
+            "RESEARCH-001-AC-03"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "RESEARCH-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_a_research_session_brings_its_skills_and_needs_a_subject"
+            },
+            {
+              "file": "tests/test_lounge_work.py",
+              "symbol": "PageTests.test_a_session_offers_a_survey_only_without_a_task"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_the_skills_are_the_published_ones_and_the_rules_come_first"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_lounge_work.py",
+              "symbol": "PageTests.test_a_session_offers_a_survey_only_without_a_task"
+            },
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_the_readme_names_every_skill"
             }
           ]
         }

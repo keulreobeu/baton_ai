@@ -10,6 +10,7 @@ import re
 import threading
 from pathlib import Path
 
+from . import research
 from .contracts import HarnessError, safe
 from .lounge_projects import is_link
 from .lounge_setup import SetupError, _canonical, _target
@@ -20,8 +21,9 @@ from .routing import EFFORTS, MODEL, _floating_model, _support, show
 from .subscription import claude_project_findings, strip_env
 
 AIS = ("codex", "claude", "antigravity")
-PURPOSES = {"new": "새 대화", "models": "모델 조사", "continue": "이어서 작업", "investigate": "원인 조사", "decide": "내 결정 전달"}
+PURPOSES = {"new": "새 대화", "research": "리서치", "models": "모델 조사", "continue": "이어서 작업", "investigate": "원인 조사", "decide": "내 결정 전달"}
 GOALS = {
+    "research": "사용자가 적은 주제를 조사해 출처가 달린 보고서를 쓴다.",
     "models": "사용자가 적은 모델과 일의 종류를 웹에서 조사해 모델 조사 카드의 초안을 쓴다.",
     "new": "사용자의 메모를 읽고 그 일을 함께 시작한다.",
     "continue": "이 작업을 멈춘 곳부터 이어서 한다. 허용된 경로만 고친다. 파일을 고치면 앞의 테스트와 검토 결과는 더 이상 맞지 않으니, 끝난 뒤 사용자에게 다시 검증하라고 알린다.",
@@ -29,7 +31,7 @@ GOALS = {
     "decide": "사용자의 결정을 읽고 다음에 할 일을 정리한다. 파일을 고치기 전에 사용자에게 확인한다.",
 }
 FOLDER = ".local_runtime/lounge-handoff"
-WITHOUT_TASK = ("new", "models")
+WITHOUT_TASK = ("new", "research", "models")
 ROLE = "implement-local"  # the routing role whose choice fills in the model and the effort
 MEMO_LIMIT = 4000
 
@@ -100,7 +102,7 @@ class SessionOpener:
             efforts = [e for e in EFFORTS if e in PROVIDERS[ai].efforts]
             rows.append({"ai": ai, "title": PROVIDERS[ai].title, "models": [m["id"] for m in own], "model": chosen, "efforts": efforts,
                          "effort": role["effort"] if role and role["provider"] == ai and role["effort"] in efforts else None})
-        return {"project_id": project["project_id"], "ais": rows, "purposes": PURPOSES}
+        return {"project_id": project["project_id"], "ais": rows, "purposes": PURPOSES, "about": {"research": research.about()}}
 
     # --- the plan -----------------------------------------------------------------------
     def _plan(self, project_id, body: dict) -> dict:
@@ -115,7 +117,7 @@ class SessionOpener:
         memo = (memo or "").strip()
         if len(memo) > MEMO_LIMIT:
             raise SetupError("session_memo_too_long", 400)
-        if purpose in ("decide", "models") and not memo:
+        if purpose in ("decide", "research", "models") and not memo:
             raise SetupError("session_memo_required", 400)
         try:
             safe(memo)
@@ -132,7 +134,8 @@ class SessionOpener:
                 if tree is None or not tree.is_dir():
                     raise SetupError("session_no_workspace", 409)
                 cwd = tree
-        text = handoff(purpose, row, item, memo, research_guide(root) if purpose == "models" else "") if task or memo else None
+        guide = research_guide(root) if purpose == "models" else research.guide(FOLDER) if purpose == "research" else ""
+        text = handoff(purpose, row, item, memo, guide) if task or memo else None
         name = f"{task or 'new'}-{_canonical({'text': text, 'ai': ai})[:12]}.md" if text else None
         # Always in the project: any file in a Task's own folder, even an ignored one, would make its evidence stale.
         shown = f"{FOLDER}/{name}" if cwd == root else str(root / FOLDER / f"{name}")
@@ -154,7 +157,7 @@ class SessionOpener:
 
     # --- opening ------------------------------------------------------------------------
     @staticmethod
-    def _write(root: Path, relative: str, text: str) -> None:
+    def _write(root: Path, relative: str, text: str, extra: dict[str, bytes] | None = None) -> None:
         folder = root / FOLDER
         for part in (folder.parent, folder):
             if is_link(str(part)):
@@ -166,6 +169,13 @@ class SessionOpener:
                 raise SetupError("session_folder_is_link", 409)
             ignore.write_text("*\n", encoding="utf-8")  # also in a project that does not ignore .local_runtime
             target.write_text(text, encoding="utf-8")
+            for name, data in (extra or {}).items():
+                copy = folder / name
+                parents = [folder.joinpath(*Path(name).parts[:depth]) for depth in range(1, len(Path(name).parts) + 1)]
+                if any(is_link(str(part)) for part in parents):
+                    raise SetupError("session_folder_is_link", 409)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(data)
         except OSError:
             raise SetupError("session_handoff_failed", 500) from None
 
@@ -193,7 +203,8 @@ class SessionOpener:
             if self._plan(project_id, body)["revision"] != made["revision"]:  # the login check took a while
                 raise SetupError("session_plan_changed", 409)
             if plan["handoff"] is not None:
-                self._write(made["root"], plan["handoff_file"], plan["handoff"])
+                self._write(made["root"], plan["handoff_file"], plan["handoff"], research.files() if plan["purpose"] == "research" else None)
             argv = session_argv(ai, command, plan["model"], plan["effort"], made["sentence"])
-            self.work.console(argv, str(made["cwd"]), strip_env(ai))
+            hidden = AIS if plan["purpose"] == "research" else (ai,)  # a skill may look for any AI's API key
+            self.work.console(argv, str(made["cwd"]), strip_env(*hidden))
             return {"status": 200, "body": {"state": "opened", "ai": ai, "folder": plan["folder"], "handoff_file": plan["handoff_file"]}}

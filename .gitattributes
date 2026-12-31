@@ -1,3 +1,4 @@
 # These files are hash-locked, so checkout must not change their line endings.
 skills/baton-flow/** -text
 tooling/pstack-source.json -text
+src/baton/research_skills/** -text

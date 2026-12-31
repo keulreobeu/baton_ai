@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 라운지의 리서치 모드
+
+[TASK-RESEARCH-001](TASK-RESEARCH-001.md) in_progress. 새 세션에서 `리서치`를 고르면 AI가 demolab의 조사 스킬을 읽고 출처가 달린 보고서를 쓴다. Windows CI와 병합 결정이 남았다.
+
 ## 공개 리뷰를 조사해 배정에 반영하기
 
 [TASK-NOTES-001](TASK-NOTES-001.md) in_progress. AI가 조사한 모델 카드를 사람이 받아들이면 배정표에 넣을 줄을 제안하고, 총괄 AI에게 모델의 단점을 알려 준다. Windows CI와 병합 결정이 남았다.

@@ -20,7 +20,7 @@ baton = "baton.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-baton = ["static/*"]
+baton = ["static/*", "research_skills/*", "research_skills/*/*"]
 
 [tool.setuptools.data-files]
 "share/baton" = ["SETUP.md"]

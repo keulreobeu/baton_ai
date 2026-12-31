@@ -219,6 +219,24 @@ AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 
 배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
 [계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
 
+### 리서치 모드 (RESEARCH-001)
+
+리서치 모드는 궁금한 주제를 AI가 웹에서 조사해 출처가 달린 보고서로 정리하는 대화다. 라운지의 `새 대화`에서 목적을 `리서치`로 고르고
+메모에 주제를 적으면, 프로젝트 폴더에서 Codex, Claude, Antigravity 가운데 고른 AI가 아래 스킬을 읽고 시작한다. 스킬을 따로 설치하지 않아도 된다.
+
+| 스킬 | 하는 일 | 쓰는 때 |
+| --- | --- | --- |
+| `deep-research` | 주제를 3~5개 질문으로 나눠 찾고, 원문으로 확인해 출처가 달린 보고서를 쓴다 | 항상 |
+| `research-visuals` | 확인한 자료를 차트, 도표, 그림으로 만든다 | 그림이 이해를 도울 때 |
+| `gemini-frontend-design` | 보고서를 웹 페이지로 다듬는다 | 웹 페이지를 원한다고 말했을 때 |
+
+- 보고서는 프로젝트의 `.local_runtime/lounge-handoff/research/`에 저장하며 Git에 올라가지 않는다. 다른 곳에 두려면 메모나 대화에서 말한다.
+- 여러 갈래로 나눠 찾으므로 일반 대화보다 구독 한도를 많이 쓸 수 있다.
+- 그림은 HTML과 SVG로만 만든다. 유료 API 키로 이미지를 만드는 기능과 `nano-banana-parallax` 스킬은 구독 로그인만 쓰는 규칙 때문에 넣지 않았다.
+- 모델을 조사해 배정표에 반영하려면 `모델 조사`를, 점수를 재며 코드를 반복해서 고치려면 [숫자 지표로 반복 실험](#숫자-지표로-반복-실험-rd-001)을 쓴다.
+
+스킬은 [google-gemini/demolab](https://github.com/google-gemini/demolab)(Apache-2.0)의 원문 그대로다. [출처와 버전](src/baton/research_skills/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
+
 ### 결정할 일만 모아 보기
 
 ```powershell
