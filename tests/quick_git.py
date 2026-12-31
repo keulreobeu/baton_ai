@@ -63,6 +63,7 @@ def _places(root):
     if not (own / "HEAD").is_file() or not (common / "objects").is_dir(): raise AskGit("no repository")
     settings = _read(common / "config").lower() + _read(own / "config.worktree").lower()
     if re.search(rb"include|extensions|attributesfile|fsmonitor|worktree\s*=", settings): raise AskGit("settings")
+    if (common / "refs/replace").exists() or b" refs/replace/" in _read(common / "packed-refs"): raise AskGit("replaced objects")
     said = {}
     if not re.search(rb"(?m)^\s*repositoryformatversion = 0\r?$", settings): raise AskGit("settings")
     for name in (b"bare", b"filemode"):  # as `git init` writes them, once; anything else needs Git's own reading
@@ -134,7 +135,7 @@ def _tree(root, common, commit):
     """{name: (blob, mode)}. A commit is the same in every repository that has it, so Git is asked once for each."""
     key = commit
     if key not in _trees or not (common / "objects" / commit[:2] / commit[2:]).is_file():
-        ran = real_run(["git", "-C", str(root), "ls-tree", "-r", "-z", commit], capture_output=True, timeout=60)
+        ran = real_run(["git", "-C", str(root), "--no-replace-objects", "ls-tree", "-r", "-z", commit], capture_output=True, timeout=60)
         if ran.returncode: raise AskGit("commit")
         tree = {}
         for row in filter(None, ran.stdout.decode("utf-8").split("\0")):
@@ -176,7 +177,7 @@ def _settings_list(root, common):
     _outside_values(); key = _read(common / "config"), _user_files()
     if key not in _lists:
         done = real_run(["git", "-C", str(root), "config", "--list", "-z"], capture_output=True, timeout=60)
-        if done.returncode: raise AskGit("settings")
+        if done.returncode or key != (_read(common / "config"), _user_files()): raise AskGit("settings")  # or changed meanwhile
         _lists[key] = done.stdout
     return _lists[key]
 

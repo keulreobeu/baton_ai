@@ -159,12 +159,14 @@ def _settings(tree):
 
 def _settings_or_none(tree):
     try: return settings(tree)
-    except HarnessError: return None
+    except Exception: return None  # whatever the reason: what cannot be read is not known to be the same
 
 
 def _each_settings(trees):
     """[settings or None] of every tree. At the same time: starting Git is most of the time that this takes on Windows."""
-    with ThreadPoolExecutor(len(trees)) as pool: return list(pool.map(_settings_or_none, trees))
+    try:
+        with ThreadPoolExecutor(len(trees)) as pool: return list(pool.map(_settings_or_none, trees))
+    except RuntimeError: return [_settings_or_none(tree) for tree in trees]  # no thread can start
 
 
 HELD = "git_settings_held"

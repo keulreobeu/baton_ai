@@ -187,6 +187,21 @@ class QuickGitTests(unittest.TestCase):
                 os.environ.pop("XDG_CONFIG_HOME", None); self.unseen = False
                 self.assertEqual(self.compare(root)[QUESTIONS[0]], answered)
 
+    def test_a_replaced_object_goes_to_git(self):
+        """Two repositories can have the same commit, and only one of them a replacement for something in it."""
+        when = {**os.environ, "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+        roots = []
+        for name in ("r1", "r2"):
+            root = self.repository(name, nothing); git(root, "commit", "-q", "--amend", "--reset-author", "-m", "same", env=when); roots.append(root)
+        first, second = roots; words = (*quick_git.DIFF, "HEAD"); self.unseen = False
+        self.assertEqual(git(first, "rev-parse", "HEAD"), git(second, "rev-parse", "HEAD"))
+        write("a.txt", b"other\n")(first); git(first, "add", "."); tree = git(first, "write-tree").decode().strip()
+        git(first, "replace", "HEAD^{tree}", tree)
+        for pack in (False, True):
+            if pack: git(first, "pack-refs", "--all")
+            self.assertFalse(self.compare(first, [words])[words])
+        self.assertTrue(self.compare(second, [words])[words])
+
     def test_the_settings_are_listed_as_they_are_now(self):
         root = self.repository("r", nothing); self.unseen = False; words = ("config", "--list", "-z")
         tree = self.temp / "tree"; git(root, "worktree", "add", "--detach", str(tree))

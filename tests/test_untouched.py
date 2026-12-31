@@ -192,6 +192,15 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
 
     POISON = staticmethod(steps(run("config", "filter.h.clean", "echo EVIL"), in_git("info/attributes", "tests/new.txt filter=h\n")))
 
+    def test_settings_that_cannot_be_read_afterwards_are_held(self):
+        broken = []; real = untouched.settings
+        def read(tree):
+            if broken: raise RuntimeError("anything")
+            return real(tree)
+        with patch.object(untouched, "settings", read), patch.object(untouched, "ThreadPoolExecutor", side_effect=RuntimeError("no thread can start")):
+            state, result, _ = self.go(steps(write("tests/new.txt", "good\n"), lambda tree: broken.append(1)))
+        self.assertEqual((state, result["reason"]), ("BLOCKED", "git_settings_changed")); self.assertTrue(untouched.held(self.store))
+
     def test_changed_settings_are_refused_until_a_person_answers(self):
         author = self.author(steps(write("tests/new.txt", "good\n"), self.POISON)); body = self.body(("claude",), assurance="fast")
         state, result, task = self.run_chain(body, author); self.assertEqual((state, result["reason"]), ("BLOCKED", "git_settings_changed"))
