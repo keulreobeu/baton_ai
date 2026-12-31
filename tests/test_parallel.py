@@ -231,7 +231,7 @@ class WorkerTests(ParallelFixture):
 
 class WorkerProcessTests(ParallelFixture):
     def worker(self):
-        code = (f"import sys; sys.path.insert(0, {str(Path(parallel.__file__).parents[1])!r}); from baton import managed_cli, parallel; "
+        code = (f"import sys; sys.path.insert(0, {str(Path(parallel.__file__).parents[1])!r}); from baton import confine, managed_cli, parallel; confine.is_on = lambda store: False; "
                 f"parallel._START = {parallel._START!r}; parallel.follow({str(self.home / 'press')!r}); "  # stands in for Ctrl+C, also on Windows
                 f"sys.exit(managed_cli.main(['worker', '--parallel', '2']))")
         process = subprocess.Popen([sys.executable, "-X", "utf8", "-c", code], cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
