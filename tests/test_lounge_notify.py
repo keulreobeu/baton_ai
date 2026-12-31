@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 from baton import lounge_launcher as launcher
 from baton import lounge_notify as notify
 from baton.lounge_launcher import ByteLock
-from tests.test_lounge_launcher import TTY, Rig, StubBox
+from tests.test_lounge_launcher import TTY, OwnMutex, Rig, StubBox
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "docs/specs/lounge-web-001.md"
@@ -147,7 +148,7 @@ def run_icon_row(test, setup) -> tuple:
     rig = Rig(test)
     setup(rig)
     box = StubBox()
-    notifier = notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None)
+    notifier = notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex())
     code = launcher.run_icon(rig.lounge(), notifier)
     return rig, notifier, code
 
@@ -162,7 +163,7 @@ def run_command_row(test, call, setup, console, *, change=None):
     else:
         setup(rig)
     box = StubBox()
-    notifier = notify.Notifier(env={}, stderr=TTY() if console else None, messagebox=box, mutex=None)
+    notifier = notify.Notifier(env={}, stderr=TTY() if console else None, messagebox=box, mutex=OwnMutex())
     out = io.StringIO()
     code = launcher.run_command(rig.lounge(), notifier, call, console=console, stdout=out, confirm_id=confirm)
     return rig, notifier, box, out, code
@@ -173,7 +174,7 @@ def first_then(test, first_setup, choice, change):
     rig = Rig(test)
     first_setup(rig)
     box = StubBox(returns={0: choice}, during={0: lambda: change(rig)})
-    notifier = notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None)
+    notifier = notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex())
     code = launcher.run_icon(rig.lounge(), notifier)
     return rig, notifier, box, code
 
@@ -257,12 +258,21 @@ class NotifyDictionaryTests(unittest.TestCase):
         self.assertEqual((final.displayed, len(box.calls)), (True, 1))
         self.assertEqual(mutex.released, ["Local\\BatonLoungeNotice-lounge_starting-final"])
 
+    def test_a_notice_open_in_another_process_does_not_suppress_the_ones_of_these_tests(self):
+        if os.name == "nt":
+            shared = notify.WindowsMutex()
+            handle, _ = shared.acquire("Local\\BatonLoungeNotice-lounge_unresponsive-first")
+            self.addCleanup(shared.release, handle)
+        box = StubBox()
+        self.assertTrue(Rig(self).notifier(box).show("launcher", "lounge_unresponsive", "first").displayed)
+        self.assertEqual(len(box.calls), 1)
+
     def test_n9_file_record_hook_accepts_only_absolute_file_paths(self):
         with self.subTest("absolute"):
             rig = Rig(self)
             target = rig.tmp / "기록.jsonl"
             notifier = notify.Notifier(env={"BATON_LOUNGE_NOTIFY": f"file:{target}"}, stderr=None,
-                                       messagebox=StubBox(), mutex=None)
+                                       messagebox=StubBox(), mutex=OwnMutex())
             for code, stage in (("lounge_launch_busy", "first"), ("lounge_unresponsive", "first"),
                                 ("lounge_starting", "final"), ("lounge_stop_timeout", "command")):
                 notifier.show("launcher", code, stage)
@@ -275,7 +285,7 @@ class NotifyDictionaryTests(unittest.TestCase):
         for value in ("file:relative.jsonl", "relative", "stderr", "file:"):
             with self.subTest(value=value):
                 box = StubBox()
-                notifier = notify.Notifier(env={"BATON_LOUNGE_NOTIFY": value}, stderr=None, messagebox=box, mutex=None)
+                notifier = notify.Notifier(env={"BATON_LOUNGE_NOTIFY": value}, stderr=None, messagebox=box, mutex=OwnMutex())
                 notifier.show("launcher", "lounge_starting", "first")
                 self.assertEqual(len(box.calls), 1)
 
@@ -289,7 +299,7 @@ class NotifyDictionaryTests(unittest.TestCase):
                 target = rig.tmp / "기록.jsonl"
                 stderr = TTY() if console else None
                 notifier = notify.Notifier(env={"BATON_LOUNGE_NOTIFY": f"file:{target}"}, stderr=stderr,
-                                           messagebox=StubBox(), mutex=None)
+                                           messagebox=StubBox(), mutex=OwnMutex())
                 notifier.show("recover", "lounge_unresponsive", "command", extra_line=diagnostic)
                 recorded = target.read_text(encoding="utf-8")
                 self.assertNotIn("0123456789ab", recorded)
@@ -320,7 +330,7 @@ class NotifyDictionaryTests(unittest.TestCase):
         self.assertNotIn("launch=", log)
         self.assertNotIn("tok", log)
         self.assertNotIn(str(rig.home), log)
-        failing = notify.Notifier(env={}, stderr=None, messagebox=StubBox(returns={0: 0}), mutex=None,
+        failing = notify.Notifier(env={}, stderr=None, messagebox=StubBox(returns={0: 0}), mutex=OwnMutex(),
                                   lounge_dir=rig.paths.dir)
         failing.show("launcher", "lounge_browser_failed", "first")
         last = rig.paths.last.read_text(encoding="utf-8")
@@ -343,7 +353,7 @@ class NotifyFlowTests(unittest.TestCase):
                 rig = Rig(self)
                 rig.hold_launch()
                 box = StubBox(returns={0: notify.IDRETRY, 1: returned})
-                code = launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None))
+                code = launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex()))
                 self.assertEqual(len(box.calls), 2)
                 self.assertEqual(box.calls[1][2], notify.MB_OK)
                 self.assertEqual(code, notify.EXIT_CODES["lounge_launch_busy"])
@@ -370,7 +380,7 @@ class NotifyFlowTests(unittest.TestCase):
                     free.append(lock.try_acquire())
                     lock.close()
                 box.on_call = probe if name != "O02" else None
-                launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None))
+                launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex()))
                 if name != "O02":
                     self.assertEqual(free, [True])
 
@@ -411,7 +421,7 @@ class NotifyFlowTests(unittest.TestCase):
                         rig.home_unusable()
                     box = StubBox(returns={0: 0}, raises=mode == "raise")
                     code = launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box,
-                                                                           mutex=None))
+                                                                           mutex=OwnMutex()))
                     expected = "lounge_starting" if usable else "lounge_unavailable"
                     self.assertEqual(code, notify.EXIT_CODES[expected])
                     if usable:
@@ -448,7 +458,7 @@ class NotifyFlowTests(unittest.TestCase):
                     rig = Rig(self)
                     setup(rig)
                     box = StubBox(returns={0: value})
-                    launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None))
+                    launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex()))
                     self.assertEqual(box.calls[0][2], notify.FIRST[code][2])
                     acted = value == action
                     if code == "lounge_unresponsive":
@@ -543,7 +553,7 @@ class NotifyFlowTests(unittest.TestCase):
                 O_ROWS[name][0](rig)
                 box = StubBox(returns={0: notify.IDCANCEL})
                 box.on_call = lambda: rig.client.order.append("notice")
-                launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None))
+                launcher.run_icon(rig.lounge(), notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex()))
                 expected = (["start"] if starts else []) + ["token", "browser", "notice"]
                 self.assertEqual(rig.client.order, expected)
                 self.assertEqual(rig.starter.starts, starts)

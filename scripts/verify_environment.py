@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -64,11 +65,42 @@ def _summary(result, **suite):
     return value
 
 
+def _discover():
+    return unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+
+
 def _run_suite(names=None):
-    loader = unittest.defaultTestLoader
-    suite = (loader.loadTestsFromNames(names) if names is not None
-             else loader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT)))
+    suite = unittest.defaultTestLoader.loadTestsFromNames(names) if names is not None else _discover()
     return unittest.TextTestRunner(verbosity=1, resultclass=ModuleProgressResult).run(suite)
+
+
+def _run_split(group, workers):
+    """(result, what a machine group adds to the summary). One process when there is nothing to share."""
+    if not group and workers == 1:
+        return _run_suite(), {}
+    from scripts import suite_groups
+    tests = everything = list(suite_groups.flatten(_discover()))
+    if group:
+        tests = suite_groups.machine_group(everything, *group)
+    workers = min(workers, len(suite_groups.parts(tests)))
+    if workers > 1:
+        result = suite_groups.run_parallel(ROOT, tests, workers, group and "/".join(map(str, group)))
+    else:
+        result = unittest.TextTestRunner(verbosity=1, resultclass=ModuleProgressResult).run(unittest.TestSuite(tests))
+    if not group:
+        return result, {}
+    names = sorted(test.id() for test in everything)
+    # One group is never evidence for the whole suite, so it has its own scope and is not eligible.
+    return result, {"scope": "offline_tests_group", "group": "/".join(map(str, group)), "group_tests": len(tests),
+                    "suite_tests": len(names), "suite_ids": hashlib.sha256("\n".join(names).encode()).hexdigest(),
+                    "verified_evidence_eligible": False}
+
+
+def _group(value):
+    index, count = (int(part) for part in value.split("/"))
+    if not 1 <= index <= count:
+        raise ValueError(value)
+    return index, count
 
 
 def disabled_suite_fields(result):
@@ -84,6 +116,7 @@ REUSE_ONLY_OPTIONS = (("--evidence-dir", "evidence_dir"), ("--lock-home", "lock_
 
 
 def main(argv=None):
+    for name in ("BATON_V1_QUICK_GIT", "BATON_V1_QUICK_GIT_OUTSIDE"): os.environ.pop(name, None)  # the whole suite asks the real Git (VERIFY-LITE-001 AC-07)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
     parser.add_argument("--ci", action="store_true")
@@ -94,7 +127,17 @@ def main(argv=None):
     parser.add_argument("--evidence-dir", metavar="DIR",
                         help="Requires --enable-suite-reuse: Task evidence directory for offline_suite reuse/evidence")
     parser.add_argument("--lock-home", metavar="DIR", help="Requires --evidence-dir: directory for the per-fingerprint lock")
+    parser.add_argument("--workers", type=int, metavar="N",
+                        help="Processes that share the suite on this machine (default: one per CPU, at most 8; 1 is the old order)")
+    parser.add_argument("--group", type=_group, metavar="I/N",
+                        help="Only part I of N of the suite, for N machines. Never evidence for the whole suite by itself")
+    parser.add_argument("--worker", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--worker-folder", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.workers is not None and args.workers < 1:
+        parser.error("--workers must be at least 1")
+    if args.enable_suite_reuse and (args.group or args.workers is not None):
+        parser.error("--enable-suite-reuse runs the whole suite in one process")
     # 23rd review R2304: an option is given when it is not None; an empty value is an error.
     for flag, name in REUSE_ONLY_OPTIONS:
         value = getattr(args, name)
@@ -107,6 +150,13 @@ def main(argv=None):
     if args.lock_home is not None and args.evidence_dir is None:
         parser.error("--lock-home requires --evidence-dir")
     prepare_git_path()
+    if args.worker is not None:  # a process of run_parallel: the caller has checked SDD and adds up the results
+        sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+        from scripts import suite_groups
+        tests = list(suite_groups.flatten(_discover()))
+        if args.group:
+            tests = suite_groups.machine_group(tests, *args.group)
+        return suite_groups.run_worker(tests, args.worker_folder, args.worker, ModuleProgressResult)
     # sdd_static always runs first on the current state and is never reused.
     command = [sys.executable, "-X", "utf8", str(ROOT / "scripts/check_sdd.py")]
     if args.base: command += ["--base", args.base]
@@ -123,8 +173,9 @@ def main(argv=None):
         from scripts import suite_reuse
         return suite_reuse.verify_main(args, environ, root=ROOT, run_suite=_run_suite, summarize=_summary,
                                        disabled_fields=disabled_suite_fields)
-    result = _run_suite()
-    print(json.dumps(_summary(result, **disabled_suite_fields(result)), sort_keys=True))
+    from scripts import suite_groups
+    result, extra = _run_split(args.group, args.workers or suite_groups.default_workers())
+    print(json.dumps(_summary(result, **disabled_suite_fields(result), **extra), sort_keys=True))
     return 0 if result.wasSuccessful() and result.testsRun > 0 else 1
 
 

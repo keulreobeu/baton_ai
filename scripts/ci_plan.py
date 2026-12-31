@@ -28,8 +28,10 @@ from contextlib import contextmanager
 
 try:
     from . import check_sdd as sdd
+    from .suite_groups import CI_GROUPS
 except ImportError:
     import check_sdd as sdd
+    from suite_groups import CI_GROUPS
 
 STAGES = {"in_progress": 1, "debugging": 1, "checkpoint": 2,
           "task_complete": 3, "pre_merge": 3}
@@ -78,7 +80,7 @@ def freeze(root):
     """
     head = sdd.commit(root, "HEAD")
     index = sdd.git(root, "ls-files", "--stage", "-z")
-    tracked = sorted(set(sdd.git(root, "ls-files", "-z").split("\0")) - {""})
+    tracked = sorted({entry.split("\t", 1)[1] for entry in index.split("\0") if entry})
     other = sorted(set(sdd.git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0")) - {""})
     # Ignored Python source in discovery/import roots can still execute. Hash
     # these relevant files too; bytecode/runtime stores remain excluded.
@@ -662,6 +664,7 @@ def reuse_v3(current, evidence, *, remote=False):
 # Exact path or directory prefix (ending with "/") -> test modules.
 RISK_REGRESSION = (
     ("scripts/ci_plan.py", ("tests.test_ci_plan", "tests.test_ci_workflow")),
+    ("scripts/suite_groups.py", ("tests.test_verify_environment", "tests.test_ci_plan", "tests.test_ci_workflow")),
     ("scripts/verify_environment.py", ("tests.test_verify_environment", "tests.test_ci_workflow")),
     ("scripts/readset.py", ("tests.test_readset", "tests.test_verify_environment")),
     ("scripts/readset_site/", ("tests.test_readset", "tests.test_verify_environment")),
@@ -965,6 +968,16 @@ def remote_commands(tier, modules, facts, base):
     return [["-m", "unittest", *modules], ["scripts/check_sdd.py", "--base", base]]
 
 
+def group_command(command, value):
+    """This machine's part of a full run. Any other check runs whole on every machine."""
+    need(isinstance(value, str) and value in {str(n) for n in range(1, CI_GROUPS + 1)}, "REMOTE_MATRIX_GROUP")
+    return [*command, "--group", f"{value}/{CI_GROUPS}"] if command[0] == "scripts/verify_environment.py" else command
+
+
+def suite_ids(names):
+    return hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+
+
 def remote_base(root, facts):
     # Preserve check_sdd --ci's first-main-push adoption baseline behavior.
     if facts["event_kind"] == "main" and facts["input_base"] == "0" * 40:
@@ -980,7 +993,7 @@ def remote_plan(root, facts):
                   minimum=3 if facts["requested_tier"] == "V3" else 2, event=facts["event_kind"])
     payload = {k: result[k] for k in ("effective_tier", "scope", "selected_ids", "selected_modules",
                "required_ids", "task_ids", "acs", "changed_paths", "target_base", "reasons", "graph")}
-    payload.update(schema=1, facts=facts, matrix=MATRIX, remote_ci_skippable=False,
+    payload.update(schema=1, facts=facts, matrix=MATRIX, groups=CI_GROUPS, remote_ci_skippable=False,
                    tree=sdd.git(root, "rev-parse", "HEAD^{tree}").strip(),
                    policy=fingerprint(sdd.git(root, "rev-parse", "HEAD:scripts/ci_plan.py").strip()),
                    commands=remote_commands(result["effective_tier"], result["selected_modules"], facts, result["target_base"]))
@@ -993,7 +1006,8 @@ def validate_remote(root, payload, facts, digest):
     """Check checkout/base/event, fixed matrix and entire-module/required scope."""
     need(isinstance(payload, dict) and bool(payload) and fingerprint(payload) == digest, "REMOTE_PLAN_DIGEST")
     need(payload.get("schema") == 1 and payload.get("facts") == facts, "REMOTE_PLAN_EVENT")
-    need(payload.get("matrix") == MATRIX and payload.get("remote_ci_skippable") is False, "REMOTE_PLAN_MATRIX")
+    need(payload.get("matrix") == MATRIX and payload.get("groups") == CI_GROUPS
+         and payload.get("remote_ci_skippable") is False, "REMOTE_PLAN_MATRIX")
     need(sdd.commit(root, "HEAD") == facts["sha"], "STALE_REMOTE_HEAD")
     need(not sdd.git(root, "status", "--porcelain", "--untracked-files=no").strip(), "DIRTY_REMOTE_CHECKOUT")
     need(payload.get("tree") == sdd.git(root, "rev-parse", "HEAD^{tree}").strip(), "REMOTE_PLAN_TREE")
@@ -1071,12 +1085,13 @@ def remote_gate(payload, facts, needs):
     """
     need(isinstance(needs, dict) and set(needs) == {"plan", "offline"}, "GATE_MISSING_JOBS")
     need(all(isinstance(job, dict) and job.get("result") == "success" for job in needs.values()), "GATE_JOB_NOT_SUCCESS")
-    need(payload.get("facts") == facts and payload.get("matrix") == MATRIX, "GATE_PLAN_MISMATCH")
+    need(payload.get("facts") == facts and payload.get("matrix") == MATRIX
+         and payload.get("groups") == CI_GROUPS, "GATE_PLAN_MISMATCH")
     tier = payload.get("effective_tier")
     need(tier in {"V2", "V3"} and (facts["requested_tier"] != "V3" or tier == "V3"), "GATE_TIER")
     need(payload.get("scope") == ("full" if tier == "V3" else "affected_modules")
          and bool(payload.get("commands")) and bool(payload.get("selected_ids")), "GATE_EMPTY_CHECKS")
-    return {"status": "passed", "tier": tier, "matrix_count": len(MATRIX), "matrix_status_source": "needs.offline.result"}
+    return {"status": "passed", "tier": tier, "matrix_count": len(MATRIX), "group_count": CI_GROUPS, "matrix_status_source": "needs.offline.result"}
 
 
 def merge_parent_witness(root, facts):
@@ -1127,14 +1142,14 @@ def remote_log(root, step, facts, payload, digest):
             "run_id": digits_or_none(facts.get("run_id")), "run_attempt": digits_or_none(facts.get("run_attempt")),
             "event_digest": hex_or_none(facts.get("event_digest"), 64), "plan_digest": hex_or_none(digest, 64),
             "requested_tier": facts.get("requested_tier"), "effective_tier": payload.get("effective_tier"),
-            "scope": payload.get("scope"), "matrix": MATRIX, "matrix_count": len(MATRIX),
+            "scope": payload.get("scope"), "matrix": MATRIX, "matrix_count": len(MATRIX), "group_count": CI_GROUPS,
             "partial_rerun": "unsupported_plan_attempt_bound", "reasons": payload.get("reasons")}
 
 
 UNITTEST_SUMMARY = re.compile(r"(?m)^Ran (\d+) tests?(?: in [^\r\n]+)?\r?$")
 
 
-def validate_remote_result(command, returncode, output):
+def validate_remote_result(command, returncode, output, ids=None):
     """A successful process alone is not nonzero/no-skip test evidence."""
     need(returncode == 0, "REMOTE_CHECK_FAILED")
     if command[:2] == ["-m", "unittest"]:
@@ -1157,9 +1172,16 @@ def validate_remote_result(command, returncode, output):
             if isinstance(value, dict):
                 summaries.append(value)
         if command[0] == "scripts/verify_environment.py":
-            summaries = [s for s in summaries if s.get("scope") == "offline_tests_only"]
+            group = command[command.index("--group") + 1] if "--group" in command else None
+            summaries = [s for s in summaries if s.get("scope") == ("offline_tests_group" if group else "offline_tests_only")]
             summary = summaries[-1] if summaries else {}
-            need(summary.get("status") == "PASS" and summary.get("verified_evidence_eligible") is True
+            if group:
+                # Every machine finds the whole suite of the plan and runs its own part of it, so the
+                # machines together ran the plan. A part alone is never evidence for the suite.
+                need(summary.get("group") == group and bool(ids) and summary.get("suite_ids") == suite_ids(ids)
+                     and summary.get("suite_tests") == len(ids) and summary.get("tests_run") == summary.get("group_tests"),
+                     "REMOTE_GROUP_MISMATCH")
+            need(summary.get("status") == "PASS" and summary.get("verified_evidence_eligible") is (group is None)
                  and type(summary.get("tests_run")) is int and summary["tests_run"] > 0
                  and all(type(summary.get(k)) is int and summary[k] == 0
                          for k in ("failures", "errors", "skipped", "expected_failures")),
@@ -1199,7 +1221,7 @@ class _OutputTail:
         return next(chunks)[self.start:] + "".join(chunks)
 
 
-def run_remote_check(root, command):
+def run_remote_check(root, command, ids=None):
     # Keep progress visible while retaining only a bounded tail for the final
     # unittest/official JSON summary. Never write raw check output to the repo.
     with subprocess.Popen([sys.executable, "-u", "-X", "utf8", *command], cwd=root,
@@ -1225,7 +1247,7 @@ def run_remote_check(root, command):
         need(summary_count == 1, "REMOTE_TEST_EVIDENCE_FAILED")
         validate_remote_result(command, returncode, streamed_summary + (streamed_status or ""))
     else:
-        validate_remote_result(command, returncode, output.getvalue())
+        validate_remote_result(command, returncode, output.getvalue(), ids)
 
 
 def remote_main(argv):
@@ -1265,7 +1287,8 @@ def remote_main(argv):
                      "REMOTE_MATRIX_MEMBER")
                 before = freeze(root)
                 for command in commands:
-                    run_remote_check(root, command)
+                    run_remote_check(root, group_command(command, os.environ.get("BATON_MATRIX_GROUP")),
+                                     payload["selected_ids"])
                 need(freeze(root) == before, "REMOTE_CHECK_STATE_CHANGED")
         return 0
     except (PlanError, sdd.SddError, OSError, ValueError, KeyError, TypeError, SyntaxError, RecursionError, subprocess.TimeoutExpired, zlib.error) as exc:

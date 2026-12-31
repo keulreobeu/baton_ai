@@ -1,9 +1,12 @@
 """PARALLEL-001 AC-04, AC-05: independent Tasks side by side, in real processes, with a fake AI."""
+import atexit
 from contextlib import redirect_stderr, redirect_stdout
+import functools
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,16 +18,19 @@ from unittest.mock import patch
 from baton import managed_cli, parallel, rd
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
-from baton.isolation import git, prepare_worktree, process_alive
+from baton.isolation import prepare_worktree, process_alive
 from baton.managed import ManagedStore
 from baton.orchestrator import Orchestrator
 from baton.runtime import execution_lock
+from tests.repository import commit_fixture
 
 # Stands in for the start line of one run: the same command line, with an author that only waits and writes a file.
 FAKE = r'''
 import json, os, sys, time
-sys.path.insert(0, sys.argv.pop(1))
+if sys.argv.pop(1) != %(source)r: sys.exit("not the source folder of BATON")
+sys.path[:0] = [%(code)r + "/src", %(code)r]; sys.dont_write_bytecode = False  # the same code as in this checkout, compiled once
 from pathlib import Path
+import tests  # these processes too skip what no test is about
 from baton import managed_cli, providers
 from baton.execution import ExecutionResult
 LOG = Path(%(log)r)
@@ -49,12 +55,24 @@ sys.exit(managed_cli.main())
 CHECK = '''import json, os, time, unittest
 from value import value
 def note(what):
-    with open(os.path.join(%(log)r, str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
+    folder = os.getcwd()
+    while not os.path.isdir(os.path.join(folder, "log")) and folder != os.path.dirname(folder): folder = os.path.dirname(folder)  # beside the repository; its path is not written here, so the fixture stays the same
+    with open(os.path.join(folder, "log", str(os.getpid()) + ".jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps([time.time(), os.getpid(), "check", os.getcwd(), what]) + "\\n")
 class ValueTests(unittest.TestCase):
     def test_value(self):
         note("start"); time.sleep(%(seconds)s); note("end")
         self.assertEqual(value, 2)
 '''
+
+
+@functools.cache
+def code():
+    """A copy of BATON whose compiled form is kept: a fresh checkout has none, and each run would compile it again."""
+    kept = tempfile.TemporaryDirectory(ignore_cleanup_errors=True); atexit.register(kept.cleanup); here = Path(__file__).resolve().parent
+    for source, name in ((Path(parallel.__file__).resolve().parent, "src/baton"), (here.parent / "scripts", "scripts")): shutil.copytree(source, Path(kept.name, name), ignore=lambda folder, names: [name for name in names if name.startswith((".", "__pycache__")) or not (name.endswith(".py") or Path(folder, name).is_dir())])  # Python sources and nothing else
+    Path(kept.name, "tests").mkdir()
+    for name in ("__init__.py", "quick_git.py"): shutil.copy(here / name, Path(kept.name, "tests"))
+    return Path(kept.name).resolve().as_posix()
 
 
 def eventually(condition, seconds=60):
@@ -73,12 +91,11 @@ class ParallelFixture(unittest.TestCase):
         self.home = Path(temp.name).resolve(); self.root = self.home / "repo"; self.log = self.home / "log"  # a file for each process: on Windows, appends of two processes can overwrite each other
         self.log.mkdir(); (self.root / "src").mkdir(parents=True); (self.root / "tests").mkdir()
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
-        (self.root / "tests/test_value.py").write_text(CHECK % {"log": str(self.log), "seconds": self.check_seconds}, encoding="utf-8")
+        (self.root / "tests/test_value.py").write_text(CHECK % {"seconds": self.check_seconds}, encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\n", encoding="utf-8")
-        git(self.root, "init", "-b", "main"); git(self.root, "config", "user.name", "Offline fixture"); git(self.root, "config", "user.email", "fixture@example.invalid")
-        git(self.root, "config", "core.autocrlf", "false"); git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
-        start = patch.object(parallel, "_START", FAKE % {"log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
+        start = patch.object(parallel, "_START", FAKE % {"code": code(), "source": str(Path(rd.__file__).resolve().parents[1]), "log": str(self.log), "seconds": self.author_seconds}); start.start(); self.addCleanup(start.stop)
         self.started = []
         (self.store.directory / "workers").mkdir()
         self.addCleanup(self.reap)
@@ -298,8 +315,12 @@ class ChecksTurnTests(ParallelFixture):
         return thread, runner
 
     def test_the_wait_is_recorded_and_is_not_the_tasks_time(self):
+        later, real, wall = [], time.monotonic, time.time  # both clocks jump 22 seconds during the wait, which nobody sleeps through
+        for name, clock in (("monotonic", real), ("time", wall)):
+            jump = patch.object(time, name, lambda clock=clock: clock() + sum(later)); jump.start(); self.addCleanup(jump.stop)
         with execution_lock(self.root, "checks", "repository"):
-            thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20); time.sleep(22)
+            thread, runner = self.queued(timeout_seconds=20, total_timeout_seconds=20)
+            heard = runner.queued; later.append(22); eventually(lambda: runner.queued > heard + 20)
         thread.join(60); row = self.store.get("A")
         self.assertEqual(row["state"], "REVIEW_REQUIRED")
         self.assertLess(row["elapsed"], 20)

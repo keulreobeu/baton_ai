@@ -99,8 +99,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
 
     def test_candidate_report_cites_registered_review_without_claiming_acceptance(self):
         from baton.evidence import record
-        self.author()
-        self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         with patch("baton.evidence._checks", side_effect=AssertionError("reran product checks")):
             code, result = self.prepare({"kind": "REPORT", "receiver": "Coordinator"})
@@ -176,8 +175,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
 
     def test_candidate_owner_readback_keeps_indexes_and_detects_changed_inputs(self):
         from baton.isolation import git
-        self.author()
-        self.candidate()
+        self.ready()
         row = self.store.get("FLOW")
         source = Path(row["worktree"])
         candidate = Path(row["result"]["candidate"]["candidate_root"])
@@ -238,8 +236,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
         from baton.evidence import record
         from baton.isolation import git
 
-        self.author()
-        self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         record(self.store, "FLOW", self.proof("integration"))
         self.assertEqual(self.store.approve("FLOW", "operator")["state"], "COMPLETED")
@@ -265,8 +262,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
     def test_current_registration_without_sha_holds_all_fixed_and_checkpoint_requests(self):
         from baton.isolation import git
 
-        self.author()
-        self.candidate()
+        self.ready()
         client = self.orca()
         client.settle("dispatch-1")
         event = {"dispatch_id": "dispatch-1", "event_id": "before-registration", "sequence": 1}
@@ -335,8 +331,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
 
     def test_checkpoint_reobserves_previous_candidate_authority(self):
         self.allow_local_retry()
-        self.author()
-        self.candidate()
+        self.ready()
         client = self.orca(attempts=2)
         event = {"dispatch_id": "dispatch-1", "event_id": "first-owner", "sequence": 1}
         client.settle("dispatch-1")
@@ -469,6 +464,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
                     code, result = fixture.cli("runtime", "ingest", "--task", "ORCA", "--request", path)
                 self.assertEqual((product.call_count, code, result["handoff"]["status"]), (1, exit_code, "blocked"))
                 self.assertIsNone(fixture.store.get("ORCA")["lease"])
+        self.setUp()  # the fixtures above used the same folder
         with patch.object(runtime, "ingest", side_effect=RuntimeError("product ingest")) as product:
             with self.assertRaisesRegex(RuntimeError, "product ingest"):
                 self.cli("runtime", "ingest", "--task", "ORCA", "--request", self.json_file({}))
@@ -647,8 +643,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
 
     def test_recheck_selects_an_explicit_local_comparison_commit(self):
         from baton.isolation import git
-        self.author()
-        self.candidate()
+        self.ready()
         comparison = git(self.root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "prior comparison").strip()
         body = {"kind": "REVIEW", "receiver": "Reviewer", "notes": {"review_mode": "RECHECK"}}
         for bad in (body, dict(body, comparison_sha="0" * 40)):

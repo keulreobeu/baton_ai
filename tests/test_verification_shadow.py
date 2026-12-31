@@ -38,9 +38,8 @@ class ShadowTests(FlowFixture, unittest.TestCase):
         return result
 
     def prepare(self):
-        self.author()
-        self.candidate()
-        record(self.store, "FLOW", self.proof("review"))
+        self.ready()
+        self.once("reviewed", lambda: record(self.store, "FLOW", self.proof("review")))
 
     def change_result(self, task_id, edit):
         with self.store.tx() as connection:
@@ -124,6 +123,30 @@ class ShadowTests(FlowFixture, unittest.TestCase):
         self.assertEqual(observations, [True])
         self.assertEqual(manifest, self.store.get("FLOW")["result"]["changed_files"])
         self.assertEqual(before, [(path.read_bytes(), path.stat().st_mtime_ns) for path in watched])
+
+    def test_shadow_snapshot_carries_the_allowed_settings_exactly(self):
+        self.prepare()
+        author = Path(self.store.get("FLOW")["worktree"]).resolve()
+        ignored = author.parent / "of the 'user' #1; =x" / "ignore"
+        ignored.parent.mkdir(); ignored.write_text("*.quiet\n", encoding="utf-8")
+        git(self.root, "config", "core.excludesFile", str(ignored))
+        git(self.root, "config", "CORE.AutoCRLF", "input")
+        real_run, seen = subprocess.run, []
+
+        def observe(command, **kwargs):
+            if "--numstat" in command:
+                seen.append({key: real_run(["git", "config", "--get", "core." + key], env=kwargs["env"], capture_output=True, cwd=author,
+                                           text=True, encoding="utf-8").stdout.strip()
+                             for key in ("bare", "excludesFile", "attributesFile", "ignoreCase", "autocrlf", "eol", "safecrlf")})
+            return real_run(command, **kwargs)
+        with patch("baton.verification_shadow.subprocess.run", side_effect=observe):
+            manifest = shadow_snapshot(author, self.base)
+        case = git(author, "config", "--type=bool", "--default=false", "--get", "core.ignoreCase").strip()
+        self.assertEqual(seen, [{"bare": "false", "excludesFile": str(ignored.resolve()), "attributesFile": "", "ignoreCase": case,
+                                 "autocrlf": "input", "eol": "native", "safecrlf": "false"}])
+        self.assertEqual(manifest, self.store.get("FLOW")["result"]["changed_files"])
+        git(self.root, "config", "core.eol", "strange")
+        with self.assertRaises(Observation): shadow_snapshot(author, self.base)
 
     def test_shadow_snapshot_preserves_case_setting(self):
         self.prepare()
