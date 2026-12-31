@@ -7,13 +7,13 @@ from pathlib import Path
 def parser(sub):
     p = sub.add_parser("metrics", help="Report usage coverage and original benchmark outcomes")
     commands = p.add_subparsers(dest="metrics_command", required=True)
-    p = commands.add_parser("runs"); p.add_argument("--task")
-    p = commands.add_parser("report"); p.add_argument("--run", required=True)
-    for name in ("suite", "outcome"):
-        p = commands.add_parser(name); p.add_argument("--request", required=True)
-    p = commands.add_parser("suite-report"); p.add_argument("--suite", required=True)
-    for name in ("review", "quota-block"):
-        p = commands.add_parser(name); p.add_argument("--request", required=True)
+    p = commands.add_parser("runs", help="List recorded runs, optionally by task (read only)"); p.add_argument("--task")
+    p = commands.add_parser("report", help="Show one run's usage, coverage and observations (read only)"); p.add_argument("--run", required=True)
+    p = commands.add_parser("suite", help="Store an immutable benchmark suite before its tasks run"); p.add_argument("--request", required=True)
+    p = commands.add_parser("outcome", help="Store an independently attested benchmark item outcome from JSON"); p.add_argument("--request", required=True)
+    p = commands.add_parser("suite-report", help="Show suite outcomes, success rate and usage (read only)"); p.add_argument("--suite", required=True)
+    p = commands.add_parser("review", help="Store a user-reported review observation for a run"); p.add_argument("--request", required=True)
+    p = commands.add_parser("quota-block", help="Store a user-reported quota block for a run"); p.add_argument("--request", required=True)
 
 
 def run(args, directory, *, root=None):

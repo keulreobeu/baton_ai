@@ -5,7 +5,7 @@ from .contracts import HarnessError
 
 def parser(sub):
     command = sub.add_parser("input-check", help="Run bounded Python checks without a model")
-    command.add_argument("--request", required=True)
+    command.add_argument("--request", required=True, help="Path to a JSON request file within the workspace defining the scope and checks")
     command.add_argument("--execute", action="store_true", help="Run explicitly requested trusted local tests/SDD")
 
 
