@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 공개 리뷰를 조사해 배정에 반영하기
+
+[TASK-NOTES-001](TASK-NOTES-001.md) in_progress. AI가 조사한 모델 카드를 사람이 받아들이면 배정표에 넣을 줄을 제안하고, 총괄 AI에게 모델의 단점을 알려 준다. Windows CI와 병합 결정이 남았다.
+
 ## 변경 검사 강화
 
 [TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) verified. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다. 쓰기 제한 실행은 다음 Task에서 한다.

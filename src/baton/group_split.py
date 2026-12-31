@@ -14,6 +14,7 @@ from .contracts import HarnessError
 from .execution import RunRequest
 from .isolation import git, snapshot
 from .providers import REFUSED, check_provider
+from .model_notes import weak_points
 from .routing import check_local, resolve_local
 from .untouched import guarded
 
@@ -45,7 +46,7 @@ def _failure(row):
             **({"review_findings": [str(item.get("problem"))[:200] for item in findings[:5]]} if findings else {})}
 
 
-def _prompt(body, row, rows, root):
+def _prompt(body, row, rows, root, weak):
     """(objective, context) for the lead AI."""
     name = row["id"]
     done = groups.collected(row); final = row["result"]["final"]
@@ -57,7 +58,8 @@ def _prompt(body, row, rows, root):
              "Acceptance criteria of the goal: " + json.dumps(body["acceptance_criteria"], ensure_ascii=False),
              "Allowed paths: " + json.dumps(body["scope"]["allowed_paths"], ensure_ascii=False), "Forbidden paths: " + json.dumps(body["scope"]["forbidden_paths"], ensure_ascii=False),
              "Checks that a person will run on the whole at the end, which nobody can change: " + json.dumps([check["argv"] for check in body["validation"]], ensure_ascii=False),
-             "Roles: " + json.dumps(roles, ensure_ascii=False)]
+             "Roles: " + json.dumps(roles, ensure_ascii=False),
+             *(["Weak points that reviews report about the AI each role gets. Use them only to write clearer objectives and checks: " + json.dumps(weak, ensure_ascii=False)] if weak else [])]
     if row["result"]["base"]:
         left = [{"name": groups.short(r["task"]), "objective": r["task"]["objective"], "state": r["state"],
                  "reason": (row["result"]["stops"].get(r["id"]) or {}).get("reason") or r["result"].get("reason"), **_failure(r)} for r in rows if r["id"] not in done]
@@ -80,7 +82,9 @@ def split(runner, name, stop):
     if blocker := selection["author"]["blocker"]: raise HarnessError("routing_author_blocked:" + blocker)
     ladder = [{"provider": item["supported"]["provider"], "model": item["supported"]["model"],
                **({} if item["supported"]["effort"] == "default" else {"effort": item["supported"]["effort"]})} for item in selection["author"]["steps"]]
-    objective, context = _prompt(body, row, rows, store.root)
+    weak = weak_points(store.root, groups._roles(store.root), body["routing"])
+    objective, context = _prompt(body, row, rows, store.root, weak)
+    plain = _prompt(body, row, rows, store.root, {})[1] if weak else context
     commit = groups.branch_sha(store.root, name) if row["result"]["base"] else git(store.root, "rev-parse", "HEAD").strip()
     if commit is None: raise HarnessError("group_branch_missing")
     limits, began = body["limits"], time.monotonic()
@@ -94,6 +98,7 @@ def split(runner, name, stop):
             if provider is None: error = "not_installed"
             else:
                 asked = context + refusal
+                if prompt_problem(objective, asked): asked = plain + refusal  # what reviews say never stops a group
                 if problem := prompt_problem(objective, asked): raise HarnessError(problem)
                 checked = check_provider(entry["provider"], provider, folder, stop, store.root)
                 if stop(): return False

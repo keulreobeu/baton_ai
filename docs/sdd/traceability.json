@@ -151,7 +151,9 @@
     "docs/specs/CHANGE-CHECK-001.md",
     "docs/plans/change-check.md",
     "docs/adr/ADR-CHANGE-CHECK-001.md",
-    "docs/tasks/TASK-CHANGE-CHECK-001.md"
+    "docs/tasks/TASK-CHANGE-CHECK-001.md",
+    "docs/specs/NOTES-001.md",
+    "docs/tasks/TASK-NOTES-001.md"
   ],
   "features": [
     {
@@ -4746,6 +4748,161 @@
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"}
         ]}
+      ]
+    },
+    {
+      "id": "NOTES-001",
+      "spec": "docs/specs/NOTES-001.md",
+      "requirements": [
+        {
+          "id": "NOTES-001-REQ-01",
+          "acs": [
+            "NOTES-001-AC-01",
+            "NOTES-001-AC-02",
+            "NOTES-001-AC-03"
+          ]
+        },
+        {
+          "id": "NOTES-001-REQ-02",
+          "acs": [
+            "NOTES-001-AC-04",
+            "NOTES-001-AC-05",
+            "NOTES-001-AC-06",
+            "NOTES-001-AC-07",
+            "NOTES-001-AC-08"
+          ]
+        },
+        {
+          "id": "NOTES-001-REQ-03",
+          "acs": [
+            "NOTES-001-AC-09",
+            "NOTES-001-AC-10"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "NOTES-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_card_that_does_not_fit_is_refused_with_its_place"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_the_example_in_the_guide_passes_the_check"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_draft_counts_only_after_the_person_takes_over_what_was_shown"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_new_card_replaces_the_same_model_and_role_and_keeps_the_rest"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_rating_is_the_persons_own_and_the_newest_counts"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_two_independent_origins_and_one_test_make_a_proposal"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_the_commands_show_take_over_and_suggest"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_weak_or_repeated_sources_do_not"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_an_old_card_or_an_older_version_does_not"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_only_a_model_the_subscription_can_run_is_proposed"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_the_persons_word_then_own_runs_then_reviews"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_a_good_word_for_the_present_model_holds_reviews_back"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_a_role_with_steps_gets_a_whole_new_list_or_none"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_a_model_survey_gets_the_format_and_needs_to_know_what_to_look_at"
+            },
+            {
+              "file": "tests/test_lounge_work.py",
+              "symbol": "PageTests.test_a_session_offers_a_survey_only_without_a_task"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_the_lead_hears_only_of_cards_in_use_for_the_model_a_role_gets"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_what_the_lead_hears_has_a_limit"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_lead_hears_the_weak_points_of_the_ai_a_role_gets"
+            }
+          ]
+        }
       ]
     }
   ]

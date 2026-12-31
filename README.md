@@ -214,6 +214,7 @@ AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 
 - 실행된 테스트가 없거나 기록을 읽을 수 없는 것처럼 AI 탓으로 볼 수 없는 실패는 올리지 않고 사람에게 보낸다.
 - `author_report`를 켜면 작성 AI가 모호한 요구를 질문할 수 있다. Task는 멈추고 승인함에서 글로 답하면 이어 간다. 질문은 Task마다 두 번까지 답할 수 있다.
 - `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 준다. 배정표는 직접 고친다.
+- 라운지의 새 세션에서 `모델 조사`를 고르면 AI가 공개 리뷰를 조사해 카드 초안을 쓴다. `baton routing notes`로 확인하고 받아들이면 `baton routing suggest`가 배정표에 넣을 줄을 근거와 함께 보여 준다. 직접 써 본 평가는 `baton routing rate`로 남기며 리뷰보다 먼저 본다. [계약](docs/specs/NOTES-001.md)
 
 배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
 [계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
