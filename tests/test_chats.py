@@ -25,6 +25,7 @@ from baton.lounge_server import LoungeHTTPServer, classify
 from baton.lounge_session import READ, WRITE
 from baton.lounge_setup import LoungeSetup
 from baton.managed_cli import main as managed_main
+from baton.private_dir import private_state
 from tests import test_lounge_work
 
 NOW = datetime(2026, 12, 31, 12, 0, tzinfo=KST)
@@ -641,12 +642,11 @@ class AloneTests(ChatsCase):
         self.assertEqual(len(other._open("shop", "2026-12-31")), 1)
         self.assertEqual(self.delivery.sent[-1][1], plan["text"])
 
-    @unittest.skipIf(os.name == "nt", "the access list on Windows is covered by the lounge launcher tests")
     def test_the_kept_chats_are_for_this_user_only(self):
         folder = self.home / "baton/lounge"
         folder.mkdir(parents=True, mode=0o755)
         create_server(home=self.home / "baton").server_close()
-        self.assertEqual(folder.stat().st_mode & 0o077, 0)
+        self.assertIsNone(private_state(folder))
 
     def test_a_name_the_lounge_gave_stays(self):
         self.claude("s1", (90, "me", "질문"), cwd=str(self.home / "work/a/shop/src"))
