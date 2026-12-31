@@ -174,7 +174,8 @@ def available(store):
     if not is_on(store): return False
     with tempfile.TemporaryDirectory(prefix=PREFIX, ignore_cleanup_errors=True) as folder:
         work = Path(folder) / "work"; work.mkdir()
-        with checks(store, work): pass
+        with checks(store, work) as place:
+            place.folder = Path(store.root); place._refuse_other_folder()
     return True
 
 

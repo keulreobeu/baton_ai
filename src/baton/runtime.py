@@ -490,8 +490,8 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     client = client or OrcaCLI()
     from .untouched import check_repository
     check_repository(store)
-    from .confine import available
-    limited = not review and available(store)  # before an AI starts
+    from .confine import available, is_on
+    limited = is_on(store) if review else available(store)  # before an AI starts
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)
@@ -743,6 +743,8 @@ def ingest(store, task_id, receipt, client=None):
                 _reserve_slot(store, task_id, binding["role"], row["task"]["execution"]["orca"].get("max_active_tasks", 2), release=True)
                 return store.export(task_id)
             if key == "review_runtime":
+                from .confine import is_on, switch
+                if binding.get("write_limit") == "on" and not is_on(store): switch(store, True)  # a review runs no check; the next Task does
                 if row["control"]:
                     binding["verdict"] = "CANCELLED" if row["control"] == "cancel" else "PAUSED"
                 else:

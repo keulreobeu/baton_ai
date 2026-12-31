@@ -155,6 +155,8 @@ class ConfinedTaskTests(test_untouched.CleanChecksTests):
         self.through(LOOSE); started = []; runner, task = self.go_directly(started.append)
         for begin in (lambda: runner.run(task), lambda: runner.worker(once=True)):
             with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): begin()
+        self.through(MARKED); test_untouched.write(".codex/config.toml", "[shell_environment_policy]\nset = { TMP = 'C:/x' }\n")(self.root)
+        with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): runner.run(task)
         row = self.store.get(task); self.assertEqual((row["state"], row["attempt"], started), ("READY", 0, []))
 
     def test_an_ai_cannot_turn_it_off_for_its_own_checks(self):
