@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/V3-SPLIT-001.md"]
 plan = "docs/plans/v3-split.md"
 adr = "docs/adr/ADR-V3-SPLIT-001.md"
-scope = ["src/baton/verification_shadow.py", "src/baton/handoff.py", "tests/test_flow_evidence.py", "tests/test_flow_runtime.py", "tests/test_handoff_flow_cli.py", "docs/tasks/TASK-WIKIMEM-001.md", "tests/test_verification_shadow.py", "tests/__init__.py", "tests/repository.py", "tests/test_adapter_contract.py", "tests/test_managed_harness.py", "tests/test_parallel.py", "tests/test_provider_chain.py", "tests/test_rd.py", ".github/workflows/verify.yml", "scripts/verify_environment.py", "scripts/suite_groups.py", "scripts/ci_plan.py", "scripts/check_sdd.py", "tests/test_verify_environment.py", "tests/test_ci_plan.py", "tests/test_ci_workflow.py", "tests/test_sdd.py", "AGENTS.md", "README.md", "docs/sdd.md", "docs/specs/CI-OPT-001.md", "docs/adr/ADR-CI-TIME-001.md", "docs/specs/V3-SPLIT-001.md", "docs/plans/v3-split.md", "docs/adr/ADR-V3-SPLIT-001.md", "docs/tasks/TASK-V3-SPLIT-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["tests/test_lounge_setup.py", "tests/test_lounge_work.py", "tests/test_lounge_server.py", "src/baton/verification_shadow.py", "src/baton/handoff.py", "tests/test_flow_evidence.py", "tests/test_flow_runtime.py", "tests/test_handoff_flow_cli.py", "docs/tasks/TASK-WIKIMEM-001.md", "tests/test_verification_shadow.py", "tests/__init__.py", "tests/repository.py", "tests/test_adapter_contract.py", "tests/test_managed_harness.py", "tests/test_parallel.py", "tests/test_provider_chain.py", "tests/test_rd.py", ".github/workflows/verify.yml", "scripts/verify_environment.py", "scripts/suite_groups.py", "scripts/ci_plan.py", "scripts/check_sdd.py", "tests/test_verify_environment.py", "tests/test_ci_plan.py", "tests/test_ci_workflow.py", "tests/test_sdd.py", "AGENTS.md", "README.md", "docs/sdd.md", "docs/specs/CI-OPT-001.md", "docs/adr/ADR-CI-TIME-001.md", "docs/specs/V3-SPLIT-001.md", "docs/plans/v3-split.md", "docs/adr/ADR-V3-SPLIT-001.md", "docs/tasks/TASK-V3-SPLIT-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
 
 [[verification]]
@@ -102,6 +102,9 @@ SQLite 개선 전 실행(52801366868)은 테스트가 실패하지 않았지만,
 
 별도 에이전트의 읽기 전용 검토(`cfdf0cc`): PASS_WITH_FINDINGS(P2 1건, P3 4건). 설정 161가지로 전후의 답을 비교해 차이가 없었다. Windows에서 준비 복사본이 남는 것,
 한 테스트 안의 겹친 준비, 없는 커밋의 확인, 객체 없음의 오류 이름은 고쳤다. `core.checkStat=minimal`이 같은 초의 같은 크기 변경을 숨길 가능성은 지켜본다. 확인된 사례는 없다.
+CI에서 한 번 실패했다(`da3aae1`, Python 3.12의 2번 기계). `SetupPageTests`의 테스트 하나가 `node`를 띄우고 20초 안에 답을 받지 못했다. 그 기계는 다른 기계보다 약 두 배 느렸고,
+같은 테스트가 같은 실행의 Python 3.11에서는 통과했다. 이 제한은 멈춘 프로세스를 끊는 용도라, 라운지 테스트가 프로세스를 띄우는 세 곳의 제한을 120초로 늘렸다. 확인하는 내용은 그대로다.
+
 PR의 Codex 자동 검토는 `d98f11b`에서 지적이 없었다.
 
 ## 남은 위험
