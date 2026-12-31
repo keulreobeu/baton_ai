@@ -91,7 +91,7 @@ ELSEWHERE = {  # none of these files may be touched
     "another repository": steps(lambda tree: git(tree, "init", "-q", "sub"), write("sub/x.txt")),
     "a repository over the source": steps(lambda tree: git(tree, "init", "-q", "src"), write("src/a.py")),
     "a hook": in_git("hooks/post-commit", "#!/bin/sh\n"), "a setting": run("config", "core.hooksPath", "elsewhere"),
-    "another repository behind .git": lambda tree: (tree / ".git").write_text("gitdir: ../elsewhere\n"),
+    "another repository behind .git": steps(lambda tree: (tree / ".git").unlink(), write(".git", "gitdir: ../elsewhere\n")),  # hidden on Windows: cannot be opened for writing
 }
 INSIDE = {  # an allowed file, but what Git would report and commit is not what stands there
     "assume-unchanged": hidden("--assume-unchanged", "src/a.py"), "skip-worktree": hidden("--skip-worktree", "src/a.py"),
