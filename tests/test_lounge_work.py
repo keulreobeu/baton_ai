@@ -212,13 +212,19 @@ vm.runInContext(read("lounge-session.js"), context);
 const ai = {ai: "claude", title: "Claude", models: [], model: null, efforts: [], effort: null};
 const before = respond;
 respond = (path, opts) => path.endsWith("/session-options")
-  ? reply(200, {project_id: "A", ais: [ai], purposes: {new: "새 대화", models: "모델 조사", continue: "이어서 작업", decide: "내 결정 전달"}}) : before(path, opts);
+  ? reply(200, {project_id: "A", ais: [ai], purposes: {new: "새 대화", research: "리서치", models: "모델 조사", continue: "이어서 작업", decide: "내 결정 전달"},
+      about: {research: {text: "조사합니다", skills: [{name: "deep-research", does: "찾기", when: "항상"}]}}}) : before(path, opts);
 const shown = () => nodes["session-purpose"].children.map(e => e.value);
 await context.window.batonLounge.show("session"); await flush();
-assert.deepEqual(shown(), ["new", "models"]);
+assert.deepEqual(shown(), ["new", "research", "models"]);
+assert.equal(nodes["session-explain"].hidden, true);
+nodes["session-purpose"].value = "research"; nodes["session-purpose"].fire("change");
+assert.deepEqual([nodes["session-explain"].hidden, nodes["session-explain-text"].textContent, nodes["session-skills"].children.map(e => e.textContent)],
+  [false, "조사합니다", ["deep-research: 찾기. 쓰는 때: 항상."]]);
 await nodes["menu-report"].fire("click"); await flush();
 find("report-items", "내 결정 전달").fire("click"); await flush();
 assert.deepEqual([shown(), nodes["session-purpose"].value], [["continue", "decide"], "decide"]);
+assert.equal(nodes["session-explain"].hidden, true);
 """)
 
     def test_the_home_page_shows_notices_and_what_is_due_and_leads_to_them(self):
