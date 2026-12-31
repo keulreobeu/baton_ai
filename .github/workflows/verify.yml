@@ -48,6 +48,7 @@ jobs:
       matrix:
         os: [windows-latest]
         python: ['3.11', '3.12']
+        group: ['1', '2', '3']
     runs-on: ${{ matrix.os }}
     env:
       PYTHONPATH: src
@@ -56,6 +57,7 @@ jobs:
       BATON_CI_DIGEST: ${{ needs.plan.outputs.digest }}
       BATON_MATRIX_OS: ${{ matrix.os }}
       BATON_MATRIX_PYTHON: ${{ matrix.python }}
+      BATON_MATRIX_GROUP: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@v4
         with:

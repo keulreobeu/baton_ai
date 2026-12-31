@@ -1787,7 +1787,7 @@ vm.runInNewContext(fs.readFileSync("src/baton/static/lounge.js", "utf8"), {
             self.fail("node is required for the shipped page cases")
         done = subprocess.run(["node", "-"], input=self.HARNESS + "\n(async () => { await settle();\n"
                               + script + "\nconsole.log('completed'); })().catch(e => { console.error(e); process.exitCode = 1; });",
-                              cwd=ROOT, capture_output=True, encoding="utf-8", timeout=20)
+                              cwd=ROOT, capture_output=True, encoding="utf-8", timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.strip(), "completed", "page assertions did not finish")
 

@@ -1587,7 +1587,7 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(len(payload["matrix"]), 2)
         for change in ({"target_base": "d" * 40}, {"facts": {}}, {"tree": "e" * 40},
                        {"selected_ids": []}, {"selected_modules": []}, {"policy": "f" * 64},
-                       {"matrix": cp.MATRIX[:1]}, {"changed_paths": []}):
+                       {"matrix": cp.MATRIX[:1]}, {"groups": cp.CI_GROUPS - 1}, {"groups": None}, {"changed_paths": []}):
             bad = deepcopy(payload); bad.update(change)
             with self.assertRaises(cp.PlanError): self.validate(bad)
         with self.assertRaises(cp.PlanError): self.validate({})
@@ -1635,19 +1635,24 @@ class RemoteTests(unittest.TestCase):
             env = {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_EVENT_NAME": "pull_request",
                    "GITHUB_REF": "refs/pull/1/merge", "GITHUB_SHA": self.sha, "GITHUB_RUN_ID": "1",
                    "GITHUB_RUN_ATTEMPT": "2", "GITHUB_OUTPUT": str(output_path),
-                   "BATON_MATRIX_OS": "windows-latest", "BATON_MATRIX_PYTHON": "3.11"}
+                   "BATON_MATRIX_OS": "windows-latest", "BATON_MATRIX_PYTHON": "3.11", "BATON_MATRIX_GROUP": "2"}
             with self.context(), patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
                 self.assertEqual(cp.main(["--remote", "plan"]), 0)
             outputs = dict(line.split("=", 1) for line in output_path.read_text(encoding="utf-8").splitlines())
             payload = json.loads(zlib.decompress(base64.b64decode(outputs["plan"])))
             self.assertEqual(payload["facts"]["run_attempt"], "2")
             env.update(BATON_CI_PLAN=outputs["plan"], BATON_CI_DIGEST=outputs["digest"])
+            payload_ids = sorted(fake_inventory()["tests"])
             with self.context(), patch.dict(os.environ, env), patch.object(cp.sys, "version_info", (3, 11)), \
                  patch.object(cp, "freeze", return_value={"fixed": True}), \
                  patch.object(cp, "run_remote_check") as runner, \
                  redirect_stdout(io.StringIO()):
                 self.assertEqual(cp.main(["--remote", "run"]), 0)
-                self.assertEqual(runner.call_args.args[1], ["scripts/verify_environment.py", "--ci"])
+                self.assertEqual(runner.call_args.args[1:], (["scripts/verify_environment.py", "--ci", "--group", f"2/{cp.CI_GROUPS}"], payload_ids))
+                for missing in ("", "0", str(cp.CI_GROUPS + 1), "1/1"):  # a machine without its own part checks nothing
+                    runner.reset_mock()
+                    with patch.dict(os.environ, {"BATON_MATRIX_GROUP": missing}): self.assertEqual(cp.main(["--remote", "run"]), 1)
+                    runner.assert_not_called()
                 runner.side_effect = cp.PlanError("REMOTE_CHECK_FAILED")
                 self.assertEqual(cp.main(["--remote", "run"]), 1)
                 env["BATON_CI_NEEDS"] = json.dumps({"plan": {"result": "failure"}, "offline": {"result": "skipped"}})
@@ -1661,7 +1666,7 @@ class RemoteTests(unittest.TestCase):
         return {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_EVENT_NAME": name, "GITHUB_REF": ref,
                 "GITHUB_SHA": self.sha, "GITHUB_RUN_ID": "4242", "GITHUB_RUN_ATTEMPT": attempt,
                 "GITHUB_OUTPUT": str(Path(directory) / ("output-" + attempt + ".txt")),
-                "BATON_MATRIX_OS": "windows-latest", "BATON_MATRIX_PYTHON": "3.11",
+                "BATON_MATRIX_OS": "windows-latest", "BATON_MATRIX_PYTHON": "3.11", "BATON_MATRIX_GROUP": "2",
                 "SECRET_TOKEN_FOR_TEST": "s3cr3t-value"}
 
     def remote_step(self, step, env):
@@ -1880,6 +1885,21 @@ class RemoteResultTests(unittest.TestCase):
                 cp.validate_remote_result(command, 0, output)
         with self.assertRaises(cp.PlanError):
             cp.validate_remote_result(command, 1, self.summary())
+
+    def test_a_machine_group_counts_only_as_its_own_part_of_the_planned_suite(self):
+        ids = ["tests.a.T.test_1", "tests.a.T.test_2", "tests.b.T.test_1"]
+        command = cp.group_command(["scripts/verify_environment.py", "--ci"], "2")
+        group = dict(scope="offline_tests_group", group=f"2/{cp.CI_GROUPS}", group_tests=2, suite_tests=3,
+                     suite_ids=cp.suite_ids(ids), verified_evidence_eligible=False)
+        cp.validate_remote_result(command, 0, self.summary(**group), ids)
+        for change in ({"group": f"1/{cp.CI_GROUPS}"}, {"group_tests": 3}, {"suite_tests": 2}, {"suite_ids": cp.suite_ids(ids[:2])},
+                       {"scope": "offline_tests_only"}, {"verified_evidence_eligible": True}, {"skipped": 1},
+                       {"tests_run": 0, "group_tests": 0}, {"status": "FAIL"}, {"errors": 1}):
+            with self.subTest(change=change), self.assertRaises(cp.PlanError):
+                cp.validate_remote_result(command, 0, self.summary(**{**group, **change}), ids)
+        with self.assertRaises(cp.PlanError): cp.validate_remote_result(command, 0, self.summary(**group))  # no plan to compare with
+        with self.assertRaises(cp.PlanError): cp.validate_remote_result(["scripts/verify_environment.py", "--ci"], 0, self.summary(**group), ids)
+        self.assertEqual(cp.group_command(["-m", "unittest", "tests.a"], "1"), ["-m", "unittest", "tests.a"])
 
     def test_v2_rejects_empty_skipped_expected_and_unexpected_success(self):
         command = ["-m", "unittest", "tests.test_value"]

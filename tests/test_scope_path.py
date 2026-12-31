@@ -11,6 +11,7 @@ from baton.contracts import HarnessError, canonical_path, file_hash, relative_pa
 from baton.git_lifecycle import _path
 from baton.isolation import check_scope, git, pack_context, snapshot
 from baton.managed import ManagedStore, validate
+from tests.repository import commit_fixture
 
 
 def body(**extra):
@@ -82,14 +83,10 @@ class InterpreterCacheSnapshotTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        git(self.root, "init", "-b", "main")
-        git(self.root, "config", "user.name", "Offline fixture")
-        git(self.root, "config", "user.email", "fixture@example.invalid")
-        git(self.root, "config", "core.autocrlf", "false")
         (self.root / "src").mkdir()
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
         (self.root / ".gitignore").write_text("__pycache__/\n*.pyc\ndata/\n", encoding="utf-8")
-        git(self.root, "add", "."); git(self.root, "commit", "-m", "fixture")
+        commit_fixture(self.root, ("user.name", "Offline fixture"), ("user.email", "fixture@example.invalid"), ("core.autocrlf", "false"), branch="main")
         self.task = {"scope": {"allowed_paths": ["src"], "forbidden_paths": []}}
 
     def write(self, name, text="x"):

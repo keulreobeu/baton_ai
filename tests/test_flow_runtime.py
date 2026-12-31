@@ -978,7 +978,7 @@ status = "available"
         self.assertTrue((path / "outside.txt").exists())
 
     def test_explicit_new_base_adoption_revalidates_without_git_mutation(self):
-        self.author(); self.candidate()
+        self.ready()
         source = Path(self.store.get("FLOW")["worktree"])
         (self.root / "other.txt").write_text("new target base\n", encoding="utf-8")
         git(self.root, "add", "other.txt"); git(self.root, "commit", "-m", "advance target")

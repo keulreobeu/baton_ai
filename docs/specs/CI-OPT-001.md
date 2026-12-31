@@ -290,6 +290,11 @@ Linux/Ubuntu 검증은 후속 확장으로 미룬다. 이는 skip 예외가 아�
   force·기존 공유 이력 변경은 금지한다. remote와 최종 branch 이름은 현행 확인 후 사용자에게 제시하고 구체 대상 승인 후 게시한다.
 - Q3는 현행 AC-12(ready/main Windows 2 job 개별 성공 확인 전 `not_run`)와 같은 방향이며 추가 완화가 없다.
 
+## Eng Review Amendments — 2026-12-31 V3를 나눠 돌리기
+
+"공식 `verify_environment.py`는 순차 유지한다"와 범위 밖의 "CI/공식 검증 병렬화"를 [V3-SPLIT-001](V3-SPLIT-001.md)이 대체한다.
+테스트 범위, Windows 2 matrix, no-skip, gate, 결과를 재사용하지 않는 것은 그대로다.
+
 ## Eng Review Amendments — 2026-11-19 재사용 기능 분리·비활성화
 
 사용자 결정(2026-11-19, 원문 요지): 재사용 기능은 삭제하지 않고 독립 기능으로 분리한 뒤 비활성화한 상태에서 CI 최적화를 완성한다.

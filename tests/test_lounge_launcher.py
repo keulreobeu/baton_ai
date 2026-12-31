@@ -313,6 +313,14 @@ class TTY(io.StringIO):
         return True
 
 
+class OwnMutex(notify.WindowsMutex):
+    """The real named mutex under a name of this process: all processes of a Windows session share the real name,
+    and tests that run side by side would suppress each other's notices."""
+
+    def acquire(self, name: str):
+        return super().acquire(f"{name}-{os.getpid()}") if os.name == "nt" else (None, False)
+
+
 class Rig:
     def __init__(self, test: unittest.TestCase, limits: Limits | None = None):
         self.test = test
@@ -373,7 +381,7 @@ class Rig:
                 "opens": len(self.processes.opens), "terminations": len(self.processes.terminated)}
 
     def notifier(self, box=None, *, console=False) -> notify.Notifier:
-        return notify.Notifier(env={}, stderr=TTY() if console else None, messagebox=box or StubBox(), mutex=None)
+        return notify.Notifier(env={}, stderr=TTY() if console else None, messagebox=box or StubBox(), mutex=OwnMutex())
 
     def snapshot_bytes(self) -> dict:
         result = {}
@@ -1504,7 +1512,7 @@ class LauncherProcessTests(RealProcessCase):
         lounge = Lounge(self.home, limits=limits, client=client, browser=lambda url: browser_calls.append(url) or True,
                         env=self.env)
         box = StubBox(returns={0: notify.IDYES})
-        code = launcher.run_icon(lounge, notify.Notifier(env={}, stderr=None, messagebox=box, mutex=None))
+        code = launcher.run_icon(lounge, notify.Notifier(env={}, stderr=None, messagebox=box, mutex=OwnMutex()))
         self.assertEqual(code, 0)
         self.assertEqual(len(box.calls), 1)
         self.assertEqual(client.shutdowns, ["hung-nonce"])
@@ -1551,11 +1559,33 @@ def _same_dir(a, b) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def _remove_when_closed(directory, seconds: float = 30.0) -> None:
+    """Windows keeps a started pythonw.exe locked until its process has ended. One that stays is still an error."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return directory.cleanup()
+        except PermissionError:
+            if time.monotonic() > until:
+                raise
+        time.sleep(0.2)
+
+
+class RemoveWhenClosedTests(unittest.TestCase):
+    def test_a_late_process_is_waited_for_and_one_that_stays_is_an_error(self):
+        late = mock.Mock(**{"cleanup.side_effect": [PermissionError(), PermissionError(), None]})
+        _remove_when_closed(late)
+        self.assertEqual(late.cleanup.call_count, 3)
+        with self.assertRaises(PermissionError):
+            _remove_when_closed(mock.Mock(**{"cleanup.side_effect": PermissionError()}), seconds=0.3)
+
+
+
 class ShortcutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._dir = tempfile.TemporaryDirectory(prefix="lounge-user-")
-        cls.addClassCleanup(cls._dir.cleanup)
+        cls.addClassCleanup(_remove_when_closed, cls._dir)
         cls.tmp = Path(cls._dir.name)
         cls.user = cls.tmp / "임시 사용자"
         cls.desktop = cls.user / "바탕 화면"
@@ -2566,7 +2596,7 @@ class CommandContractTests(unittest.TestCase):
             rig = Rig(self)
             out, err = io.StringIO(), TTY()
             code = launcher.run_command(rig.lounge(), notify.Notifier(env={}, stderr=err, messagebox=StubBox(),
-                                                                      mutex=None), call, console=True, stdout=out)
+                                                                      mutex=OwnMutex()), call, console=True, stdout=out)
             self.assertEqual(code, status)
             self.assertEqual((out.getvalue() + err.getvalue()).split(":")[0].strip(), "lounge_not_running")
 
