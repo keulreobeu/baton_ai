@@ -4839,11 +4839,7 @@
         ]},
         {"id": "LOUNGE-CHATS-001-AC-08", "tests": [
           {"file": "tests/test_chats.py", "symbol": "AloneTests.test_nothing_of_the_lounge_is_loaded"},
-          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_two_pages_show_the_same_view"},
           {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_page_and_its_requests_need_the_address_and_the_token"},
-          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_only_one_page_of_this_computer_works_at_a_time"},
-          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_a_name_the_lounge_gave_stays"},
-          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_page_starts_and_asks_inside_its_address"},
           {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_command_opens_the_page"}
         ]}
       ]
@@ -5281,20 +5277,12 @@
             {
               "file": "tests/test_release.py",
               "symbol": "ReleaseTests.test_a_release_holds_everything_but_the_lounge"
-            },
-            {
-              "file": "tests/test_release.py",
-              "symbol": "ReleaseTests.test_an_editable_install_keeps_the_lounge"
             }
           ]
         },
         {
           "id": "RELEASE-001-AC-02",
           "tests": [
-            {
-              "file": "tests/test_release.py",
-              "symbol": "ReleaseTests.test_no_released_module_imports_the_lounge"
-            },
             {
               "file": "tests/test_release.py",
               "symbol": "ReleaseTests.test_the_rest_works_without_the_lounge"
