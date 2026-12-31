@@ -23,6 +23,7 @@ from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
 from .lounge_open import SessionOpener
+from .lounge_skills import SkillDesk
 from .lounge_chats import LoungeChats
 from .lounge_summary import Summary
 from .lounge_tasks import TaskDesk
@@ -51,6 +52,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
           "/static/lounge-tasks.js": ("lounge-tasks.js", "text/javascript; charset=utf-8"),
           "/static/lounge-chats.js": ("lounge-chats.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-skills.js": ("lounge-skills.js", "text/javascript; charset=utf-8"),
           "/static/lounge-summary.js": ("lounge-summary.js", "text/javascript; charset=utf-8"),
           "/static/credentials.css": ("credentials.css", "text/css; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
@@ -99,6 +101,8 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
                   ("POST", "reconnect"): (WRITE, "reconnect"), ("POST", "archive"): (WRITE, "archive"),
                   ("POST", "settings"): (WRITE, "save_project_settings"),
                   ("GET", "report"): (READ, "report"), ("POST", "answer"): (WRITE, "answer"),
+                  ("GET", "skills"): (READ, "skills"), ("POST", "skills-fetch"): (WRITE, "skills_fetch"),
+                  ("POST", "skills-answer"): (WRITE, "skills_answer"), ("POST", "skills-register"): (WRITE, "skills_register"),
                   ("GET", "session-options"): (READ, "session_options"),
                   ("POST", "session-preview"): (WRITE, "session_preview"),
                   ("POST", "session"): (PRIVILEGED, "open_session"),
@@ -138,6 +142,7 @@ class LoungeHTTPServer(ThreadingHTTPServer):
         self.work = work if work is not None else LoungeWork(registry)
         self.opener = SessionOpener(self.work)
         self.desk = TaskDesk(self.work)
+        self.skills = SkillDesk(self.work)
         self.setup.targets.update(open_session=self.opener.target, add_task=self.desk.target,
                                   start_worker=self.desk.worker_target)
         self.summary = Summary(self.work, self.setup)
@@ -463,6 +468,14 @@ class LoungeHandler(BaseHTTPRequestHandler):
             self._json(200, work.open_keys(self.server.origin))
         elif name == "choose_folder":
             self._json(200, work.choose_folder(lambda: self.server.stopping))
+        elif name == "skills":
+            self._json(200, self.server.skills.view(project_id))
+        elif name == "skills_fetch":
+            self._json(200, self.server.skills.fetch(project_id, body))
+        elif name == "skills_answer":
+            self._json(200, self.server.skills.answer(project_id, body))
+        elif name == "skills_register":
+            self._json(200, self.server.skills.register(project_id, body))
         elif name == "session_options":
             self._json(200, opener.options(project_id))
         elif name == "session_preview":

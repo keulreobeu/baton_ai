@@ -492,6 +492,8 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     check_repository(store)
     from .confine import available, is_on
     limited = is_on(store) if review else available(store)  # before an AI starts
+    from . import skills
+    skills.require(store.root)  # Orca starts the AI itself, so `check_provider` never sees it
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)
@@ -596,6 +598,7 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
             if repository_key(context_tree) != repository_key(store.root) or git(context_tree, "rev-parse", "HEAD").strip() != base:
                 raise HarnessError("orca_workspace_base_changed")
             assert_workspace_root(store, context_tree)
+            skills.require(context_tree)  # it holds a commit or earlier edits, not what the project folder shows
             check_scope(task, snapshot(context_tree, base=base))
             prompt += pack_context(task, context_tree)
             if not review:
@@ -654,11 +657,13 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
                 _bind_author(store, task_id, row["lease"], path, binding)
             if store.get(task_id)["control"]:
                 _request_stop(store, task_id, key, client)
-        except (HarnessError, OSError, KeyError, TypeError):
+        except (HarnessError, OSError, KeyError, TypeError) as exc:
             before_start = binding["phase"] in {"intent", "workspace"}
+            stop = str(exc) if str(exc).startswith("skills_") else "pre_dispatch_failed"
+            unknown = {"provider_check": ",".join(getattr(exc, "where", []))[:500]} if stop != "pre_dispatch_failed" else {}
             binding.update(phase="settled" if before_start else "unknown", settled=before_start,
                            state="failed" if before_start else binding.get("state"),
-                           reason="pre_dispatch_failed" if before_start else "dispatch_requires_reconciliation")
+                           reason=stop if before_start else "dispatch_requires_reconciliation")
             current = store.get(task_id)
             control = current["control"]
             stopped = "CANCELLED" if control == "cancel" else "PAUSED" if control == "pause" else None
@@ -669,7 +674,7 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
                           final_state=stopped if before_start and review else None)
             if before_start and not review:
                 _settle_author(store, task_id, row["lease"], stopped or "BLOCKED",
-                               {"reason": "pre_dispatch_failed", "runtime": _keep_owner(old, binding) if reusable else binding})
+                               {"reason": stop, **unknown, "runtime": _keep_owner(old, binding) if reusable else binding})
                 _reserve_slot(store, task_id, role, config.get("max_active_tasks", 2), release=True)
             elif before_start:
                 _reserve_slot(store, task_id, role, config.get("max_active_tasks", 2), release=True)
@@ -919,7 +924,8 @@ def _settle_author(store, task_id, lease, state, result, **options):
 
     CI-VTIER-001 5th review R503: every author settlement states its validation outcome;
     a path that did not validate the attempt leaves no pass and no status."""
-    result = {"validation_passed": False, "validation_status": None, **result}
+    earlier = {"provider_check": None} if store.get(task_id)["result"].get("provider_check") else {}
+    result = {"validation_passed": False, "validation_status": None, **earlier, **result}
     release = options.pop("release", True)
     # 8th review R802: a settlement that keeps its lease for the second step reserves the
     # space that step's Wiki outcome needs; otherwise it takes the compact fallback now.

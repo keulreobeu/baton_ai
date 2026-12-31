@@ -8,7 +8,7 @@
   const AI = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" };
   const KIND = { group: " (묶음)", experiment: " (실험)" };
   const PING = { SENT: "보냄", INTENT: "보내는 중", WOULD_PING: "시험만 함", DUPLICATE: "이미 보냄", PENDING: "대기", MISSING: "실행되지 않음", DISABLED: "꺼짐", LIMITED: "한도에 걸림",
-    BLOCKED_AUTH: "로그인 필요", BLOCKED_BILLING: "과금 설정 때문에 멈춤", SKIPPED_EARLY: "너무 일러 건너뜀", SKIPPED_LATE: "늦어서 건너뜀", FAILED: "실패", UNKNOWN: "결과 모름" };
+    BLOCKED_AUTH: "로그인 필요", BLOCKED_BILLING: "과금 설정 때문에 멈춤", BLOCKED_SKILLS: "승인하지 않은 스킬 때문에 멈춤", SKIPPED_EARLY: "너무 일러 건너뜀", SKIPPED_LATE: "늦어서 건너뜀", FAILED: "실패", UNKNOWN: "결과 모름" };
 
   const count = (value) => (typeof value === "number" ? value + "건" : "알 수 없음");
 
@@ -127,7 +127,7 @@
   }
 
   lounge.opened.home = load;
-  for (const view of ["session", "tasks", "report", "chats", "settings"]) $("go-" + view).addEventListener("click", () => lounge.show(view));
+  for (const view of ["session", "tasks", "report", "chats", "skills", "settings"]) $("go-" + view).addEventListener("click", () => lounge.show(view));
   $("go-connect").addEventListener("click", async () => { await lounge.show("settings"); $("register-path").focus(); });
   $("go-keys").addEventListener("click", () => lounge.openKeys());
   $("home-refresh").addEventListener("click", load);

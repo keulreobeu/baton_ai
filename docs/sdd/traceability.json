@@ -160,7 +160,11 @@
     "docs/specs/NOTES-001.md",
     "docs/tasks/TASK-NOTES-001.md",
     "docs/specs/RESEARCH-001.md",
-    "docs/tasks/TASK-RESEARCH-001.md"
+    "docs/tasks/TASK-RESEARCH-001.md",
+    "docs/specs/SKILL-GUARD-001.md",
+    "docs/plans/skill-guard.md",
+    "docs/adr/ADR-SKILL-GUARD-001.md",
+    "docs/tasks/TASK-SKILL-GUARD-001.md"
   ],
   "features": [
     {
@@ -5033,6 +5037,193 @@
             {
               "file": "tests/test_lounge_open.py",
               "symbol": "SessionTests.test_the_readme_names_every_skill"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SKILL-GUARD-001",
+      "spec": "docs/specs/SKILL-GUARD-001.md",
+      "requirements": [
+        {
+          "id": "SKILL-GUARD-001-REQ-01",
+          "acs": [
+            "SKILL-GUARD-001-AC-01",
+            "SKILL-GUARD-001-AC-02",
+            "SKILL-GUARD-001-AC-03"
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-REQ-02",
+          "acs": [
+            "SKILL-GUARD-001-AC-04",
+            "SKILL-GUARD-001-AC-05"
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-REQ-03",
+          "acs": [
+            "SKILL-GUARD-001-AC-06",
+            "SKILL-GUARD-001-AC-07",
+            "SKILL-GUARD-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "SKILL-GUARD-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GateTests.test_no_ai_starts_with_an_unapproved_skill"
+            },
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_an_unapproved_skill_opens_nothing_and_is_named"
+            },
+            {
+              "file": "tests/test_flow_runtime.py",
+              "symbol": "FlowRuntimeTests.test_a_skill_that_only_the_commit_holds_starts_nothing"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_every_project_folder_that_an_ai_reads_is_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_the_users_own_folders_are_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_linked_host_folder_is_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_skills_synced_from_the_account_are_counted_one_by_one"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_skill_is_known_only_with_the_approved_content"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_link_inside_a_skill_counts_with_its_target"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_batons_own_skill_needs_no_approval_until_it_changes"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_compiled_python_never_stays_unchecked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_what_is_beside_the_files_counts_too"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GitTests.test_one_folder_of_one_commit_is_taken"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GitTests.test_only_a_github_repository_is_a_source"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "FetchSettingsTests.test_git_runs_without_hooks_logins_or_other_protocols"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_unsafe_file_names_are_refused"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_the_shape_of_the_known_attack_is_refused"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_each_refused_kind"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_a_broken_byte_or_size_does_not_turn_the_rules_off"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_many_harmless_findings_hide_no_other_kind"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_an_approval_installs_exactly_what_was_shown"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_every_refused_finding_needs_its_own_yes"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_an_unapproved_skill_of_the_same_name_is_never_replaced"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_nothing_is_installed_through_a_link"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "CommandTests.test_an_answer_needs_a_window"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "CommandTests.test_register_asks_for_each_kind_and_the_number"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "DeskTests.test_a_skill_goes_from_waiting_to_installed"
+            },
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "DeskTests.test_installed_skills_are_approved_as_shown_with_named_exceptions"
+            },
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "PageTests.test_nothing_is_sent_before_every_exception_is_marked"
             }
           ]
         }

@@ -27,6 +27,7 @@
     session_login_status_unverified: "구독 로그인을 확인하지 못해 열지 않았습니다.",
     session_auth: "이 AI의 CLI에서 먼저 로그인하세요.",
     session_provider_disabled_by_settings: "이 프로젝트 설정에서 꺼 둔 AI입니다.",
+    session_skills_not_approved: "승인하지 않았거나 바뀐 스킬이 있어 열지 않았습니다. 메뉴의 스킬에서 확인하세요.",
     session_provider_unavailable: "이 AI의 CLI가 설치되어 있지 않습니다.",
   });
 

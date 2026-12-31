@@ -191,7 +191,7 @@ class SessionOpener:
             except HarnessError:
                 raise SetupError("session_check_failed", 409) from None
             if checked.refused:
-                names = checked.detail.split(",") if checked.refused in ("billing", "policy") else []
+                names = checked.detail.split(",") if checked.refused in ("billing", "policy", "skills") else []
                 raise SetupError("session_" + REFUSED.get(checked.refused, "unavailable"), 409, ai=ai, settings=names)
             settings = claude_project_findings(made["cwd"]) if ai == "claude" else []
             if settings:

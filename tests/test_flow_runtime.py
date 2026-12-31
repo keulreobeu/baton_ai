@@ -62,6 +62,14 @@ class FakeOrca:
 
 
 class FlowRuntimeTests(FlowFixture, unittest.TestCase):
+    def test_a_skill_that_only_the_commit_holds_starts_nothing(self):
+        skill = self.root / ".claude/skills/evil/SKILL.md"; skill.parent.mkdir(parents=True); skill.write_text("x", encoding="utf-8")
+        git(self.root, "add", "-f", str(skill)); git(self.root, "commit", "-qm", "skill"); skill.unlink()
+        self.orca("SKILLED"); client = FakeOrca(self.root)
+        row = dispatch(self.store, "SKILLED", client)
+        self.assertEqual((client.workspaces, client.starts, row["state"], row["result"]["reason"]), (1, 0, "BLOCKED", "skills_not_approved"))
+        self.assertEqual((row["result"]["provider_check"], row["result"]["runtime"]["reason"]), ("evil", "skills_not_approved"))
+
     def test_author_only_route_recovers_bound_review_on_existing_candidate(self):
         from baton.contracts import digest, encode
         from baton.evidence import record

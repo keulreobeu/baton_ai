@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import dashboard, group, inbox, lounge_home, rd
+from . import dashboard, group, inbox, lounge_home, rd, skills
 from .contracts import HarnessError, identifier
 from .isolation import process_alive
 from .lounge_folder import pick_folder
@@ -91,13 +91,13 @@ class LoungeWork:
             root = Path(project["path"]).resolve()
             store = self.store(root)
             if store is None:
-                return {**row, "record": "none"}
+                return {**row, "record": "none", "decisions": skills.count(root) or None}
             tasks = store.tasks()
             experiments = rd.Experiments(store)
             trials = [experiments.get(name) for name in experiments.names()]
             rows = [store.get(item["id"]) for item in tasks]
             return {**row, "record": "ok", "notices": lounge_home.notices(store), "waits": lounge_home.waits(rows, trials),
-                    "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)) + len(group.pending(store)),
+                    "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)) + len(group.pending(store)) + skills.count(root),
                     "running": sum(is_running(row) for row in rows + trials),
                     "queued": sum(item["state"] == "READY" for item in tasks),
                     "worker": lock_held(root, "worker", "parallel")}
@@ -120,8 +120,8 @@ class LoungeWork:
         try:
             store = self.store(root)
             if store is None:
-                return {"project": project, "record": "none", "by": by}
-            return {"project": project, "record": "ok", "worker": lock_held(root, "worker", "parallel"),
+                return {"project": project, "record": "none", "by": by, "skills": skills.count(root)}
+            return {"project": project, "record": "ok", "skills": skills.count(root), "worker": lock_held(root, "worker", "parallel"),
                     **dashboard.state(store, rd.Experiments(store), by)}
         except HarnessError as error:
             raise refused(error) from None

@@ -975,7 +975,7 @@ class PlannerUnavailableTests(unittest.TestCase):
             "from pathlib import Path\n"
             "import baton.orchestrator as o\n"
             "from baton.contracts import HarnessError\n"
-            "from baton import confine; confine.is_on = lambda store: False\n"
+            "from baton import confine, skills; confine.is_on = lambda store: False; skills.user_places = lambda: []\n"
             "store = type('S', (), {'get': lambda self, t: {'result': {'base_commit': 'a' * 40}}})()\n"
             "task = {'task_id': 'T', 'validation': [{'argv': [sys.executable, '-c', 'pass'], 'acs': []}],\n"
             "        'execution': {'timeout_seconds': 30, 'total_timeout_seconds': 60}}\n"

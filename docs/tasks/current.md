@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 악성 스킬 막기
+
+[TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) in_progress. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. 독립 검토, Windows CI, 병합 결정이 남았다.
+
 ## 라운지의 리서치 모드
 
 [TASK-RESEARCH-001](TASK-RESEARCH-001.md) in_progress. 새 세션에서 `리서치`를 고르면 AI가 demolab의 조사 스킬을 읽고 출처가 달린 보고서를 쓴다. Windows CI와 병합 결정이 남았다.

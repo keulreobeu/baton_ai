@@ -237,6 +237,25 @@ AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 
 
 스킬은 [google-gemini/demolab](https://github.com/google-gemini/demolab)(Apache-2.0)의 원문 그대로다. [출처와 버전](src/baton/research_skills/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
 
+### 악성 스킬 막기 (SKILL-GUARD-001)
+
+스킬은 AI에게 주는 지시와 프로그램이라, 설치하면 AI가 그대로 따르고 돌린다. BATON은 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작한다.
+승인하지 않았거나 승인한 뒤 바뀐 스킬이 하나라도 있으면 라운지의 새 대화와 BATON 작업은 시작하지 않고 스킬의 이름을 보여 준다.
+
+```powershell
+baton skills                                                   # 이 프로젝트와 사용자 폴더의 스킬과 승인 상태
+baton skills register --by my-name                             # 이미 설치된 스킬을 확인하고 승인
+baton skills fetch owner/repository --path skills/name         # 실행하지 않고 받아서 검사
+baton skills approve 보여준-id --host claude --by my-name       # 확인하고 이 프로젝트에 설치
+```
+
+- 처음에는 이미 설치된 스킬도 승인하지 않은 상태다. 라운지의 `스킬` 화면이나 `baton skills register`로 한 번 확인해야 AI가 시작된다.
+- 받은 스킬은 AI가 읽지 않는 폴더에 두고 정해진 규칙으로 검사한다. 실행 파일, 딸려 온 `node_modules`, 테스트 파일, 스킬을 읽는 순간 도는 명령, 보이지 않는 문자 같은 것은 막고, 필요하면 하나씩 예외로 승인한다.
+- 승인은 파일 내용의 해시에 묶인다. 스킬이나 플러그인이 업데이트되면(자동 업데이트도) 다시 승인해야 한다.
+- 검사에서 나온 것이 없어도 안전하다는 뜻은 아니다. 평범한 글로 쓴 나쁜 지시는 사람이 읽고 걸러야 하고, BATON을 거치지 않고 직접 연 AI는 막지 못한다.
+
+[계약과 못 막는 것](docs/specs/SKILL-GUARD-001.md)
+
 ### 결정할 일만 모아 보기
 
 ```powershell
