@@ -13,7 +13,7 @@ import baton
 
 PRODUCT = str(Path(baton.__file__).resolve().parent) + os.sep
 # These only pass a command on. The place that asked is the caller.
-HELPERS = {"git", "_git", "_raw", "_git_bytes", "_text", "_command", "_changed_names", "snapshot", "git_names", "repository_key", "execution_lock", "run_process"}
+HELPERS = {"git", "_git", "_raw", "_git_bytes", "_text", "_command", "_changed_names", "snapshot", "git_names", "repository_key", "execution_lock", "_lock_path", "run_process"}
 # The same place counts once for each of these that led to it.
 STEPS = {"orchestrator.py", "managed.py", "rd.py"}
 _sites, _state = {}, {"on": False, "hooked": False, "test": None}  # {test ID: {place}}

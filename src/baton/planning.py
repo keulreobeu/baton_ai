@@ -96,6 +96,8 @@ _REQUEST_FIELDS = {
     "invalid_dependencies": "depends_on",
     "invalid_context": "context_files",
     "context_not_code": "context_files",
+    "context_outside_scope": "context_files",
+    "sensitive_context_path": "context_files",
     "invalid_validation": "validation",
     "validation_command_not_allowed": "validation",
     "unsafe_validation_arguments": "validation",
@@ -146,6 +148,8 @@ def request_field(code, body):
             if key in execution and (type(execution[key]) is not int or not 1 <= execution[key] <= cap):
                 return "execution." + key
         return None
+    if code == "context_too_large":  # without files it is the objective, the criteria or the paths
+        return "context_files" if isinstance(body, dict) and body.get("context_files") else None
     if code in ("fast_excludes_review_providers", "review_requires_another_provider"):
         return _reviewer_field(code, _execution(body))
     return _REQUEST_FIELDS.get(code)

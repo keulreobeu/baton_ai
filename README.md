@@ -14,7 +14,7 @@ BATON을 클론하고 Claude Code, Codex, Antigravity 등 파일과 터미널에
 
 저장소를 읽을 수 없는 채팅에서는 [새 PC 설치 프롬프트](SETUP.md#새-pc-설치-프롬프트)를 그대로 복사한다. 로컬 AI가 아직 없으면 공식 앱이나 CLI부터 직접 설치할 수 있도록 안내받는다. 선택 화면이 없으면 채팅에서 번호로 답하고, 이미 승인한 범위는 다시 확인할 필요가 없다.
 
-Orca를 선택했다면 첫 작업을 만들기 전에 [작업 폴더를 둘 디스크](SETUP.md#orca-작업-폴더의-디스크-선택)를 고른다. C: 공간이 부족하면 여유 있는 별도 드라이브를 권장한다.
+Orca를 선택했다면 첫 작업을 만들기 전에 [작업 폴더를 둘 디스크](SETUP.md#orca-작업-폴더의-디스크-선택)를 고른다. 작업 폴더는 프로젝트 폴더 밖의 한 곳에 모으고, C: 공간이 부족하면 여유 있는 별도 드라이브를 권장한다.
 
 wheel을 일반 가상환경에 설치했다면 아래 명령으로 설치 위치를 확인한다. `pip install --target DIR` 설치에서는 `DIR/share/baton/SETUP.md`를 연다. 사용자별 설치에서는 같은 Python의 `python -m pip show -f baton-ai`가 표시하는 Location과 SETUP.md 상대 경로를 함께 확인한다.
 
@@ -174,6 +174,23 @@ Task마다 별도 작업 폴더와 프로세스를 쓰고, AI는 동시에 일�
 Ctrl+C를 누르면 실행 중인 Task도 멈춘다. worker가 갑자기 꺼지면 실행 중인 Task는 끝까지 마치고, 다시 켠 worker는 그것을 세어 자리를 맞춘다.
 한 Task의 결과가 필요한 Task는 `depends_on`에 적는다. [계약](docs/specs/PARALLEL-001.md), [검증](docs/validation/parallel-worker.md).
 
+### 큰 목표를 여러 작업으로 나누고 한 번에 승인 (PARALLEL-001)
+
+`baton group create --request group.json`은 목표 하나를 여러 Task로 나눈 묶음을 등록한다. 요청에는 목표, 완료 기준, 경로, 마지막에 돌릴 검사, 강도, 배정표에서 쓸 모델만 적는다.
+
+```json
+{"group_id": "LOGIN", "objective": "...", "acceptance_criteria": ["AC1"], "scope": {"allowed_paths": ["src", "tests"], "forbidden_paths": []},
+ "validation": [{"argv": ["python", "-m", "unittest", "discover", "-s", "tests"], "acs": ["AC1"]}],
+ "assurance": "standard", "routing": {"approved": ["codex 모델이름 medium normal", "claude 모델이름 high normal"]}}
+```
+
+1. 켜 둔 `baton worker --parallel 3`이 배정표의 `split` 역할 AI에게 나누기를 맡긴다. 직접 나누려면 요청에 `tasks` 목록을 적는다. 이때는 AI를 부르지 않는다. 한 항목은 `{"name": "form", "objective": "...", "acceptance_criteria": ["AC1"], "role": "implement-local", "allowed_paths": ["src/form.py", "tests/test_form.py"], "depends_on": [], "validation": [{"argv": ["python", "-m", "unittest", "tests.test_form"], "acs": ["AC1"]}]}` 모양이다. 자료로 줄 파일은 `context_files`에 적는다.
+2. 나눈 계획이 `baton inbox`와 `baton dashboard`에 나온다. `accept_plan`으로 승인해야 Task가 등록되고 실행된다.
+3. 통과한 Task는 `codex/group-LOGIN` 브랜치에 커밋 하나씩 자동으로 모인다. 모을 때마다 이미 모은 Task의 검사도 함께 돌린다. 내 브랜치와 파일은 바뀌지 않는다.
+4. 모두 모이면 마지막 검사와 전체 검토를 거쳐 승인함에 한 번 나온다. `approve`는 모든 Task를 완료로 바꾼다. 병합은 직접 한다.
+
+AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 `raise_limit`으로만 늘린다. BATON 자체 저장소에서는 쓸 수 없다. [검증](docs/validation/parallel-group.md).
+
 ### 모두 한도에 걸리면 기다렸다 재개 (LIMIT-001)
 
 위 `execution`에 `"wait_for_quota": true`를 더하면, 목록의 공급자가 모두 한도에 걸렸을 때 CLI가 알려 준 초기화 시각까지
@@ -271,6 +288,7 @@ baton validate --task TASK-1
 `assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
 강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
 BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate --stage checkpoint`의 관련 테스트를 통과한 변경에만 적용된다.
+base를 옮기거나 파일을 고쳐 교차 검토가 무효가 됐으면 `validate --stage checkpoint --review`로 관련 테스트와 검토만 다시 받는다. `--review`가 없으면 checkpoint는 모델을 부르지 않는다.
 전체 테스트는 변경을 모은 PR에서 돈다. Claude 데스크톱 앱
 안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
 [계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
@@ -301,7 +319,7 @@ baton wiki promote --task CLEAN-LOGIN                                    # 초�
 baton wiki promote --task CLEAN-LOGIN --token <token> --by <이름>         # 읽고 승인하면 위키에 올린다
 ```
 
-`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 승인 한 번이 아니라 기존 증거 규칙으로 완료한다. 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
+`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 다른 AI의 검토와 관련 테스트(V2)를 통과하면 승인 한 번으로 완료한다(POLICY-001 AC-11). 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
 관련 있는 것을 작성 AI에게 최대 6KB까지 참고 자료로 준다. 메모는 `"knowledge": {"memory": [{"id": "mem_...", "revision": 1}]}`처럼 직접 고른 것만 들어간다.
 `"author_report": true`이면 작성 AI가 남긴 메모가 공유 메모리의 `task/<Task 이름>` 주제에 미확정 메모로 저장된다.
 

@@ -98,20 +98,33 @@ def fill(target, source, base, manifest):
 
 
 @contextmanager
+def disposable(store, key, commit):
+    """A new folder with the files of `commit`, removed again afterwards."""
+    # Short names: Windows limits a path, and the author's copy already fits next to this one.
+    prefix = digest(key)[:8] + "-"
+    target = store.directory / "reviews" / (prefix + uuid.uuid4().hex[:4])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
+            for old in target.parent.glob(prefix + "*"):  # left by a killed run; the caller holds the lock of `key`
+                _remove(store, old)
+            git(store.root, "worktree", "add", "--detach", str(target), commit)
+        yield target
+    finally:
+        try:
+            with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
+                _remove(store, target)
+        except HarnessError:
+            pass  # removed at the start of the next review
+
+
+@contextmanager
 def review_copy(store, task_id, source, base, manifest, against=None, *, patch=False):
     """(directory, diff) of exactly the validated files; the author's workspace is not exposed.
 
     With `patch` the diff is the bytes of a patch that `git apply` accepts, also for binary files.
     """
-    # Short names: Windows limits a path, and the author's copy already fits next to this one.
-    prefix = digest(task_id)[:8] + "-"
-    target = store.directory / "reviews" / (prefix + uuid.uuid4().hex[:4])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
-            for old in target.parent.glob(prefix + "*"):  # left by a killed run; the caller holds the Task lock
-                _remove(store, old)
-            git(store.root, "worktree", "add", "--detach", str(target), base)
+    with disposable(store, task_id, base) as target:
         fill(target, source, base, manifest)
         _check_staged(target, manifest)
         # Fixed options: neither user configuration nor .gitattributes may hide or restyle content.
@@ -122,12 +135,6 @@ def review_copy(store, task_id, source, base, manifest, against=None, *, patch=F
         except UnicodeDecodeError:
             raise HarnessError("review_material_not_text") from None
         yield target, diff
-    finally:
-        try:
-            with repository_lock(store.root, wait_seconds=WORKTREE_SECONDS):
-                _remove(store, target)
-        except HarnessError:
-            pass  # removed at the start of the next review
 
 
 def material_problem(diff, count):
@@ -194,7 +201,7 @@ def json_answer(text):
         text = blocks[0]
     try:
         return json.loads(text, object_pairs_hook=_unique), prose
-    except ValueError:
+    except (ValueError, RecursionError):
         return None, False
 
 

@@ -46,9 +46,9 @@ def digest(value) -> str:
     return hashlib.sha256(encode(value).encode("utf-8")).hexdigest()
 
 
-def safe(value, *, secrets=()) -> None:
+def safe(value, *, secrets=(), limit=128_000) -> None:
     text = encode(value)
-    if len(text.encode()) > 128_000 or any(s and s in text for s in secrets):
+    if len(text.encode()) > limit or any(s and s in text for s in secrets):
         raise HarnessError("unsafe_payload")
     def inspect(item):
         if isinstance(item, dict):

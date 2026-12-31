@@ -7,13 +7,15 @@
     state: { CREATED: "등록됨", READY: "실행 대기", PLANNING: "준비 중", RUNNING: "실행 중", VALIDATING: "테스트·검토 중",
       REVIEW_REQUIRED: "승인 필요", WAITING_FOR_APPROVAL: "초안 확인 필요", WAITING_FOR_PROVIDER: "공급자 대기", RETRYING: "재시도 중",
       QUOTA_EXHAUSTED: "한도 소진", PAUSED: "일시 정지", FAILED: "실패", BLOCKED: "막힘", INTERRUPTED: "중단됨", COMPLETED: "완료", CANCELLED: "취소됨",
-      ready: "실행 대기", running: "실행 중", paused: "멈춤", waiting: "한도 대기", closed: "종료" },
+      ready: "실행 대기", running: "실행 중", paused: "멈춤", waiting: "한도 대기", closed: "종료",
+      splitting: "작업을 나누는 중", planned: "계획 승인 필요", stopped: "나누지 못함", completed: "완료", cancelled: "취소됨", COLLECTED: "묶음에 모음" },
     level: { fast: "빠름", standard: "표준", strict: "엄격" },
     check: { passed: "통과", failed: "실패", stopped: "끝내지 못함", stale: "변경 뒤 다시 필요", changes_requested: "수정 필요", unresolved: "지적이 남음" },
     area: { many_files: "파일 3개 이상", many_lines: "80줄 이상", tests: "테스트", auth: "인증", database: "DB", ci: "CI 설정" },
     cause: { hypothesis: "가설", implementation: "구현", resources: "자원 부족", measurement: "측정", none: "이상 없음" },
     answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", answer: "답하기", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
-      promote: "Task 초안으로 저장", stop: "실험 마침" },
+      promote: "Task 초안으로 저장", stop: "실험 마침", accept_plan: "계획 승인", replan: "남은 일 다시 나누기", restart: "처음부터 다시 작성",
+      collect: "지적이 남은 채로 모으기", raise_limit: "실행 횟수 늘리기" },
     reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
       validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
       clean_check_not_passed: "새 폴더 확인을 통과해야 합니다", independent_review_required: "독립 검토 증거가 필요합니다", validation_required: "테스트 통과가 필요합니다", related_tests_required: "관련 테스트와 문서 검사를 통과해야 합니다",
@@ -30,6 +32,12 @@
       answer_text_required: "답을 적어 주세요", answer_too_long: "답은 2,000자까지 쓸 수 있습니다", answer_looks_sensitive: "비밀값이나 개인정보로 보이는 내용이 있어 저장하지 않았습니다", answer_not_text: "저장할 수 없는 글자가 있습니다",
       ladder_exhausted: "올릴 단계가 없는데 같은 테스트가 또 실패했습니다", validation_state_changed: "테스트하는 동안 파일이 바뀌었습니다", validation_record_unreadable: "테스트 기록을 읽을 수 없습니다", validation_tests_skipped: "건너뛴 테스트가 있습니다",
       required_tests_not_executed: "꼭 필요한 테스트가 실행되지 않았습니다", validation_tests_not_run: "실행된 테스트가 없습니다", validation_failure_unclear: "검사가 실패했지만 원인을 알 수 없습니다",
+      group_plan_ready: "나눈 계획을 확인하고 승인해 주세요", group_review_required: "모두 모았고 마지막 검사를 통과했습니다. 전체를 승인할 수 있습니다", group_review_not_passed: "전체 검토를 통과하지 못해 승인할 수 없습니다",
+      group_checks_failed: "함께 모은 상태에서 테스트가 실패했습니다", group_checks_stopped: "모은 상태의 검사를 끝내지 못했습니다", group_run_limit: "AI 실행 횟수의 상한에 닿았습니다", group_task_stopped: "멈춘 Task가 있습니다. 그 Task에 답하거나 남은 일을 다시 나눌 수 있습니다",
+      group_review_too_large: "전체 변경이 너무 커서 엄격 강도의 검토를 할 수 없습니다", group_branch_checked_out: "묶음 브랜치가 다른 작업 폴더에 열려 있습니다. 닫으면 이어서 모읍니다", group_branch_moved: "묶음 브랜치에 BATON이 만들지 않은 변화가 있습니다",
+      group_step_failed: "이 단계에서 예상하지 못한 오류가 났습니다", group_branch_missing: "묶음 브랜치가 없습니다", group_branch_exists: "같은 이름의 브랜치가 이미 있습니다", group_has_no_tasks: "남은 Task가 없습니다", group_merge_conflict: "두 Task가 같은 파일을 바꿔 모을 수 없습니다", checks_changed_files: "검사가 파일을 바꿨습니다",
+      group_task_approved_with_group: "완료 승인은 묶음에서 한 번에 합니다", replan_limit_reached: "다시 나누기 두 번을 이미 썼습니다", group_is_full: "Task가 이미 8개라 더 나눌 수 없습니다", quota_reset_after_limit: "한도가 24시간 안에 풀리지 않습니다", lead_changed_files: "나누기만 해야 할 AI가 파일을 바꿔 결과를 버렸습니다",
+      plan_not_a_list: "총괄 AI의 답을 계획으로 읽을 수 없습니다", plan_paths_overlap: "서로 기다리지 않는 Task의 경로가 겹칩니다", plan_task_count: "Task는 2개에서 8개여야 합니다", plan_criterion_without_task: "맡은 Task가 없는 완료 기준이 있습니다", plan_path_outside_group: "묶음 밖의 경로가 있습니다", task_id_conflict: "같은 이름의 Task가 이미 있습니다",
       no_decision_required: "이미 처리된 일입니다" },
   };
   const say = (kind, value) => (value === null || value === undefined ? "" : words[kind][value] || String(value));
@@ -76,11 +84,12 @@
   }
 
   function answers(item, target) {
+    const word = (name) => target.group && name === "cancel" ? "묶음 취소" : say("answer", name);
     const box = make("div", null, "answers");
     const show = () => {
       box.replaceChildren();
       Object.entries(item.answers).forEach(([name, meaning]) => {
-        const button = make("button", say("answer", name), `button ${name === "approve" || name === "continue" || name === "answer" ? "button-primary" : "button-secondary"}`);
+        const button = make("button", word(name), `button ${name === "approve" || name === "accept_plan" || name === "continue" || name === "answer" ? "button-primary" : "button-secondary"}`);
         button.type = "button"; button.title = meaning;
         button.addEventListener("click", () => confirm(name, meaning));
         box.append(button);
@@ -90,7 +99,7 @@
     const confirm = (name, meaning) => {
       if (armed) armed();
       armed = () => { armed = null; show(); };
-      const yes = make("button", `${say("answer", name)} 확정`, "button button-primary"); yes.type = "button";
+      const yes = make("button", `${word(name)} 확정`, "button button-primary"); yes.type = "button";
       const field = name === "answer" ? make("textarea") : null;
       if (field) { field.maxLength = 2000; field.rows = 4; field.setAttribute("aria-label", "질문에 대한 답"); }
       const no = make("button", "그만두기", "button button-secondary"); no.type = "button";
@@ -100,7 +109,7 @@
         yes.disabled = no.disabled = true; busy = true;
         try {
           const done = await request("api/answer", { method: "POST", body: JSON.stringify({ ...target, answer: name, token: item.token, ...(field ? { text: field.value } : {}) }) });
-          showMessage(done.commit ? `${done.task}: 승인했습니다. ${committed(done.commit)}` : done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment}: ${say("answer", name)} 처리했습니다.`, done.commit && done.commit.error ? "error-text" : "success-text");
+          showMessage(done.commit ? `${done.task}: 승인했습니다. ${committed(done.commit)}` : done.draft ? `저장했습니다: ${done.draft.task}` : `${done.task || done.experiment || done.group}: ${word(name)} 처리했습니다.`, done.commit && done.commit.error ? "error-text" : "success-text");
         } catch (error) { showMessage(say("reason", error.message), "error-text"); }
         armed = null; busy = false; await load(true);
       });
@@ -155,6 +164,53 @@
     return box;
   }
 
+  const checked = (run) => `${run.argv.join(" ")}: ${run.exit_code === 0 ? `통과 (${run.test_count}개)` : "통과하지 않음"}`;
+
+  function groupBox(item, decide) {
+    const box = make("article", null, "item");
+    box.append(make("h3", `${item.group} (묶음)`));
+    if (decide) box.append(make("p", `${say("reason", item.reason)}${item.where ? ` (${item.where})` : ""}`));
+    box.append(make("p", item.objective));
+    const facts = [`상태: ${item.paused ? "일시 정지" : say("state", item.status)}, 강도 ${say("level", item.assurance)}, AI 실행 ${item.runs}/${item.run_limit}회`];
+    if (item.branch) facts.push(`브랜치: ${item.branch}${item.commit ? ` (${item.commit.slice(0, 10)})` : ""}`);
+    if (item.stopped_tasks.length) facts.push(`결정이 필요한 Task: ${item.stopped_tasks.join(", ")}`);
+    if (item.changed_file_count) facts.push(`바뀐 파일 ${item.changed_file_count}개: ${item.changed_files.join(", ")}${item.changed_file_count > item.changed_files.length ? ` 외 ${item.changed_file_count - item.changed_files.length}개` : ""}`);
+    if (item.changed_tests.length) facts.push(`이 묶음이 고친 테스트: ${item.changed_tests.join(", ")}`);
+    if (item.run_limit_after) facts.push(`승인하면 AI 실행 상한: ${item.run_limit_after}회`);
+    if (item.changed_file_count) facts.push(`전체 변경 보기: git diff ${item.base.slice(0, 10)}..${item.branch}`);
+    if (item.whole_review_impossible) facts.push("전체 변경이 80KB를 넘어 전체 검토를 할 수 없습니다");
+    box.append(list(facts));
+    if (item.plan.length) {
+      const wrap = make("div", null, "table-wrap");
+      wrap.append(table(["Task", "먼저 끝나야 할 Task", "허용 경로", "검사", "AI와 검토자"], item.plan.map((task) => {
+        const name = make("div", task.task); name.append(make("small", ` ${task.objective}`), list(task.acceptance_criteria));
+        return [name, task.depends_on.join(", ") || "없음", task.allowed_paths.join(", "), list(task.checks.map((argv) => argv.join(" "))),
+          `${task.role}: ${task.ai.join(" → ")}${task.reviewers.length ? ` / 검토 ${task.reviewers.join(", ")}` : ""}`];
+      })));
+      box.append(make("p", `계획 작성: ${item.plan_by === "person" ? "사람" : item.plan_by}. 묶음의 허용 경로: ${item.allowed_paths.join(", ")}${item.forbidden_paths.length ? `, 금지 경로: ${item.forbidden_paths.join(", ")}` : ""}`), wrap,
+        make("p", "마지막에 한 번 더 돌릴 검사"), list(item.final_checks.map((argv) => argv.join(" "))));
+      if (item.assurance !== "fast") box.append(make("p", item.whole_reviewers.length ? `전체 검토를 맡을 수 있는 AI: ${item.whole_reviewers.join(", ")}` : "작성하지 않는 AI가 남지 않으면 전체 검토 없이 끝날 수 있습니다", "muted"));
+      if (item.cancels.length) box.append(make("p", `승인하면 취소되는 Task: ${item.cancels.join(", ")}`, "advice"));
+    }
+    if (item.tasks.length) {
+      const wrap = make("div", null, "table-wrap");
+      wrap.append(table(["Task", "상태", "작성", "테스트", "검토", "커밋"], item.tasks.map((task) => [task.task, `${say("state", task.state)}${task.reason ? `: ${say("reason", task.reason)}` : ""}`,
+        `${task.authors.join(", ") || "없음"} (${task.attempt}회)`, task.tests_passed ? "통과" : "없음", task.review ? `${say("check", task.review)}${task.findings.length ? `, 지적 ${task.findings.length}건` : ""}` : "없음", task.commit ? task.commit.slice(0, 10) : "없음"])));
+      box.append(wrap);
+      const open = item.tasks.flatMap((task) => task.review === "passed" ? [] : task.findings.map((f) => `${task.task}: ${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`));
+      if (open.length) box.append(make("p", "Task 검토에서 남은 지적"), list(open));
+    }
+    if (item.final) {
+      box.append(make("p", `마지막 검사: ${say("check", item.final.status)}${item.final.reason ? ` (${say("reason", item.final.reason)})` : ""}`), list(item.final.checks.map(checked)));
+      if (item.final.output) box.append(make("pre", item.final.output));
+      const review = item.final.review;
+      if (review) box.append(make("p", review.reason === "no_independent_reviewer" ? "전체 검토 없음: 작성하지 않은 AI가 남지 않았습니다" : `전체 검토: ${say("check", review.status)}${review.reviewer_provider ? `, ${review.reviewer_provider}` : ""}${review.reason ? ` (${say("reason", review.reason)})` : ""}`),
+        list((review.findings || []).map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`)));
+    }
+    if (decide) box.append(answers(item, { group: item.group }));
+    return box;
+  }
+
   function committed(commit) {
     if (commit.status === "committed") return `${commit.branch} 브랜치에 커밋됨`;
     return commit.status === "blocked" ? `커밋하지 못함 (${commit.error}), 변경은 작업 폴더에 있음` : "커밋할 변경 없음";
@@ -192,8 +248,12 @@
       const data = await request("api/state");
       if (armed) return;
       place("by").textContent = data.by;
-      fill("inbox", [...data.pending.map(pendingTask), ...data.pending_experiments.map(pendingExperiment)], "지금 결정할 일이 없습니다.");
-      const rows = data.tasks.length ? [table(["Task", "상태", "강도", "공급자", "확인", "토큰"], data.tasks.map(taskRow))] : [];
+      fill("inbox", [...data.pending.map(pendingTask), ...data.pending_experiments.map(pendingExperiment), ...data.groups.filter((item) => item.reason).map((item) => groupBox(item, true))], "지금 결정할 일이 없습니다.");
+      const quiet_groups = data.groups.filter((item) => !item.reason);
+      place("groups-section").hidden = !quiet_groups.length;
+      fill("groups", quiet_groups.map((item) => groupBox(item, false)), "");
+      const collected = new Set(data.groups.filter((item) => item.status !== "completed").flatMap((item) => item.tasks).filter((task) => task.state === "COLLECTED").map((task) => task.task));
+      const rows = data.tasks.length ? [table(["Task", "상태", "강도", "공급자", "확인", "토큰"], data.tasks.map((task) => taskRow(collected.has(task.task) ? { ...task, state: "COLLECTED" } : task)))] : [];
       if (data.tasks_hidden) rows.push(make("p", `${data.tasks_hidden}개는 표시하지 않았습니다.`, "muted"));
       fill("tasks", rows, "등록된 Task가 없습니다.");
       fill("experiments", data.experiments.map(experiment), "등록된 실험이 없습니다.");

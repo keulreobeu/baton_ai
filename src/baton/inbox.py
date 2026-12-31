@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import assurance
+from . import assurance, group as groups
 from .contracts import HarnessError, digest, identifier
 from .isolation import process_alive, snapshot
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question
@@ -21,6 +21,8 @@ ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 
            "retry": "남은 실행 횟수 안에서 AI가 다시 실행",
            "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
            "answer": "작성 AI의 질문에 글로 답하고 이어서 실행",
+           "restart": "이 Task의 변경을 버리고 묶음 브랜치의 최신 상태에서 다시 작성",
+           "collect": "검토 지적이 남은 채로 묶음 브랜치에 모음",
            "cancel": "이 Task를 취소"}
 _STOPPED = {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL", "WAITING_FOR_PROVIDER", "FAILED", "BLOCKED", "INTERRUPTED",
             "RETRYING", "QUOTA_EXHAUSTED"}  # the last two without a lease: the process ended between two steps
@@ -35,9 +37,15 @@ def _exhausted(row):
     return row["attempt"] >= attempt_limit(execution, row["result"]) or row["elapsed"] >= execution["total_timeout_seconds"]
 
 
-def _options(row, direct=False, unverified=None):
+def _options(row, direct=False, unverified=None, group=None):
     """(answers that can be given, {answer: why it cannot})"""
     state, result = row["state"], row["result"]
+    if group and not row["lease"] and not open_question(result):
+        answers, refused = groups.options(row, group)
+        if state != "REVIEW_REQUIRED":
+            plain, why = _options(row)
+            answers, refused = [*plain[:-1], *answers], {**why, **refused}
+        return answers, refused
     if row["task"]["execution"].get("runtime") == "orca":
         return [], {"all": "orca_runtime_commands_required"}
     if row["lease"]:
@@ -76,7 +84,17 @@ def _stuck(store, row):
     return "execution_budget_exhausted" if _exhausted(row) else None
 
 
-def _pending(store, row):
+def _group(store, row):
+    name = row["task"]["execution"].get("group")
+    return groups.get(store, name) if name else None
+
+
+def _pending(store, row): return waits(store, row, _group(store, row))
+
+
+def waits(store, row, group=None):
+    """Whether a person has to decide about this Task. One of a group is often the group's matter."""
+    if group and groups.quiet(row, group): return False
     if row["lease"]:  # only a local worker that no longer exists
         return row["task"]["execution"].get("runtime") != "orca" and not process_alive(row["pid"])
     if open_question(row["result"]) and row["state"] not in TERMINAL: return True  # also after a pause that came at the same moment
@@ -89,25 +107,26 @@ def _pending(store, row):
     return not waiting or _overdue(row)
 
 
-def _reason(store, row):
-    return ("worker_stopped" if row["lease"] else "author_question" if open_question(row["result"]) else "quota_wait_expired" if _overdue(row) else
+def _reason(store, row, group=None):
+    return (groups.held(row, group) if group and row["state"] == "REVIEW_REQUIRED" and not row["lease"] else
+            "worker_stopped" if row["lease"] else "author_question" if open_question(row["result"]) else "quota_wait_expired" if _overdue(row) else
             _stuck(store, row) if row["state"] == "READY" else
             "review_required" if row["state"] == "REVIEW_REQUIRED" else row["result"].get("reason") or row["state"].lower())
 
 
 def _describe(store, row):
-    result = row["result"]
+    result, group = row["result"], _group(store, row)
     try:
         files = snapshot(Path(row["worktree"]), base=result.get("base_commit") or "HEAD") if row["worktree"] else {}
     except (HarnessError, OSError):
         files = None
     review, wait, clean = result.get("auto_review"), result.get("quota_wait"), result.get("clean_check")
-    direct = assurance.direct(store.root, row)
+    direct = not group and assurance.direct(store.root, row)
     unverified = assurance.unverified(store.root, row) if direct else None
-    answers, refused = _options(row, direct, unverified)
+    answers, refused = _options(row, direct, unverified, group)
     step = (assurance.repeat(store.root, row) if unverified and refused.get("approve") == unverified or store.validation_interrupted(row) else
-            assurance.next_step(row["task"], result) if refused.get("approve") == assurance.gap(row["task"], result) else None)
-    return {"task": row["id"], "state": row["state"], "reason": _reason(store, row),
+            assurance.next_step(row["task"], result) if (assurance.gap(row["task"], result) if group else refused.get("approve") == assurance.gap(row["task"], result)) else None)
+    return {"task": row["id"], "state": row["state"], "reason": _reason(store, row, group), "group": group and group["id"],
             "requested": row["control"],  # a pause or cancel nobody has carried out yet
             "objective": row["task"]["objective"],
             "attempt": row["attempt"], "max_attempts": attempt_limit(row["task"]["execution"], result),
@@ -140,7 +159,7 @@ def pending(store):
 def waiting(store):
     """NOTIFY-001: the same Tasks as `pending`, without reading their files."""
     rows = [store.get(item["id"]) for item in store.tasks()]
-    return [{"task": row["id"], "state": row["state"], "reason": _reason(store, row), "attempt": row["attempt"]}
+    return [{"task": row["id"], "state": row["state"], "reason": _reason(store, row, _group(store, row)), "attempt": row["attempt"]}
             for row in rows if _pending(store, row)]
 
 
@@ -163,18 +182,27 @@ def answer(store, task, choice, token, by, text=None):
         return store.approve(task, by, decision=decision)
     if choice == "answer":
         return store.answer_question(task, text, by=by, decision=decision)
+    if choice == "restart":
+        from .group_run import restart
+        return restart(store, task, decision)
+    if choice == "collect": return groups.collect_anyway(store, task, decision)
+    if choice == "retry" and row["state"] == "REVIEW_REQUIRED": return groups.try_again(store, task, decision)
     if choice == "cancel":
         return store.control(task, "cancel", decision=decision)
     return store.ready(task, recover=choice == "recover", decision=decision)
 
 
-def respond(store, experiments, *, task=None, experiment=None, choice, token, by, text=None):
+def respond(store, experiments, *, task=None, experiment=None, group=None, choice, token, by, text=None):
     """One answer from the command or the screen, with the same rules: never a merge or push."""
     from . import rd
     if experiment:
         if text is not None: raise HarnessError("answer_text_not_expected")
         row = rd.answer(experiments, experiment, choice, token, by)
         return {"experiment": experiment, "answer": choice, "state": row["status"], "draft": row["result"].get("draft")}
+    if group:
+        if text is not None: raise HarnessError("answer_text_not_expected")
+        row = groups.answer(store, group, choice, token, by)
+        return {"group": group, "answer": choice, "state": row["status"], "branch": groups.branch(group) if row["result"]["base"] else None}
     if choice == "approve":
         # As `approve`: a local commit when auto-commit is on.
         from .autocommit import auto_commit_task

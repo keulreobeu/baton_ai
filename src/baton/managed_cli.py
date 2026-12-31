@@ -91,8 +91,17 @@ _HELP = {
     "evidence": "Record the evidence that a Task needs before approval.",
     "evidence record": "Check and store a candidate, review or integration record from a request file.",
     "autocommit": "Show or change automatic local commits, or commit one completed Task; never pushes.",
+    "group": "Split one goal into several Tasks that run side by side and are approved together.",
+    "group create": "Register a group from a request file; with a list of Tasks no lead AI is asked. Its plan then waits in the inbox.",
+    "group list": "List the groups with their Tasks and what they wait for.",
+    "group show": "Show one group with its plan, Tasks, checks and branch.",
+    "group plan": "Put your own list of Tasks forward instead of the present plan, or for what is left; it needs approval in the inbox.",
+    "group pause": "Start nothing new in a group and stop its running Tasks.",
+    "group resume": "Go on with a paused group; finished Tasks are not run again.",
+    "group cancel": "Cancel every unfinished Task of a group for good; its branch stays.",
     "worker": "Keep starting the AI on ready Tasks outside Orca and on ready experiments; --once makes one pass "
-              "over all ready Tasks, Orca included, and at most one step of one experiment.",
+              "over all ready Tasks, Orca included, and at most one step of one experiment. "
+              "It then ends with 3 if a Task it started was blocked, failed or was stopped.",
 }
 
 
@@ -105,6 +114,18 @@ def _print_error(result):
     except UnicodeEncodeError:
         text = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
     print(text)
+
+
+_STOPPED = {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}
+
+
+def _stopped(before, after):
+    """Whether a Task that was started between two lists of `store.tasks()` ended without a result, as `run` tells by its exit code."""
+    old = {row["id"]: (row["state"], row["attempt"]) for row in before}
+    def started(row):
+        state, attempt = old.get(row["id"], ("READY", 0))
+        return state == "READY" or row["attempt"] > attempt  # a Task of a removed AI is stopped without counting a try
+    return any(row["state"] in _STOPPED and started(row) for row in after)
 
 
 def main(argv=None, *, workspace=None):
@@ -171,6 +192,8 @@ def main(argv=None, *, workspace=None):
                            help="V1 in_progress (it says how many slow tests it left out) or V2 checkpoint feedback, or the final V3 validation; "
                                 "in_progress/checkpoint never complete the Task. In BATON's own repository "
                                 "a passed checkpoint is enough to approve a small change.")
+            s.add_argument("--review", action="store_true",
+                           help="With checkpoint, also ask for the cross review (and in strict the clean check) that these files lack. This may call the reviewing AI.")
     sub.add_parser("providers", help=_HELP["providers"])
     rd = sub.add_parser("rd", help="Bounded experiments on one metric").add_subparsers(dest="rd_command", required=True)
     s = rd.add_parser("start", help="Register an experiment; a worker or `rd run` carries it out"); s.add_argument("--request", required=True)
@@ -178,14 +201,21 @@ def main(argv=None, *, workspace=None):
     for name in ("show", "run", "pause", "resume", "stop"):
         s = rd.add_parser(name, help=_HELP["rd " + name]); s.add_argument("--experiment", required=True)
         if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
+    groups = sub.add_parser("group", help=_HELP["group"]).add_subparsers(dest="group_command", required=True)
+    s = groups.add_parser("create", help=_HELP["group create"]); s.add_argument("--request", required=True)
+    groups.add_parser("list", help=_HELP["group list"])
+    for name in ("show", "plan", "pause", "resume", "cancel"):
+        s = groups.add_parser(name, help=_HELP["group " + name]); s.add_argument("--group", required=True)
+        if name == "plan": s.add_argument("--request", required=True, help="A JSON file with {\"tasks\": [...]}.")
     s = sub.add_parser("assurance", help="Raise how strictly a Task is checked; then run `validate`")
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
     s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
-    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment")
-    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop"))
+    target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment"); target.add_argument("--group")
+    s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop",
+                                              "accept_plan", "replan", "restart", "collect", "raise_limit"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
     s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")
@@ -326,10 +356,12 @@ def main(argv=None, *, workspace=None):
             result = store.create(submitted)
         elif args.command == "plan":
             from .managed import validate
+            from .isolation import check_context
             from .planning import build_plan
             values = read_json(args.request)
             safe(values)
             tasks = [validate(t, root, for_registration=True) for t in values["tasks"]]
+            for task in tasks: check_context(task, root)
             result = {"objective": values["objective"], "order": build_plan(tasks), "tasks": tasks, "registered": False}
         elif args.command == "routing":
             from .ladder import report
@@ -337,15 +369,17 @@ def main(argv=None, *, workspace=None):
         elif args.command in {"tasks", "status"}:
             result = store.get(args.task) if args.task else store.tasks(args.state)
         elif args.command == "inbox":
-            from . import inbox, rd
+            from . import group, inbox, rd
             experiments = rd.Experiments(store)
             if args.answer:
-                if not ((args.task or args.experiment) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
-                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, choice=args.answer, token=args.token, by=args.by, text=args.text)
+                if not ((args.task or args.experiment or args.group) and args.token and args.by): raise HarnessError("inbox_answer_requires_task_token_by")
+                result = inbox.respond(store, experiments, task=args.task, experiment=args.experiment, group=args.group, choice=args.answer, token=args.token, by=args.by, text=args.text)
             else:
                 if args.token or args.by or args.text is not None: raise HarnessError("inbox_answer_required")
-                result = {"pending": [] if args.experiment else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
-                          "experiments": [] if args.task else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])]}
+                result = {"pending": [] if args.experiment or args.group else [i for i in inbox.pending(store) if args.task in (None, i["task"])],
+                          "experiments": [] if args.task or args.group else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])],
+                          **({"groups": [] if args.task or args.experiment else [i for i in group.pending(store) if args.group in (None, i["group"])]}
+                             if args.group or group.names(store) else {})}
         elif args.command == "rd":
             from . import rd
             experiments = rd.Experiments(store)
@@ -358,6 +392,17 @@ def main(argv=None, *, workspace=None):
                 row = experiments.get(args.experiment)
                 result = {**rd.describe(row), "experiments": row["nodes"]}
             else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
+        elif args.command == "group":
+            from . import group
+            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request))["id"])
+            elif args.group_command == "list": result = [group.describe(store, name) for name in group.names(store)]
+            else:
+                if args.group_command == "plan":
+                    request = read_json(args.request)
+                    if not isinstance(request, dict) or set(request) != {"tasks"}: raise HarnessError("plan_not_a_list")
+                    group.propose(store, args.group, request["tasks"])
+                elif args.group_command != "show": group.control(store, args.group, args.group_command)
+                result = group.describe(store, args.group)
         elif args.command == "providers": result = {k: v.availability() for k, v in providers.items()}
         elif args.command == "autocommit":
             if args.task:
@@ -373,12 +418,15 @@ def main(argv=None, *, workspace=None):
         elif args.command == "run":
             with notify.watching(store): result = runner.run(args.task)
         elif args.command == "worker":
+            before = store.tasks()
             with notify.watching(store):
                 if args.parallel == 1: result = runner.worker(once=args.once)
                 else:
                     from .parallel import work
                     options = ["--state-dir", args.state_dir, *(["--codex-bin", args.codex_bin] if args.codex_bin else [])]
                     result = work(runner, args.parallel, once=args.once, options=options)
+            print(encode(result))
+            return 3 if _stopped(before, result) else 0
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
             if store.get(args.task)["task"]["execution"].get("runtime") == "orca":
@@ -402,20 +450,25 @@ def main(argv=None, *, workspace=None):
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate":
             from .orchestrator import deferred_tests
-            result = runner.verify(args.task, base_sha=args.base, stage=args.stage)
+            result = runner.verify(args.task, base_sha=args.base, stage=args.stage, review=args.review)
             left = deferred_tests(result["result"].get("validation"))
             if left: result = {**result, "not_run": {"tests": left, "next": "validate --stage checkpoint"}}
+            elif args.stage == "checkpoint" and result["state"] == "REVIEW_REQUIRED":
+                from .assurance import next_step
+                if next_step(store.get(args.task)["task"], result["result"]) == "validate":
+                    result = {**result, "review_missing": {"next": "validate --stage checkpoint --review"}}
         if getattr(args, "table", False):
             from .observability import task_table
             print(task_table([result] if args.task else result))
         else: print(encode(result))
-        if isinstance(result, dict) and result.get("state") in {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}: return 3
+        if isinstance(result, dict) and result.get("state") in _STOPPED: return 3
         return 0
     except HarnessError as exc:
         from .routing import RouteBlocked
         result = {"status": "error", "error": str(exc)}
         if isinstance(exc, RouteBlocked):
             result["eligible_replacements"] = exc.eligible_replacements
+        if getattr(exc, "where", None): result["where"] = exc.where
         if args.command in {"create", "new-task"}:
             from .planning import request_field
             field = request_field(str(exc), submitted)

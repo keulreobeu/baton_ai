@@ -13,6 +13,7 @@ from baton.managed_cli import main
 COMMANDS = {
     (): ("status", "tasks", "new-task", "create", "plan", "run", "report", "pause", "cancel", "resume", "retry",
          "approve", "provider", "priority", "validate", "providers", "runtime", "evidence", "autocommit", "worker"),
+    ("group",): ("create", "list", "show", "plan", "pause", "resume", "cancel"),
     ("rd",): ("start", "list", "show", "run", "pause", "resume", "stop"),
     ("runtime",): ("doctor", "ingest", "review", "reconcile"),
     ("routing",): ("show", "preview", "report"),

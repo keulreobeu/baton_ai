@@ -17,8 +17,9 @@ from threading import Event
 from .contracts import HarnessError, safe, digest, encode
 from .isolation import check_scope, git, pack_context, prepare_worktree, repository_lock, snapshot
 from .execution import RunRequest
+from .group import earlier_note, spend
 from . import ladder as steps
-from .managed import ACTIVE, ManagedStore
+from .managed import ACTIVE, NOT_NOW, ManagedStore
 from .providers import PROVIDERS, REFUSED, check_provider
 
 
@@ -501,7 +502,7 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
             before = snapshot(tree); check_scope(task, before)
-            packed = pack_context(task, tree, row["result"].get("validation"), keys=True)
+            packed = pack_context(task, tree, row["result"].get("validation"), keys=True) + earlier_note(self.store, task)
             from . import author_report, knowledge_use
             plain, used, given = packed, None, False
             if task["execution"].get("knowledge"):
@@ -626,6 +627,8 @@ class Orchestrator:
                     if used.get("topic"): raise HarnessError("context_too_large")  # a cleanup never goes on with part of its notes
                     packed, used = plain, {**used, "items": used["items"] if given else [], "dropped": "no_room"}  # findings or a handover need the room; the notes are only reference
                     self.store.update(task_id, lease, "RUNNING", result={"knowledge": used})
+                if task["execution"].get("group") and not spend(self.store, task["execution"]["group"]):
+                    return self.finish(task_id, lease, "BLOCKED", reason="group_run_limit", changed_files=before)
                 invocation = self.store.observe(task_id, "invocation", metrics, provider_name, purpose) if metrics else None
                 row["result"]["retry_cause"] = None  # Consumed; immutable prior events retain the cause.
                 if invocation:
@@ -801,7 +804,28 @@ class Orchestrator:
         `changes_requested` asks for a fix. Every other status ends the loop and leaves the
         result to a person: `passed`, `unresolved` (fix limit) or `stopped` with its reason.
         """
-        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, eligible, manifest_hash, prompt_problem, readable, review_copy, review_material
+        from .auto_review import eligible
+        def save(record):
+            if stop() not in {"pause", "cancel"}:
+                due = {"ladder_due": steps.review_failure(record["findings"])}
+                try:
+                    self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
+                        due if record["status"] == "changes_requested" and "ladder" in task["execution"] else {})})
+                except HarnessError as exc:
+                    if str(exc) != "control_requested": raise  # a pause or cancel just now: the caller stops next
+        entries = [(entry, task, position) for position, entry in enumerate(task["execution"]["review_providers"])
+                   if entry in eligible(task["execution"]["review_providers"], authors)]
+        group = task["execution"].get("group")
+        return self.review_round(task_id, task, entries, tree, base, manifest, checks, authors, previous, stop, metrics, remaining, save,
+                                 (lambda: spend(self.store, group)) if group else lambda: True)
+
+    def review_round(self, key, task, entries, tree, base, manifest, checks, authors, previous, stop, metrics, remaining, save, count):
+        """One round by the first of `entries` that can review: (reviewer, the Task it was registered for, its position there).
+
+        `save(record)` stores the outcome and `count()` says whether one more AI run is allowed.
+        """
+        task_id = key
+        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, manifest_hash, prompt_problem, readable, review_copy, review_material
         previous = previous if isinstance(previous, dict) else {}
         history = list(previous.get("history", []))
         fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
@@ -811,13 +835,7 @@ class Orchestrator:
             record = {"status": status, "reason": reason, "fixes": fixes, "manifest_hash": identity,
                       "reviewer_provider": entry and entry["provider"], "reviewer_model": entry and entry.get("model"),
                       "author_providers": list(authors), "findings": list(findings), "history": history[-20:]}
-            if stop() not in {"pause", "cancel"}:
-                due = {"ladder_due": steps.review_failure(findings)}
-                try:
-                    self.store.update(task_id, lease, "VALIDATING", result={"auto_review": record, **(
-                        due if status == "changes_requested" and "ladder" in task["execution"] else {})})
-                except HarnessError as exc:
-                    if str(exc) != "control_requested": raise  # a pause or cancel just now: the caller stops next
+            save(record)
             return record
 
         if previous.get("status") == "changes_requested" and previous.get("manifest_hash") == identity:
@@ -826,7 +844,7 @@ class Orchestrator:
             return settle("stopped", "validation_not_run")
         if not manifest:
             return settle("stopped", "no_changes_to_review")
-        for entry in eligible(task["execution"]["review_providers"], authors):
+        for entry, registered, position in entries:
             name = entry["provider"]
             if (reason := stop()): return settle("stopped", reason)
             note = lambda outcome: history.append({"round": fixes, "provider": name, "outcome": outcome})
@@ -838,9 +856,9 @@ class Orchestrator:
                 note("not_installed"); continue
             def unsupported():
                 """Why this registered reviewer may no longer run, or None."""
-                if "ladder" not in task["execution"]: return None
+                if "ladder" not in registered["execution"]: return None
                 from .routing import check_local
-                try: check_local(self.store.root, task["execution"], "reviewer", task["execution"]["review_providers"].index(entry))
+                try: check_local(self.store.root, registered["execution"], "reviewer", position)
                 except HarnessError as exc: return str(exc)
             if reason := unsupported():
                 note(reason); return settle("stopped", reason, entry)
@@ -858,6 +876,8 @@ class Orchestrator:
                     return None
                 if problem := unsupported():  # the copy and the checks above took time
                     ended = (problem, problem, False); return None
+                if not count():
+                    ended = ("group_run_limit", "group_run_limit", False); return None
                 invocation = self.store.observe(task_id, "invocation", metrics, name, "review") if metrics else None
                 record_usage = (lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)) if invocation else None
                 request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
@@ -1379,18 +1399,20 @@ class Orchestrator:
         }
         self.store.observe(task["task_id"], "record_ci_validation", observation)
 
-    def verify(self, task_id, *, base_sha=None, stage="task_complete"):
-        if stage not in {"in_progress", "checkpoint", "task_complete"}:  # CI-VTIER-001 AC-05
+    def verify(self, task_id, *, base_sha=None, stage="task_complete", review=False):
+        """`review` asks a checkpoint for the missing review and clean check too, as the full validation always does."""
+        if stage not in {"in_progress", "checkpoint", "task_complete"} or review and stage == "in_progress":  # CI-VTIER-001 AC-05
             raise HarnessError("invalid_validation_stage")
         from .runtime import execution_lock
         row = self.store.get(task_id)
+        if review and row["task"]["execution"].get("assurance") not in {"standard", "strict"}: raise HarnessError("review_requires_assurance")
         if row["lease"] and not self.store.validation_interrupted(row): raise HarnessError("worker_busy")
         with execution_lock(self.store.root, "task", task_id):
             target = Path(row["worktree"]) if row["worktree"] else self.store.directory / "worktrees" / task_id
             with execution_lock(self.store.root, "worktree", target.resolve()):
                 if base_sha is not None:
                     self._adopt_base(task_id, base_sha)
-                return self._verify(task_id, stage=stage)
+                return self._verify(task_id, stage=stage, review=review)
 
     def _adopt_base(self, task_id, base_sha):
         """Accept a Git-owner-prepared source; never checkout/rebase/reset here."""
@@ -1433,7 +1455,7 @@ class Orchestrator:
             c.execute("UPDATE managed_tasks SET state='FAILED',result=? WHERE id=?", (encode(result), task_id))
             self.store.event(c, task_id, "base_adopted", {"base_sha": base_sha, "previous_base": row["result"].get("base_commit")})
 
-    def _verify(self, task_id, *, stage="task_complete"):
+    def _verify(self, task_id, *, stage="task_complete", review=False):
         row = self.store.claim(task_id, validation_only=True)
         lease, task = row["lease"], row["task"]
         started = time.monotonic()
@@ -1473,7 +1495,7 @@ class Orchestrator:
                 opened = row["result"].get("ladder_due")
                 due = {"ladder_due": failure, **({"last_failure": opened} if passed and opened else {})}
                 if passed: self.store.update(task_id, lease, "VALIDATING", result=due); due = {}
-            if passed and stage == "task_complete":
+            if passed and (review or stage == "task_complete"):
                 done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
                                     lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
                 if done: return done
@@ -1503,11 +1525,11 @@ class Orchestrator:
         try:
             self.run(task_id)
         except HarnessError as exc:
-            if str(exc) not in {"worker_busy", "dependency_not_completed", "dependency_not_merged", "unknown_task", "execution_budget_exhausted", "task_not_ready",
-                                "orca_concurrency_limit", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            if str(exc) not in NOT_NOW | {"dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
 
     def worker(self, *, once=False, poll_seconds=2):
-        from .quota_wait import resume_due, still_valid
+        from .group_run import advance, due
+        from .quota_wait import postponed, resume_due, still_valid
         from .rd import Experiments, run_ready
         experiments = Experiments(self.store)
         while True:
@@ -1516,8 +1538,11 @@ class Orchestrator:
             for task in self.store.tasks("READY"):
                 if not once and self.store.get(task["id"])["task"]["execution"].get("runtime") == "orca":
                     continue  # Delegated tasks are advanced by coordinator notifications, not this polling daemon.
-                if not still_valid(self.store, task["id"]): continue
+                if not still_valid(self.store, task["id"]) or postponed(self.store, task["id"]): continue
                 self.run_if_possible(task["id"])
             run_ready(experiments, self.providers)
+            if due(self.store):
+                together = Orchestrator(self.store, self.providers, queue_checks=True)
+                while advance(together) and once: pass
             if once: return self.store.tasks()
             time.sleep(poll_seconds)

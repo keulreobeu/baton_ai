@@ -19,7 +19,7 @@ evidence = "docs/tasks/TASK-V3-SPLIT-001.md"
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
 ```
 
-착수 base는 `e4c5059`이다. 사용자가 2026-12-31 10:01 KST에 아래 측정을 보고 main 병합을 승인했다.
+착수 base는 `e4c5059`이다. 사용자가 2026-12-31 10:01 KST에 아래 측정을 보고 이 방식을 쓰기로 했다. 10:03 KST에 V1과 V3는 빼고 병합하라고 해서 main 병합은 다시 확인한 뒤에 한다.
 
 ## Route
 

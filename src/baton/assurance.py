@@ -106,7 +106,7 @@ def unverified(root, row):
 def repeat(root, row):
     """Which validation to ask for again: the related tests where they are enough to approve, else the full one.
 
-    Only the full one can also ask for a missing review or clean check.
+    A missing review or clean check comes with the full one, or with `checkpoint --review`.
     """
     from .orchestrator import baton_development_root
     return "checkpoint" if baton_development_root(root) is True and direct(root, row) and not gap(row["task"], row["result"]) else "validate"

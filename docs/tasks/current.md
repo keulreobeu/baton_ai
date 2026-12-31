@@ -2,25 +2,39 @@
 
 ## 전체 테스트 나눠 돌리기
 
-[TASK-V3-SPLIT-001](TASK-V3-SPLIT-001.md) in_progress. 전체 테스트를 기계와 프로세스에 나눠 15분 안에 끝낸다. 사용자가 측정 결과를 보고 병합을 승인했다.
+[TASK-V3-SPLIT-001](TASK-V3-SPLIT-001.md) in_progress. 전체 테스트를 기계와 프로세스에 나눠 15분 안에 끝낸다. 구현과 CI를 마쳤고 main 병합은 사용자의 확인을 기다린다.
+
+## 로컬 웹 라운지
+
+[TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 예전 설계가 독립 검토를 통과하지 못해 다시 설계한다. Windows 회귀와 사용자 승인이 남았다.
 
 ## 동시 실행
 
-[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). 총괄 AI가 나누는 묶음(P2~P5)은 다음 단계다. Windows CI와 PC 확인이 남았다.
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
+
+[TASK-PARALLEL-002](TASK-PARALLEL-002.md) in_progress. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 독립 검토와 Windows CI를 통과했다. 가짜 AI로만 시험했고 첫 실제 실행이 남았다.
 
 ## BATON으로 해 보는 작은 작업 10건
 
-[TASK-REALWORK-001](TASK-REALWORK-001.md) in_progress. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적는다.
+[TASK-REALWORK-001](TASK-REALWORK-001.md) verified. 작은 개선을 BATON 자신에게 맡겨 걸린 시간과 불편한 점을 적었다. PR 44로 병합했다.
 
-7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고친다.
+7번과 8번은 파일 범위가 달라 [TASK-REALWORK-002](TASK-REALWORK-002.md)에서 따로 고쳤다(verified).
+
+## 실제 작업에서 나온 불편 고치기
+
+[TASK-REALWORK-003](TASK-REALWORK-003.md) in_progress. 실행할 수 없는 요청을 등록할 때 거절하고, 관련 테스트만으로 교차 검토를 다시 받고, worker가 막힌 작업을 종료 코드로 알린다. Windows CI가 남았다.
+
+## AI 자동 선택의 첫 실제 작업
+
+[TASK-SELECT-RUN-001](TASK-SELECT-RUN-001.md) in_progress. 배정표의 단계로 고른 AI에게 작은 단위 테스트 하나를 맡긴다.
 
 ## API 보관함 일원화
 
-[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀를 통과했고, 사용자 PC의 실제 보관함 확인이 남았다.
+[TASK-VAULT-001](TASK-VAULT-001.md) in_progress. GMS 유료 실행을 없애 모든 키를 똑같이 보관하고, 등록된 키의 이름만 에이전트에게 알린다. Windows 전체 회귀와 사용자 PC의 실제 보관함 확인을 마쳤고, 건너뛸 수 있는 시험 때문에 verified로 올리지 못했다.
 
 ## 위키 공유 메모리
 
-[TASK-WIKIMEM-001](TASK-WIKIMEM-001.md) in_progress. 작업에 지식을 넣고 메모를 돌려받으며, 메모와 요약 초안을 사람이 승인하면 위키에 올린다. 저장소 문서 원본도 검색된다. 목표, 구조, 주요 결정, SDD 절차의 요약 4개를 올렸다. Windows CI가 남았다.
+[TASK-WIKIMEM-001](TASK-WIKIMEM-001.md) in_progress. 작업에 지식을 넣고 메모를 돌려받으며, 메모와 요약 초안을 사람이 승인하면 위키에 올린다. 저장소 문서 원본도 검색된다. Windows CI를 통과해 PR 37로 병합했다. 실제 AI 작업에서의 확인이 남았다.
 
 ## 교체 규격
 
@@ -28,7 +42,7 @@
 
 ## AI 자동 선택
 
-[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). 구현했고 독립 검토와 Windows CI, 첫 실제 실행이 남았다.
+[TASK-SELECT-001](TASK-SELECT-001.md) in_progress. 배정표에서 AI와 사고 수준을 고르고 실패 원인에 따라 단계를 올린다(A1~A4). PR 41로 병합했다. 첫 실제 실행은 위의 TASK-SELECT-RUN-001에 있다.
 
 ## 승인함 알림
 
@@ -40,7 +54,7 @@
 
 ## 자동 교차 검토
 
-[TASK-REVIEW-001](TASK-REVIEW-001.md) in_progress. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 첫 실제 교차 검토를 통과했다.
+[TASK-REVIEW-001](TASK-REVIEW-001.md) verified. 작성에 참여하지 않은 공급자가 읽기 전용으로 검토하고 수정은 최대 2회 왕복한다. Windows CI와 실제 교차 검토, 지적을 고치는 왕복을 통과했다.
 
 ## 한도 대기와 재개, 승인함
 
@@ -56,7 +70,7 @@
 
 ## 구현 전 문서 검토 상한과 V1 나눠 돌리기
 
-[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) in_progress. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고 느린 git 테스트는 검토 전에 대표 14개만 돌린다(나머지는 승인 전). PC에서 V1이 2분 29초~3분 28초로 5분 안에 들어왔고 Windows CI 확인이 남았다.
+[TASK-VERIFY-LITE-001](TASK-VERIFY-LITE-001.md) verified. 구현 전 문서 검토를 2회로 제한하고 V1 테스트를 최대 4개 묶음으로 동시에 돌린다. PC에서 5분을 넘어 반복되는 git 호출을 없앴고 느린 git 테스트는 검토 전에 대표 14개만 돌린다(나머지는 승인 전). PC에서 V1이 2분 29초~3분 28초로 5분 안에 들어왔고 Windows CI를 통과해 main에 병합했다.
 
 ## 다음 Task 모델 라우팅
 
