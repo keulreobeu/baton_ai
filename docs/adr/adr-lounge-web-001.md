@@ -49,7 +49,7 @@ command_task = "docs/tasks/task-lounge-web-g0-command-001.md"
 
 한 사용자의 실행기·서버·종료 명령은 같은 버전으로 운용한다. 버전 교체 시 이전 설치에서 정상 종료를 확인한 후 새 설치에서 시작한다. 두 버전의 실행이 겹칠 때의 입장은 지원 범위 밖이며, 살아 있는 기존 소유자를 자동 종료하거나 그 잠금을 넘겨받지 않는다.
 
-실행기 `baton lounge`는 단명 프로세스다. 서버는 숨은 내부 인자 `baton lounge --serve`로 시작한 분리 `pythonw.exe` 프로세스다. 잠금은 둘이며 둘 다 `runtime.execution_lock`과 같은 OS 바이트 범위 잠금이다.
+실행기 `baton lounge`는 단명 프로세스다. 서버는 숨은 내부 인자 `baton lounge --serve`로 시작한 분리 프로세스다. 2026-12-31부터 `pythonw.exe`가 아니라 같은 폴더의 `python.exe`를 보이지 않는 콘솔(`CREATE_NO_WINDOW`)로 시작한다. 콘솔이 없는 서버가 Git 같은 명령을 부르면 그때마다 CMD 창이 떴다 사라지기 때문이다. 잠금은 둘이며 둘 다 `runtime.execution_lock`과 같은 OS 바이트 범위 잠금이다.
 
 - `BATON_HOME/lounge/launch.lock`은 실행기끼리 직렬화한다. 획득 대기 상한이 있다. 획득하지 못하면 `lounge_launch_busy`로 끝내고 아무것도 쓰지 않는다.
 - `BATON_HOME/lounge/server.lock`은 서버가 소켓 바인딩 전에 비차단으로 획득하고 수명 내내 보유한다. 획득에 실패한 서버는 바인딩·쓰기 없이 `lounge_already_running`으로 끝난다.

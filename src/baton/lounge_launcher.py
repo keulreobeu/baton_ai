@@ -614,9 +614,10 @@ class HttpServerClient:
 
 
 def server_interpreter(executable: str | None = None) -> str:
+    """``python.exe``, never ``pythonw.exe``: only a console program can hold the hidden console below."""
     path = Path(executable or sys.executable)
-    if os.name == "nt" and path.name.lower() == "python.exe" and (path.parent / "pythonw.exe").is_file():
-        return str(path.parent / "pythonw.exe")
+    if os.name == "nt" and path.name.lower() == "pythonw.exe" and (path.parent / "python.exe").is_file():
+        return str(path.parent / "python.exe")
     return str(path)
 
 
@@ -638,7 +639,9 @@ class ProcessStarter:
         options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        close_fds=True, env=env, cwd=str(Path(argv[0]).parent))
         if os.name == "nt":
-            base = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+            # A console of its own that is never shown.  Git and every other command the server runs
+            # inherit it; with no console at all, each of them would open a window for a moment.
+            base = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
             try:
                 child = subprocess.Popen(argv, creationflags=base | 0x01000000, **options)  # + BREAKAWAY
             except OSError:

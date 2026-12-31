@@ -129,11 +129,42 @@ assert.equal(path.value, "C:\\work");
 await press(async () => ok({path: null}));
 assert.equal(path.value, "C:\\work");
 await press(async () => fail("folder_window_open"));
-assert.ok(nodes.message.textContent.includes("이미 열려"));
+assert.ok(nodes["register-result"].textContent.includes("이미 열려"));
 assert.equal(requests.filter(r => r.path === "/api/browse").length, 0);
 await press(async url => url === "/api/folder" ? fail("folder_window_unavailable") : ok({path: "/home", parent: null, entries: []}));
 assert.equal(nodes["browse-path"].textContent, "/home");
 assert.equal(nodes["browse-open"].disabled, false);
+""")
+
+    def test_folders_are_added_one_after_another_and_the_count_shows(self):
+        self.page(r"""
+const path = nodes["register-path"], result = nodes["register-result"], list = [];
+let status = "created";
+respond = async (url, opts) => {
+  if (url !== "/api/projects") return ok({providers: []});
+  if (opts.method === "POST") {
+    if (status === "created") list.push({name: "p", project_id: "id-" + list.length, path: "/p", state: "active"});
+    return ok({status});
+  }
+  return ok({projects: list, settings: {}});
+};
+const add = async value => { path.value = value; await nodes["register-form"].fire("submit"); await flush(); };
+await add("/one"); await add("/two");
+assert.equal(path.value, "");
+assert.equal(nodes.projects.children.length, 2);
+assert.equal(nodes["projects-title"].textContent, "등록한 프로젝트 2개");
+assert.ok(result.textContent.includes("이어서"));
+status = "existing"; await add("/two");
+assert.ok(result.textContent.includes("이미 등록된"));
+status = "reconnect_suggested"; await add("/moved");
+assert.equal(path.value, "/moved");
+const sent = requests.filter(r => r.body).length;
+await add(" ");
+assert.equal(requests.filter(r => r.body).length, sent);
+respond = async () => ({ok: false, status: 400, json: async () => ({error: "not_git_worktree"})});
+await add("/plain");
+assert.ok(result.textContent.includes("Git 작업 폴더가 아닙니다"));
+assert.equal(path.value, "/plain");
 """)
 
     def test_restored_tab_stops_on_401_headers_and_discards_delayed_bodies(self):
@@ -164,6 +195,7 @@ let release, endBodyReads = 0;
 respond = async path => path === "/api/session/end"
   ? {ok: true, status: 200, json: () => { endBodyReads++; return new Promise(() => {}); }}
   : {ok: true, status: 200, json: () => new Promise(r => release = r)};
+nodes["register-path"].value = "/private";
 const pending = nodes["register-form"].fire("submit");
 await flush();
 nodes["end-session"].fire("click"); await flush();

@@ -98,7 +98,7 @@ revision 8은 revision 7 후보 `0f80733e`의 독립 검토 FAIL(`msg_38f3f6f065
 
 음성: 이미 쓴 입장 토큰, 만료된 입장 토큰, 실행 정보에 없는 nonce는 세션을 만들지 않는다. 모델·설치·네트워크 호출은 0회다.
 
-**서버 PID.** Windows venv의 `Scripts\pythonw.exe`는 기본 인터프리터를 자식으로 띄우는 리디렉터일 수 있다. 그래서 실행기가 `Popen`으로 얻은 PID는 서버 PID가 아닐 수 있다. 서버는 자기 PID(`os.getpid()`), OS가 보고한 실행 이미지 경로, 프로세스 생성 시각을 `instance.json`에 직접 기록한다. 실행기가 얻은 PID는 `launcher_child_pid`라는 진단 값이다. 서버는 이 값을 알 수 없으므로 `instance.json`에 넣지 않고, 실행기가 메모리와 `launcher.log`에만 둔다. 종료·복구는 서버가 기록한 값만 대상으로 한다.
+**서버 PID.** Windows venv의 `Scripts\python.exe`와 `Scripts\pythonw.exe`는 기본 인터프리터를 자식으로 띄우는 리디렉터일 수 있다. 그래서 실행기가 `Popen`으로 얻은 PID는 서버 PID가 아닐 수 있다. 서버는 자기 PID(`os.getpid()`), OS가 보고한 실행 이미지 경로, 프로세스 생성 시각을 `instance.json`에 직접 기록한다. 실행기가 얻은 PID는 `launcher_child_pid`라는 진단 값이다. 서버는 이 값을 알 수 없으므로 `instance.json`에 넣지 않고, 실행기가 메모리와 `launcher.log`에만 둔다. 종료·복구는 서버가 기록한 값만 대상으로 한다.
 
 **판정 1회.** 입장 시 데이터 홈을 확인하고 `launch.lock` 아래에서 AC-13 [호출·상태·효과·표시 행렬](#lounge-command-matrix)의 O01–O09를 적용한다. 대기 상한은 ADR O7의 초기값이며 시험에서는 주입한다.
 
