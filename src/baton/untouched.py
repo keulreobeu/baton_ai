@@ -5,6 +5,7 @@ every file before the AI starts and compares the files themselves afterwards.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import hashlib
 import json
@@ -156,6 +157,16 @@ def _settings(tree):
     return found
 
 
+def _settings_or_none(tree):
+    try: return settings(tree)
+    except HarnessError: return None
+
+
+def _each_settings(trees):
+    """[settings or None] of every tree. At the same time: starting Git is most of the time that this takes on Windows."""
+    with ThreadPoolExecutor(len(trees)) as pool: return list(pool.map(_settings_or_none, trees))
+
+
 HELD = "git_settings_held"
 
 
@@ -210,13 +221,11 @@ def check_repository(store):
 def guarded(store, *trees):
     """Nothing that runs in here may change how Git reads `trees` or the repository; the refusal lasts until a person answers it."""
     check_repository(store)
-    before = {str(tree): settings(tree) for tree in (store.root, *trees)}
+    trees = list(dict.fromkeys(str(tree) for tree in (store.root, *trees)))  # also the main folder: it can have settings of its own
+    before = dict(zip(trees, _each_settings(trees)))
+    before = {tree: settings(tree) if found is None else found for tree, found in before.items()}  # raises the reason
     def check():
-        changed = {}
-        for tree in before:  # also the main folder: it can have settings of its own
-            try: now = settings(tree)
-            except HarnessError: now = {}
-            if now != before[tree]: changed[tree] = now
+        changed = {tree: now or {} for tree, now in zip(trees, _each_settings(trees)) if now is None or now != before[tree]}
         if not changed: return
         def add(places):
             for place, now in changed.items():
