@@ -218,6 +218,8 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--task", required=True); s.add_argument("--value", choices=("standard", "strict"), required=True)
     s = sub.add_parser("git-settings", help="Show which Git settings changed while an AI or a test ran, and accept them")
     s.add_argument("--accept", action="store_true", help="You looked at the settings and want to go on with them.")
+    s = sub.add_parser("write-limit", help="Show whether the tests of this project can write only in their own folder, or change it")
+    s.add_argument("--set", choices=("on", "off"))
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
     s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
@@ -463,15 +465,20 @@ def main(argv=None, *, workspace=None):
         elif args.command == "git-settings":
             from .untouched import accept_settings
             result = accept_settings(store, args.accept)
+        elif args.command == "write-limit":
+            from .confine import switch
+            result = switch(store, None if args.set is None else args.set == "on")
         elif args.command == "dashboard":
             from .dashboard import serve
             with notify.watching(store): serve(store, args.by, port=args.port, open_browser=not args.no_browser)
             return 0
         elif args.command == "priority": result = store.configure(args.task, priority=args.value)
         elif args.command == "validate":
-            from .orchestrator import deferred_tests
+            from .orchestrator import deferred_tests, left_to_ci_tests
             result = runner.verify(args.task, base_sha=args.base, stage=args.stage, review=args.review)
             left = deferred_tests(result["result"].get("validation"))
+            on_ci = left_to_ci_tests(result["result"].get("validation"))
+            if on_ci: result = {**result, "left_to_ci": {"tests": on_ci, "next": "the CI of the pull request"}}
             if left: result = {**result, "not_run": {"tests": left, "next": "validate --stage checkpoint"}}
             elif args.stage == "checkpoint" and result["state"] == "REVIEW_REQUIRED":
                 from .assurance import next_step

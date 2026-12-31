@@ -152,6 +152,7 @@
     "docs/plans/change-check.md",
     "docs/adr/ADR-CHANGE-CHECK-001.md",
     "docs/tasks/TASK-CHANGE-CHECK-001.md",
+    "docs/tasks/TASK-CHANGE-CHECK-002.md",
     "docs/specs/LOUNGE-CHATS-001.md",
     "docs/plans/lounge-chats.md",
     "docs/adr/ADR-LOUNGE-CHATS-001.md",
@@ -4724,7 +4725,8 @@
       "spec": "docs/specs/CHANGE-CHECK-001.md",
       "requirements": [
         {"id": "CHANGE-CHECK-001-REQ-01", "acs": ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03"]},
-        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]}
+        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]},
+        {"id": "CHANGE-CHECK-001-REQ-03", "acs": ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]}
       ],
       "acs": [
         {"id": "CHANGE-CHECK-001-AC-01", "tests": [
@@ -4753,6 +4755,20 @@
         {"id": "CHANGE-CHECK-001-AC-05", "tests": [
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-06", "tests": [
+          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_anything_else_is_refused"},
+          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_a_missing_program_is_refused"},
+          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_it_is_on_until_a_person_turns_it_off"},
+          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_every_check_of_a_task_runs_inside"},
+          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used"},
+          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_an_ai_cannot_turn_it_off_for_its_own_checks"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-07", "tests": [
+          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_the_list_comes_from_the_commit_the_task_started_from"},
+          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_the_list_of_this_repository_names_real_tests"},
+          {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_tests_that_cannot_run_inside_are_left_to_the_ci"},
+          {"file": "tests/test_verify_environment.py", "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"}
         ]}
       ]
     },

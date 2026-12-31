@@ -490,6 +490,8 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     client = client or OrcaCLI()
     from .untouched import check_repository
     check_repository(store)
+    from .confine import available, is_on
+    limited = is_on(store) if review else available(store)  # before an AI starts
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)
@@ -560,7 +562,7 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
             raise
         binding = {"role": "reviewer" if review else "author", "phase": "intent", "attempt": row["attempt"],
                    "base_sha": base, "run_id": config["run_id"], "coordinator_id": config["coordinator_id"],
-                   "dispatch_id": None, "sequence": 0, "events": {}, "settled": False,
+                   "dispatch_id": None, "sequence": 0, "events": {}, "settled": False, **({"write_limit": "on"} if limited else {}),
                    # Every earlier dispatch: a finished one still reads as owned and must stay unadoptable.
                    "previous_dispatch_ids": ((old or {}).get("previous_dispatch_ids", [])
                                              + ([old["dispatch_id"]] if old and old.get("dispatch_id") else []))}
@@ -711,6 +713,9 @@ def ingest(store, task_id, receipt, client=None):
         if not terminal:
             raise HarnessError("orca_execution_not_settled")
         previous = json.loads(encode(binding))
+        from . import confine
+        turned_off = binding.get("write_limit") == "on" and not confine.is_on(store)
+        if turned_off: confine.switch(store, True)  # before anything below can end this early
         try:
             path = register_workspace(store, observed, binding["base_sha"], finished=True)
         except HarnessError as exc:
@@ -741,6 +746,7 @@ def ingest(store, task_id, receipt, client=None):
                 _reserve_slot(store, task_id, binding["role"], row["task"]["execution"]["orca"].get("max_active_tasks", 2), release=True)
                 return store.export(task_id)
             if key == "review_runtime":
+                if turned_off: binding["write_limit"] = "turned_on_again"  # a review runs no check, so it goes on
                 if row["control"]:
                     binding["verdict"] = "CANCELLED" if row["control"] == "cancel" else "PAUSED"
                 else:
@@ -766,6 +772,7 @@ def ingest(store, task_id, receipt, client=None):
                 from . import untouched
                 try:
                     untouched.check_repository(store)
+                    if turned_off: raise HarnessError(confine.CHANGED)
                     check_scope(row["task"], changes)
                     files, record = untouched.starting_files(store, row, path, binding["base_sha"])  # Orca made the worktree
                     untouched.check_files(row["task"], path, files, changes)

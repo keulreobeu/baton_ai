@@ -110,7 +110,7 @@ def _stop(store, name, task, reason, checks=()):
         store.event(c, task, "collect_stopped", {"reason": reason})
 
 
-def _brief(checks): return [{key: check.get(key) for key in ("argv", "exit_code", "test_count", "failed_tests")} for check in checks][:20]
+def _brief(checks): return [{key: check.get(key) for key in ("argv", "exit_code", "test_count", "failed_tests", "write_limit") if key in check or key != "write_limit"} for check in checks][:20]
 
 
 def _checks(row, rows, task):
@@ -380,7 +380,7 @@ def advance(runner, halt=lambda: None):
             reason = str(exc) if isinstance(exc, HarnessError) else "group_step_failed"
             if reason in BUSY or stop(): continue
             settled = True
-            if reason.startswith(("group_branch_", "git_identity_", "git_settings_")): _trouble(store, name, reason); settled = False
+            if reason.startswith(("group_branch_", "git_identity_", "git_settings_", "checks_confinement_")): _trouble(store, name, reason); settled = False
             elif task: _stop(store, name, task, reason)
             else:
                 with groups.edit(store, name) as (_, row):

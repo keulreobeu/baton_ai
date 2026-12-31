@@ -437,23 +437,23 @@ class _Run:
         from .untouched import guarded, standing
         before = standing(workspace)
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
-        with guarded(self.store, workspace):
-            code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
-                                                  self.seconds(settings["timeout_seconds"]), self.stop,
-                                                  env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
+        from .confine import checks
+        with guarded(self.store, workspace), checks(self.store, workspace, self.stop) as place:
+            code, out, err, stopped = place.run([sys.executable, "-X", "utf8", *settings["argv"][1:]], self.seconds(settings["timeout_seconds"]), self.stop,
+                                                env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
         self.check()
         log = (out + "\n" + err).strip()
         for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random
         log = redact(log[-MAX_LOG:])
-        if not intact() or standing(workspace) != before: return {"score": None, "error": "evaluation_changed_files", "log": log}
-        if stopped or code != 0: return {"score": None, "error": "timeout" if stopped else "exit_code", "log": log}
+        if not intact() or standing(workspace) != before: return {"score": None, "error": "evaluation_changed_files", "log": log, **place.mark}
+        if stopped or code != 0: return {"score": None, "error": "timeout" if stopped else "exit_code", "log": log, **place.mark}
         try:
             last = json.loads(out.strip().splitlines()[-1])
             score = last[self.charter["metric"]["name"]]
             if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score): raise ValueError
         except (ValueError, IndexError, KeyError, TypeError, OverflowError, RecursionError):
-            return {"score": None, "error": "no_score", "log": log}
-        return {"score": score, "error": None, "log": log}
+            return {"score": None, "error": "no_score", "log": log, **place.mark}
+        return {"score": score, "error": None, "log": log, **place.mark}
 
     # - one experiment
 
@@ -522,7 +522,7 @@ class _Run:
             if str(exc) not in {"review_copy_unavailable", "ambiguous_file_name"}: raise
             found = {"score": None, "error": "files_not_reproducible", "log": ""}  # for example links
         from .orchestrator import persisted_text
-        node.update(score=found["score"], error=found["error"], log=persisted_text(found["log"]), stage="measured")
+        node.update(score=found["score"], error=found["error"], log=persisted_text(found["log"]), stage="measured", **({"write_limit": "off"} if "write_limit" in found else {}))
         node["log_tail"] = digest(re.sub(r"\d+", "0", found["log"].splitlines()[-1])) if found["log"] else None
         node["outcome"] = "kept" if found["score"] is not None and _better(self.charter, found["score"], self.result["best"]["score"]) else "discarded"
         self.keep_open(node)
@@ -596,6 +596,8 @@ class _Run:
         elif not changes["previous"]: self.drop(best["workspace"])
 
     def go(self, once):
+        from .confine import available
+        available(self.store)  # before an AI starts
         self.x.sweep(self.x.get(self.name))
         if self.result["best"] is None:
             workspace, _ = self.workspace(None)
@@ -698,7 +700,7 @@ def describe(row):
     result, best = row["result"], row["result"]["best"]
     answers, refused = _answers(row) if _pending(row) else ([], {})
     late = row["status"] == "waiting" and quota_wait.expired(result["quota_wait"])
-    keys = ("n", "hypothesis", "change", "outcome", "score", "error", "cause", "talk")
+    keys = ("n", "hypothesis", "change", "outcome", "score", "error", "cause", "talk", "write_limit")
     return {"experiment": row["id"], "status": row["status"], "requested": row["control"], "objective": row["charter"]["objective"],
             "reason": result["question"] if result["question"] and _pending(row) else "worker_stopped" if row["lease"] and _pending(row) else "quota_wait_expired" if late else result["reason"],
             "metric": row["charter"]["metric"], "baseline": result["baseline"],

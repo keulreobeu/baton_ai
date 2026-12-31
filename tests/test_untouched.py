@@ -248,16 +248,16 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
         """Its own process may write where the user can: the author's folder and the repository."""
         write("other.txt", "old\n")(self.root); git(self.root, "add", "other.txt"); git(self.root, "commit", "-qm", "x"); real = Orchestrator._validate
         for act, reason in ((hidden("--assume-unchanged", "other.txt"), "changed_files_outside_scope"), (self.POISON, "git_settings_changed")):
-            def bad(runner, task, tree, stop, **options):
-                done = real(runner, task, tree, stop, **options); act(Path(self.store.get(task["task_id"])["worktree"])); return done
+            def bad(runner, task, tree, stop, *more, **options):
+                done = real(runner, task, tree, stop, *more, **options); act(Path(self.store.get(task["task_id"])["worktree"])); return done
             with self.subTest(reason), patch.object(Orchestrator, "_validate", bad):
                 state, result, task = self.go(write("tests/new.txt", "x")); self.assertEqual((state, result["reason"]), ("BLOCKED", reason))
 
     def test_checks_that_change_their_own_folder_do_not_count(self):
         """They would have passed with a file that no commit will have."""
         write("other.txt", "old\n")(self.root); git(self.root, "add", "other.txt"); git(self.root, "commit", "-qm", "x"); real = Orchestrator._validate
-        def bad(runner, task, tree, stop, **options):
-            hidden("--assume-unchanged", "other.txt")(Path(tree)); return real(runner, task, tree, stop, **options)
+        def bad(runner, task, tree, stop, *more, **options):
+            hidden("--assume-unchanged", "other.txt")(Path(tree)); return real(runner, task, tree, stop, *more, **options)
         with patch.object(Orchestrator, "_validate", bad): state, result, task = self.go(write("tests/new.txt", "x"))
         self.assertEqual((state, result["reason"]), ("BLOCKED", "validation_state_changed"))
 

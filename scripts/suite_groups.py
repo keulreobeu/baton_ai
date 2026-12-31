@@ -190,7 +190,7 @@ def priority(group):
     return {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" and not group else {}
 
 
-def run_parallel(root, tests, workers, group=None):
+def run_parallel(root, tests, workers, group=None, left=None):
     """Run the tests in several processes of this machine. Prints each process's output when all have ended."""
     began = time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
@@ -200,7 +200,7 @@ def run_parallel(root, tests, workers, group=None):
             for number in range(workers):
                 log = open(folder / f"{number}.log", "wb")
                 command = [sys.executable, "-X", "utf8", str(root / "scripts/verify_environment.py"), "--worker", str(number),
-                           "--worker-folder", str(folder), *(["--group", group] if group else [])]
+                           "--worker-folder", str(folder), *(["--group", group] if group else []), *(["--left-to-ci", str(left)] if left else [])]
                 jobs.append((subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                               **priority(group)), log))
             waiting = set(range(workers))

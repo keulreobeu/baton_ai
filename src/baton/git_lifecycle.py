@@ -575,29 +575,33 @@ class GitLifecycle:
                 raise HarnessError("publisher_head_changed")
             self._clean(row)
             self._scan_range(row, head)
-            row.update(state="VERIFYING", verification=None)
-            self._save(row)
             tree = Path(row["worktree"])
             checks = []
-            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
-                       PYTHONPATH=os.pathsep.join(str(tree / p) for p in ("outputs/budongi_mvp_temp/src", "src", ".")))
-            for configured in row["validation"]:
-                argv = list(configured)
-                if argv[0] == "python":
-                    argv[0] = sys.executable
-                if argv[1:3] == ["-m", "pytest"]:
-                    argv[3:3] = ["-o", "addopts=", "-p", "no:cacheprovider"]
-                try:
-                    result = subprocess.run(argv, cwd=tree, env=env, capture_output=True, timeout=600)
-                    check = {"argv": configured, "exit_code": result.returncode}
-                    if configured[:3] == ["python", "-m", "unittest"]:
-                        counts = re.findall(rb"Ran ([0-9]+) tests?", result.stdout + result.stderr)
-                        check["test_count"] = sum(int(n) for n in counts)
-                        if not check["test_count"]:
-                            check.update(exit_code=2, reason="no_tests_executed")
-                    checks.append(check)
-                except (OSError, subprocess.TimeoutExpired):
-                    checks.append({"argv": configured, "exit_code": -1})
+            env = dict(PYTHONDONTWRITEBYTECODE="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHONPATH=os.pathsep.join(str(tree / p) for p in ("outputs/budongi_mvp_temp/src", "src", ".")))
+            from .confine import checks as confined_checks
+            from .managed import ManagedStore
+            with confined_checks(ManagedStore(self.anchor / ".local_runtime/harness-managed", self.anchor), tree) as place:
+                row.update(state="VERIFYING", verification=None)
+                self._save(row)
+                for configured in row["validation"]:
+                    argv = list(configured)
+                    if argv[0] == "python":
+                        argv[0] = sys.executable
+                    if argv[1:3] == ["-m", "pytest"]:
+                        argv[3:3] = ["-o", "addopts=", "-p", "no:cacheprovider"]
+                    try:
+                        code, out, err, stopped = place.run(argv, 600, lambda: None, env_overrides=env)
+                        if stopped:
+                            code = -1
+                        check = {"argv": configured, "exit_code": code, **place.mark}
+                        if configured[:3] == ["python", "-m", "unittest"] and not stopped:
+                            counts = re.findall(r"Ran ([0-9]+) tests?", out + "\n" + err)
+                            check["test_count"] = sum(int(n) for n in counts)
+                            if not check["test_count"]:
+                                check.update(exit_code=2, reason="no_tests_executed")
+                        checks.append(check)
+                    except OSError:
+                        checks.append({"argv": configured, "exit_code": -1, **place.mark})
             if self._head(row) != head:
                 raise HarnessError("publisher_head_changed_during_verification")
             self._clean(row)

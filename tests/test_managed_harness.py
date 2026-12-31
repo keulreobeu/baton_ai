@@ -363,6 +363,40 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
         plan, tests = validate()
         self.assertEqual(("deferred" in plan, tests), (False, slow))
 
+    def test_tests_that_cannot_run_inside_are_left_to_the_ci(self):
+        """CHANGE-CHECK-001 AC-07: they do not run, they are counted, and they are never evidence for the whole suite."""
+        from contextlib import contextmanager
+        from baton import confine
+        ids, unable = ["tests.test_a.T.t1", "tests.test_a.T.t2", "tests.test_b.T.t1", "tests.test_c.T.t1"], frozenset({"tests.test_a.T.t2", "tests.test_b.T.t1", "tests.test_x.T.t1"})
+        self.plan.update(selected_ids=ids, selected_modules=["tests.test_a", "tests.test_b", "tests.test_c"], required_ids=ids, required_modules=["tests.test_b"])
+        class Inside(confine.Confinement):
+            def argv(self, argv): return list(argv)
+        @contextmanager
+        def checks(store, folder, stop): yield Inside(folder, self.root, "codex.exe")
+        def validate(stage, tier, runner):
+            self.plan.update(effective_tier=tier)
+            with patch.object(confine, "checks", checks), patch.object(confine, "left_to_ci", return_value=unable) as listed:
+                result, process = self.run_validation(runner, stage=stage, target_base="b" * 40)
+            listed.assert_called_once_with(self.root, "b" * 40); return result[0], [c.args[0] for c in process.call_args_list]
+        def recorded(argv, *args, **options):
+            names = argv[6:] if argv[3:4] == ["-c"] else []
+            done = [i for name in names for i in (ids if name in ids else [i for i in ids if i.startswith(name + ".")]) if i == name or name not in ids]
+            return self.vtier_runner(done)(argv, *args, **options)
+        for stage, tier in (("in_progress", "V1"), ("checkpoint", "V2")):
+            with self.subTest(tier):
+                first, commands = validate(stage, tier, recorded)
+                self.assertEqual(sorted(i for argv in commands if argv[3:4] == ["-c"] for i in argv[6:]), ["tests.test_a.T.t1", "tests.test_c" if tier == "V2" else "tests.test_c.T.t1"])
+                self.assertEqual((first["exit_code"], first["planner"]["actual_status"], first["planner"]["left_to_ci"]), (0, "passed", {"tests": 2, "modules": ["tests.test_a", "tests.test_b"]}))
+        told = []; self.plan["direct_checks"] = []
+        for changes, passes in (({"left_to_ci": sorted(unable)}, True), ({"left_to_ci": ids[1:3]}, True), ({"left_to_ci": ids[:1]}, False), ({"left_to_ci": []}, False), ({"left_to_ci": 3}, False), ({}, False), ({"left_to_ci": ids[1:3], "skipped": 1}, False)):
+            def official(argv, *args, **options):
+                if "--base" not in argv: return 0, "", "Ran 2 tests in 0.1s\nOK", None
+                names = Path(argv[argv.index("--left-to-ci") + 1]); told.append(names.read_text(encoding="utf-8").split())
+                self.assertFalse(names.is_relative_to(self.root / "temp"))  # a check can write there
+                return 0, self.official_output(verified_evidence_eligible=False, **changes), "", None
+            with self.subTest(changes): first = validate("task_complete", "V3", official)[0]; self.assertEqual(first["exit_code"] == 0, passes, first)
+        self.assertEqual(told[0], sorted(unable))
+
     def test_the_real_planner_adds_what_is_owed(self):
         """Also without any answer of the graph: `choose` keeps every module of a required test in a V2."""
         from scripts import ci_plan
@@ -941,6 +975,7 @@ class PlannerUnavailableTests(unittest.TestCase):
             "from pathlib import Path\n"
             "import baton.orchestrator as o\n"
             "from baton.contracts import HarnessError\n"
+            "from baton import confine; confine.is_on = lambda store: False\n"
             "store = type('S', (), {'get': lambda self, t: {'result': {'base_commit': 'a' * 40}}})()\n"
             "task = {'task_id': 'T', 'validation': [{'argv': [sys.executable, '-c', 'pass'], 'acs': []}],\n"
             "        'execution': {'timeout_seconds': 30, 'total_timeout_seconds': 60}}\n"

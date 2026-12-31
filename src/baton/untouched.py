@@ -20,7 +20,7 @@ from .isolation import check_scope, git, interpreter_cache, snapshot
 
 WHOLE_FILE = 16 * 1024 * 1024  # a larger file is hashed in parts and has no line ending comparison
 REFUSED = {"validation_state_changed", "git_settings_changed", "starting_files_changed", "changes_hidden_from_git", "file_record_unavailable",
-           "workspace_scan_failed", "review_copy_unavailable", "ambiguous_file_name", "worker_busy", "git_operation_failed", "git_unavailable"}
+           "workspace_scan_failed", "review_copy_unavailable", "ambiguous_file_name", "worker_busy", "git_operation_failed", "git_unavailable", "checks_confinement_unavailable", "checks_write_limit_changed"}
 LINK_TAGS = {0xA000000C, 0xA0000003}  # Windows: a symbolic link, a junction
 
 
@@ -230,17 +230,20 @@ def check_repository(store):
 @contextmanager
 def guarded(store, *trees):
     """Nothing that runs in here may change how Git reads `trees` or the repository; the refusal lasts until a person answers it."""
-    check_repository(store)
+    from .confine import is_on, still_on
+    check_repository(store); limited = is_on(store)
     trees = list(dict.fromkeys(str(tree) for tree in (store.root, *trees)))  # also the main folder: it can have settings of its own
     before = dict(zip(trees, _each_settings(trees)))
     before = {tree: settings(tree) if found is None else found for tree, found in before.items()}  # raises the reason
     def check():
         changed = {tree: now or {} for tree, now in zip(trees, _each_settings(trees)) if now is None or now != before[tree]}
-        if not changed: return
+        if not changed: return still_on(store, limited)
         def add(places):
             for place, now in changed.items():
                 old = before[place]; places.setdefault(place, {"trusted": digest(old), "changed": sorted(k for k in old.keys() | now.keys() if old.get(k) != now.get(k))[:50]})
         _edit(store, add)
+        try: still_on(store, limited)
+        except HarnessError: pass  # on again; the settings are the first thing to look at
         raise HarnessError("git_settings_changed")
     try: yield
     except Exception: check(); raise
