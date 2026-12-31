@@ -174,7 +174,7 @@ def _read(name, text):
             if key in front: found.append(("hook", key, 0))
         if "allowed-tools" in front and (_ANY_COMMAND.search(front["allowed-tools"][1]) or _SHELL.search(front["allowed-tools"][1]) or re.match(r"\s*[*&!]|.*\\", front["allowed-tools"][1], re.S)): found.append(("all_commands", "allowed-tools: " + front["allowed-tools"][1].strip().replace("\n", " "), 0))
     if name.casefold().endswith("package.json"): found += [("install_script", match[0], match.start()) for match in _LIFECYCLE.finditer(clean)]
-    if end in SETTINGS: first("hook", _SERVERS.search(_ESCAPED.sub(lambda match: chr(int(match[1], 16)) if match[1] else "", clean)))
+    if end in SETTINGS: first("hook", _SERVERS.search(clean) or _SERVERS.search(_ESCAPED.sub(lambda match: chr(int(match[1], 16)) if match[1] else "", clean)))
     if name.casefold().endswith("skills.json"): found.append(("other_folders", "다른 폴더의 스킬을 불러옵니다", 0))
     if end in SCRIPTS or text.startswith("#!"): found.append(("script", "", 0))
     for match in _ADDRESS.finditer(clean): found.append(("address", match[1].rpartition("@")[2].lower(), match.start()))
@@ -220,9 +220,7 @@ def findings(path, contents, exact=None) -> list[dict]:
         if len(data) > MAX_TEXT or not whole:
             if os.path.splitext(name.casefold())[1] in MEDIA: add("unread", name, "그림이나 글꼴 같은 파일"); continue
             add("broken_text", name, "너무 커서 앞부분만 검사함" if len(data) > MAX_TEXT else "글자가 깨져 있음")  # an AI reads the rest of it all the same
-        for rule, detail, line in _read(name, text):
-            if rule == "hook" and refused and refused[0] == "hook": found.pop((rule, note(*refused)["id"]), None)  # the same file, now with what it sets
-            add(rule, name, detail, line)
+        for rule, detail, line in _read(name, text): add(rule, name, detail, line)
     items, counted = [], {}
     for item in sorted(found.values(), key=lambda item: (not item["refused"], item["rule"], item["path"])):
         counted[item["rule"]] = counted.get(item["rule"], 0) + 1

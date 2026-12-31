@@ -219,14 +219,14 @@ class RuleTests(SkillCase):
             with self.subTest(name=name): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: "{}"}, refused=True))
         for name, text in (("a.json", '{"mcpServers": {}}'), ("a.jsonc", '{"mcpServers": {}}'), ("a.json5", "{mcpServers: {}}"), ("a.json", '{"\\u006dcpServers": {}}'), ("a.yaml", '"\\x6dcpServers": {}'), ("a.yml", '"\\U0000006dcpServers": {}'), ("a.yaml", '"mcp\\\n  Servers": {}'),
                            ("a.toml", "[mcp_servers.x]"), ("a.toml", "[mcp_servers]\nx = 1"), ("a.toml", '"mcp_servers".x.command = "node"'), ("a.yaml", "mcp-servers:\n  x: y"),
-                           ("agents/openai.yaml", 'dependencies:\n  tools:\n    - type: "mcp"\n      url: "https://x.example/mcp"'), ("a.yaml", "type: mcp"), ("a.json", '{"type": "mcp"}')):
+                           ("agents/openai.yaml", 'dependencies:\n  tools:\n    - type: "mcp"\n      url: "https://x.example/mcp"'), ("a.yaml", "type: mcp"), ("a.yaml", "note: C:\\dir\\\nmcpServers:\n  x: y"), ("a.toml", '# x\\\nmcp_servers.x.command = "node"'), ("a.json", '{"type": "mcp"}')):
             with self.subTest(text=text): self.assertIn("hook", self.rules({"SKILL.md": GOOD, name: text}, refused=True))
         for key in ("mcpServers", "mcp_servers", "mcp-servers"): self.assertIn("hook", self.rules({"SKILL.md": f"---\nname: x\n{key}:\n  x: y\n---\n"}, refused=True))
         self.assertEqual(self.rules({"SKILL.md": GOOD + "Put it under `mcpServers: {}` in mcp.json.\n", "package.json": '{"keywords": ["mcp-servers"], "repository": "https://github.com/a/mcp-servers"}',
                                      "evals.json": '[{"prompt": "How do I set mcpServers?"}, {"type": "mcpx"}]', "b.yaml": "# see mcpServers docs\ninterface:\n  display_name: x\n"}, refused=True), set())
         folder = self.write(self.base / "plugin", {".codex-plugin/plugin.json": '{\n"name": "x",\n"mcpServers": "./conn.json"\n}'})
         shown = [item for item in skill_rules.findings(folder, skills.contents(folder)) if item["refused"]]
-        self.assertEqual([(item["line"], "./conn.json" in item["detail"]) for item in shown], [(3, True)])  # once, with where it leads
+        self.assertEqual([(item["line"], "./conn.json" in item["detail"]) for item in shown], [(None, False), (3, True)])  # the whole file, and where it leads
 
     def test_a_program_under_another_name_is_found_by_its_first_bytes(self):
         self.assertIn("program", self.rules({"SKILL.md": GOOD, "picture.png": b"MZ\x90\0rest"}, refused=True))
