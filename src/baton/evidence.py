@@ -18,7 +18,7 @@ import tempfile
 from .contracts import HarnessError, digest, encode, identifier, safe
 from .isolation import check_scope, git, repository_lock, snapshot
 from .runtime import execution_lock, repository_key, project_paths
-from .untouched import guarded
+from .untouched import guarded, standing
 
 
 def _sha(value):
@@ -373,10 +373,11 @@ def _record_integration(store, row, request, value):
             expected_tree = _union_tree(store, bindings)
             if git(tree, "rev-parse", "HEAD^{tree}").strip() != expected_tree:
                 raise HarnessError("integration_tree_requires_review")
-            checks = {}
+            checks, files = {}, standing(tree)
             for member in rows:
                 with guarded(store, tree): checks[member["id"]] = _checks(store, member, tree, note_row=row)
                 _tree(store, str(tree), integration_sha)
+                if standing(tree) != files: raise HarnessError("candidate_not_clean")
             _, current = _member_proofs(store, names, row["id"])
             if bindings != current:
                 raise HarnessError("integration_member_evidence_changed")
@@ -444,9 +445,10 @@ def record(store, task_id, request):
                 value["model_diversity"] = "unknown" if not a or not r else "different" if a != r else "same"
             else:
                 return _record_integration(store, row, request, value)
-            before = git(tree, "rev-parse", "HEAD").strip()
+            before, files = git(tree, "rev-parse", "HEAD").strip(), standing(tree)
             with guarded(store, tree): value["checks"] = _checks(store, row, tree)
             _tree(store, str(tree), before)
+            if standing(tree) != files: raise HarnessError("candidate_not_clean")
             current = store.get(task_id)
             _current_candidate(store, current)
             if digest(current["result"]) != digest(row["result"]): raise HarnessError("evidence_state_changed")

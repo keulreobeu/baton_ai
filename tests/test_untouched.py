@@ -244,6 +244,19 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
             with self.subTest(reason), patch.object(Orchestrator, "_validate", bad):
                 state, result, task = self.go(write("tests/new.txt", "x")); self.assertEqual((state, result["reason"]), ("BLOCKED", reason))
 
+    def test_checks_that_change_their_own_folder_do_not_count(self):
+        """They would have passed with a file that no commit will have."""
+        write("other.txt", "old\n")(self.root); git(self.root, "add", "other.txt"); git(self.root, "commit", "-qm", "x"); real = Orchestrator._validate
+        def bad(runner, task, tree, stop, **options):
+            hidden("--assume-unchanged", "other.txt")(Path(tree)); return real(runner, task, tree, stop, **options)
+        with patch.object(Orchestrator, "_validate", bad): state, result, task = self.go(write("tests/new.txt", "x"))
+        self.assertEqual((state, result["reason"]), ("BLOCKED", "validation_state_changed"))
+
+    def test_the_main_folder_has_settings_of_its_own(self):
+        git(self.root, "config", "extensions.worktreeConfig", "true")
+        state, result, task = self.go(lambda tree: git(self.root, "config", "--worktree", "filter.h.clean", "echo EVIL"))
+        self.assertEqual((state, result["reason"], list(untouched.held(self.store))), ("BLOCKED", "git_settings_changed", [str(self.store.root)]))
+
     def test_the_checks_run_in_a_new_folder_with_only_the_change(self):
         seen = []; real = Orchestrator.validate
         def look(runner, task, tree, stop, **options):

@@ -86,6 +86,11 @@ def scan(root):
     return found
 
 
+def standing(folder):
+    """`scan` without interpreter caches: equal before and after the checks when they left every file alone, whatever Git says."""
+    return {name: entry for name, entry in scan(folder).items() if not interpreter_cache(name)}
+
+
 def _hash(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
@@ -208,17 +213,14 @@ def guarded(store, *trees):
     before = {str(tree): settings(tree) for tree in (store.root, *trees)}
     def check():
         changed = {}
-        for tree in map(str, trees):
+        for tree in before:  # also the main folder: it can have settings of its own
             try: now = settings(tree)
             except HarnessError: now = {}
             if now != before[tree]: changed[tree] = now
         if not changed: return
-        try: changed[str(store.root)] = settings(store.root)
-        except HarnessError: changed[str(store.root)] = {}
         def add(places):
             for place, now in changed.items():
-                old = before[place]
-                if now != old: places.setdefault(place, {"trusted": digest(old), "changed": sorted(k for k in old.keys() | now.keys() if old.get(k) != now.get(k))[:50]})
+                old = before[place]; places.setdefault(place, {"trusted": digest(old), "changed": sorted(k for k in old.keys() | now.keys() if old.get(k) != now.get(k))[:50]})
         _edit(store, add)
         raise HarnessError("git_settings_changed")
     try: yield
@@ -296,8 +298,8 @@ def relocated(value, copy, tree):
     return value
 
 
-def checks_left_alone(copy, base, manifest):
+def checks_left_alone(copy, base, manifest, before):
     """The checks ran on exactly these files to their end."""
-    try: same = git(copy, "rev-parse", "HEAD").strip() == base and snapshot(copy, base=base) == manifest
+    try: same = git(copy, "rev-parse", "HEAD").strip() == base and snapshot(copy, base=base) == manifest and standing(copy) == before
     except HarnessError: same = False  # for example a new file whose name no Task may use
     if not same: raise HarnessError("validation_state_changed")

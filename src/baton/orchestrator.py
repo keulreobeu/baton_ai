@@ -949,13 +949,14 @@ class Orchestrator:
         pause or cancel, or when the checks fail without the files left in the author's workspace.
         """
         from .auto_review import COPY_ERRORS, manifest_hash, review_copy
-        from .untouched import guarded
+        from .untouched import guarded, standing
         checks, reason = [], None
         try:
             with review_copy(self.store, task_id, tree, base, manifest, patch=True) as (copy, _):
                 git(copy, "reset", "--quiet")  # `git diff --check` must see the change, as in the author's workspace
+                before = standing(copy)
                 with guarded(self.store, tree, copy): checks = self.validate(task, copy, stop, stage=stage, target_base=base)
-                if snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
+                if snapshot(copy, base=base) != manifest or standing(copy) != before or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
         except HarnessError as exc:
             if str(exc) not in COPY_ERRORS: raise
             reason = "clean_copy_unavailable"
@@ -1023,10 +1024,11 @@ class Orchestrator:
         """CHANGE-CHECK-001: the checks see the starting files and the change, and nothing else the author left."""
         from . import untouched
         with untouched.clean_folder(self.store, task_id, tree, base, manifest, files) as copy:
+            before = untouched.standing(copy)
             with untouched.guarded(self.store, tree, copy):  # a test can also write where the user can
                 checks = untouched.relocated(self.validate(task, copy, stop, stage=stage, target_base=base), copy, tree)
             untouched.check_files(task, tree, files, manifest)
-            if not validation_stop_reason(checks): untouched.checks_left_alone(copy, base, manifest)
+            if not validation_stop_reason(checks): untouched.checks_left_alone(copy, base, manifest, before)
         return checks
 
     def _validate(self, task, tree, stop, *, stage, target_base):

@@ -16,7 +16,7 @@ from .autocommit import _command, _receipt, eligible_paths, scan_content, staged
 from .contracts import HarnessError, canonical_path, digest, encode, overlaps, safe
 from .isolation import WORKTREE_SECONDS, check_scope, git, git_names, repository_lock, snapshot
 from .runtime import execution_lock
-from .untouched import check_repository, guarded
+from .untouched import check_repository, guarded, standing
 
 BUSY = {"worker_busy", "git_unavailable", "storage_unavailable"}  # over by itself; the next round tries again
 
@@ -174,9 +174,9 @@ def collect(runner, name, task, stop):
 def _run_checks(runner, key, body, commit, tree, stop):
     """(results, why the folder can no longer be trusted) of the checks in a new folder that holds only `tree`."""
     with disposable(runner.store, key, commit) as folder:
-        lay(folder, tree); before = snapshot(folder)
+        lay(folder, tree); before = snapshot(folder), standing(folder)
         with guarded(runner.store, folder): checks = runner.validate(body, folder, stop)
-        changed = snapshot(folder) != before or git(folder, "rev-parse", "HEAD").strip() != commit
+        changed = (snapshot(folder), standing(folder)) != before or git(folder, "rev-parse", "HEAD").strip() != commit
     return checks, "checks_changed_files" if changed else None
 
 
@@ -281,12 +281,12 @@ def finish(runner, name, stop):
     task = groups.whole_task(body)
     final = {"sha": tip, "status": "passed", "reason": None, "review": None}
     with disposable(store, "group:" + name, base) as folder:
-        lay(folder, tip); manifest = snapshot(folder)
+        lay(folder, tip); manifest = snapshot(folder); before = standing(folder)
         with guarded(store, folder): checks = runner.validate(task, folder, stop)
         if stop(): return False
         final["checks"] = _brief(checks)
         failure, unclear = steps.verdict(checks)
-        if snapshot(folder) != manifest or git(folder, "rev-parse", "HEAD").strip() != base: final.update(status="stopped", reason="checks_changed_files")
+        if snapshot(folder) != manifest or standing(folder) != before or git(folder, "rev-parse", "HEAD").strip() != base: final.update(status="stopped", reason="checks_changed_files")
         elif not checks or any(check.get("stop_reason") for check in checks): final.update(status="stopped", reason="group_checks_stopped")
         elif any(check["exit_code"] != 0 for check in checks):
             final.update(status="failed" if failure else "stopped", reason="group_checks_failed" if failure else unclear,

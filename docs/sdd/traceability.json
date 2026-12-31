@@ -4579,7 +4579,9 @@
         ]},
         {"id": "CHANGE-CHECK-001-AC-04", "tests": [
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"}
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_checks_that_change_their_own_folder_do_not_count"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_main_folder_has_settings_of_its_own"}
         ]},
         {"id": "CHANGE-CHECK-001-AC-05", "tests": [
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},

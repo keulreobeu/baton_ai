@@ -434,8 +434,9 @@ class _Run:
             return (self.files(workspace) == manifest
                     and all(_plain((workspace / path).read_bytes()) == content for path, content in self.result["fixed"].items()))
         if not intact(): raise _Stop("paused", "evaluation_changed")
+        from .untouched import guarded, standing
+        before = standing(workspace)
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
-        from .untouched import guarded
         with guarded(self.store, workspace):
             code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
                                                   self.seconds(settings["timeout_seconds"]), self.stop,
@@ -444,7 +445,7 @@ class _Run:
         log = (out + "\n" + err).strip()
         for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random
         log = redact(log[-MAX_LOG:])
-        if not intact(): return {"score": None, "error": "evaluation_changed_files", "log": log}
+        if not intact() or standing(workspace) != before: return {"score": None, "error": "evaluation_changed_files", "log": log}
         if stopped or code != 0: return {"score": None, "error": "timeout" if stopped else "exit_code", "log": log}
         try:
             last = json.loads(out.strip().splitlines()[-1])
