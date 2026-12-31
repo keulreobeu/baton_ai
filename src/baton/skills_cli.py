@@ -42,6 +42,11 @@ def _yes(findings, ask, each=False):
         if ask("예외로 승인할까요? (예/아니요)" if each else "이 항목을 모두 예외로 승인할까요? (예/아니요)") not in {"예", "yes", "y"}: raise HarnessError("skill_exceptions_required")
 
 
+def _told(findings):
+    """The findings that need no exception; `_yes` shows the others."""
+    return [f"  [{item['rule']}] {item['path']}:{item['line'] or ''} {item['detail']}" for item in findings if not item["refused"]]
+
+
 def run(args, root, ask=_ask):
     from . import skills
     command = args.skills_command or "list"
@@ -56,14 +61,14 @@ def run(args, root, ask=_ask):
         if shown is None: raise HarnessError("skill_unknown")
         if shown["token"] is None: raise HarnessError("skill_changed_since_shown")
         print("\n".join([f"{shown['name']} ({shown['source']} {shown['version'] or ''})", *("  " + plain(name, 300) for name in shown["files"]),
-                         *(f"  [{item['rule']}] {item['path']}:{item['line'] or ''} {item['detail']}" for item in shown["findings"] if not item["refused"])]), file=sys.stderr)
+                         *_told(shown["findings"])]), file=sys.stderr)
         _yes([(shown["name"], item) for item in shown["findings"]], ask, each=True)
         if ask(f"설치하려면 스킬 이름 {shown['name']}을(를) 그대로 적어 주세요:") != shown["name"]: raise HarnessError("skill_not_confirmed")
         return skills.approve(args.id, shown["token"], args.host, args.by, [item["id"] for item in shown["findings"] if item["refused"]])
     folders = [root, *map(Path, args.folder)]
     rows = [row for row in skills.listing(*folders) if row["state"] in {"unknown", "changed"} and (not args.name or row["name"] in args.name)]
     if not rows: raise HarnessError("skill_choice_required")
-    print("\n".join(f"{plain(row['name'])}: {plain(', '.join(row['places']), 2000)}" for row in rows), file=sys.stderr)
+    print("\n".join(f"{plain(row['name'])}: {plain(', '.join(row['places']), 2000)}" + "".join("\n" + line for line in _told(row["findings"])) for row in rows), file=sys.stderr)
     _yes([(row["name"], item) for row in rows for item in row["findings"]], ask)
     if ask(f"스킬 {len(rows)}개를 지금 내용 그대로 승인하려면 {len(rows)}을(를) 적어 주세요:") != str(len(rows)): raise HarnessError("skill_not_confirmed")
     return skills.register(folders, [{"id": row["id"], "token": row["token"], "exceptions": [item["id"] for item in row["findings"] if item["refused"]]} for row in rows], args.by)
