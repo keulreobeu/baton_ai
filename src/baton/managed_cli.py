@@ -151,6 +151,8 @@ def main(argv=None, *, workspace=None):
     quota_parser(sub)
     from .memory_cli import parser as memory_parser
     memory_parser(sub)
+    from .skills_cli import parser as skills_parser
+    skills_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
@@ -276,6 +278,10 @@ def main(argv=None, *, workspace=None):
             # Per-user ledger (BATON_HOME): usage windows belong to the account, not the workspace.
             from .quota_window_cli import run as quota_run
             return quota_run(args)
+        if args.command == "skills":
+            from .skills_cli import run as skills_run
+            print(encode(skills_run(args, root)))
+            return 0
         if args.command == "routing" and args.routing_command in {"notes", "rate"}:
             from . import model_notes
             if args.routing_command == "rate": result = model_notes.rate(root, args.role, args.model, args.verdict, args.note)
@@ -399,6 +405,8 @@ def main(argv=None, *, workspace=None):
                           "experiments": [] if args.task or args.group else [i for i in rd.pending(experiments) if args.experiment in (None, i["experiment"])],
                           **({"groups": [] if args.task or args.experiment else [i for i in group.pending(store) if args.group in (None, i["group"])]}
                              if args.group or group.names(store) else {})}
+                from . import skills
+                if not (args.task or args.experiment or args.group) and skills.count(root): result["skills"] = skills.waiting(root)
         elif args.command == "rd":
             from . import rd
             experiments = rd.Experiments(store)

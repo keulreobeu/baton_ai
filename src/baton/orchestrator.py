@@ -1577,7 +1577,8 @@ class Orchestrator:
         try:
             self.run(task_id)
         except HarnessError as exc:
-            if str(exc) not in NOT_NOW | {"git_settings_changed", "checks_confinement_unavailable", "dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            if str(exc) not in NOT_NOW | {"git_settings_changed", "checks_confinement_unavailable", "dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere", "skills_not_approved", "skills_unreadable", "skills_record_unreadable"}: raise
+            if str(exc).startswith("skills_"): print(json.dumps({"status": "error", "error": str(exc), "task": task_id, "where": getattr(exc, "where", [])}, ensure_ascii=True), file=sys.stderr)
             if str(exc) == "checks_confinement_unavailable" and not self._told: self._told = True; print(json.dumps({"status": "error", "error": str(exc)}), file=sys.stderr)
 
     def worker(self, *, once=False, poll_seconds=2):

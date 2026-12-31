@@ -39,7 +39,7 @@ CODEX_EFFORTS = ("minimal", "low", "medium", "high")
 DEFAULTS = {"enabled": False, "dry_run": True, "providers": ["claude", "codex"], "timeout_seconds": 120,
             "window_hours": 5, "tolerance_seconds": {"0700": 180, "1205": 900},
             "claude_model": "haiku", "codex_reasoning_effort": "low"}
-ISSUE = {"BLOCKED_AUTH", "BLOCKED_BILLING", "SKIPPED_EARLY", "SKIPPED_LATE", "LIMITED", "FAILED", "UNKNOWN"}
+ISSUE = {"BLOCKED_AUTH", "BLOCKED_BILLING", "BLOCKED_SKILLS", "SKIPPED_EARLY", "SKIPPED_LATE", "LIMITED", "FAILED", "UNKNOWN"}
 
 
 class PersistError(HarnessError):
@@ -202,6 +202,10 @@ class QuotaWindow:
         billing = self.billing_findings(provider)
         if billing:
             return "BLOCKED_BILLING", ",".join(billing)
+        from . import skills
+        try: names = skills.unapproved(self.ping_cwd); unknown = "skills_not_approved:" + ",".join(names) if names else None
+        except HarnessError as exc: unknown = str(exc)
+        if unknown: return "BLOCKED_SKILLS", unknown
         command = self.resolve(provider)
         if command is None:
             return "BLOCKED_AUTH", "cli_not_installed"

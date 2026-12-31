@@ -17,7 +17,7 @@ from .subscription import ANTIGRAVITY, CLAUDE, CODEX, Subscription
 
 # Why a check refused, and the reason a Task then shows. None of these selects a stronger model.
 REFUSED = {"billing": "billing_path_blocked", "policy": "provider_policy_blocked", "unverified": "login_status_unverified",
-           "auth": "auth", "disabled": "provider_disabled_by_settings", "not_installed": "provider_unavailable", "unavailable": "unavailable"}
+           "auth": "auth", "disabled": "provider_disabled_by_settings", "skills": "skills_not_approved", "not_installed": "provider_unavailable", "unavailable": "unavailable"}
 ERRORS = {"quota", "quota_exhausted", "auth", "not_installed", "permission", "rate_limit", "network", "timeout",
           "uncertain", "budget", "unavailable", "unknown"}
 STOPS = {"pause", "cancel", "stop"}
@@ -112,6 +112,10 @@ def check_provider(name: str, provider, cwd: Path, should_stop: StopCheck, root:
     try: off = "switched off in the settings" if name in disabled_ais(root) else None
     except HarnessError as exc: off = str(exc)  # unreadable settings may have switched it off
     if off: return Checked(provider, cwd, should_stop, "disabled", off)
+    from . import skills
+    try: unknown = ",".join(skills.unapproved(cwd))
+    except HarnessError as exc: unknown = ",".join([str(exc), *getattr(exc, "where", [])])  # what cannot be read is not approved
+    if unknown: return Checked(provider, cwd, should_stop, "skills", unknown)
     check = getattr(provider, "preflight", None)
     if check is None:
         if getattr(provider, "external_calls", True) is not False: raise HarnessError("provider_preflight_required")

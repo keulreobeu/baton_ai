@@ -212,6 +212,14 @@ class SessionTests(work_tests.WorkCase):
         self.assertEqual(self.opened, [])
         self.assertFalse((root / FOLDER).exists())
 
+    def test_an_unapproved_skill_opens_nothing_and_is_named(self):
+        root, project = self.project("p")
+        (root / ".claude/skills/new").mkdir(parents=True)
+        (root / ".claude/skills/new/SKILL.md").write_text("x", encoding="utf-8")
+        shown = self.preview(project, ai="claude")
+        error = self.refused("session_skills_not_approved", self.opener.open, project, {"ai": "claude", "revision": shown["revision"]})
+        self.assertEqual((error.extra["settings"], self.opened, self.providers["claude"].checked), (["new"], [], []))
+
     def test_project_settings_that_bill_elsewhere_or_skip_questions_open_nothing(self):
         root, project = self.project("p")
         folder = root / ".claude"

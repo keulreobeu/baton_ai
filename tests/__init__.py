@@ -27,6 +27,15 @@ else:
     real_vault_path = credential_registry.vault_path
     credential_registry.vault_path = lambda: Path(tempfile.gettempdir()) / "baton-tests-without-a-vault/credentials.sqlite3"
 
+# Nor may the skills that the tester installed for their own AIs stop a test's AI.
+try:
+    from baton import skills
+except ImportError:
+    pass
+else:
+    real_user_places = skills.user_places
+    skills.user_places = lambda: []
+
 # A commit waits until the disk itself has the data, which takes most of the suite's time on Windows. That wait only
 # matters after a power cut, which no test can cause, so databases that a test process opens skip it. Transactions,
 # locks and what other processes see stay the same. The product's own setting is not touched.

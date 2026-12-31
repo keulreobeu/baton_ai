@@ -14,6 +14,7 @@ window.batonWords = {
     promote: "Task 초안으로 저장", stop: "실험 마침", accept_plan: "계획 승인", replan: "남은 일 다시 나누기", restart: "처음부터 다시 작성",
     collect: "지적이 남은 채로 모으기", raise_limit: "실행 횟수 늘리기" },
   reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
+    skills_not_approved: "승인하지 않았거나 바뀐 스킬이 있어 AI를 시작하지 않았습니다. 라운지의 스킬이나 baton skills에서 확인해 주세요",
     validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
     clean_check_not_passed: "새 폴더 확인을 통과해야 합니다", independent_review_required: "독립 검토 증거가 필요합니다", validation_required: "테스트 통과가 필요합니다", related_tests_required: "관련 테스트와 문서 검사를 통과해야 합니다",
     integration_evidence_required: "통합 증거가 필요합니다", official_v3_unresolved: "실패한 전체 검증이 남아 있습니다", execution_budget_exhausted: "실행 횟수나 시간을 다 썼습니다",

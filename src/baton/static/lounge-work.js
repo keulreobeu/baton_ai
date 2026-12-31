@@ -6,7 +6,7 @@
   const words = window.batonWords;
   const $ = (id) => document.getElementById(id);
   const { item, button, say, call } = lounge;
-  const VIEWS = ["home", "report", "tasks", "session", "chats", "settings"];
+  const VIEWS = ["home", "report", "tasks", "session", "chats", "skills", "settings"];
   const opened = {};  // view -> what to load when it opens
   let projects = [];
   let current = null;  // the selected active project
@@ -100,6 +100,7 @@
     const review = entry.auto_review;
     card.append(facts([
       "상태: " + word("state", entry.state) + ", 시도 " + entry.attempt + "/" + entry.max_attempts,
+      entry.reason === "skills_not_approved" && entry.provider_check && "승인이 필요한 스킬: " + entry.provider_check,
       task && "작성한 AI: " + (task.authors.length ? task.authors : task.providers).join(", ") + (task.step ? ", 단계 " + task.step.join("/") : ""),
       "테스트: " + (entry.validation_passed ? "통과" : "통과하지 않음"),
       ...failedChecks(entry),
@@ -165,6 +166,7 @@
     $("report-items").replaceChildren();
     $("report-tasks").replaceChildren();
     $("name-form").hidden = true;
+    $("report-skills").hidden = true;
   }
 
   async function loadReport(timer) {
@@ -174,7 +176,9 @@
     if (lounge.stopped() || project !== current || (timer === true && armed)) return;  // an answer is being given
     if (!result.ok) { clearReport("보고함을 읽지 못했습니다"); if (result.code !== "network") say(reason(result.code)); return; }
     const data = result.data;
-    if (data.record === "none") { clearReport(project.name + ": 맡긴 작업이 아직 없습니다"); return; }
+    $("report-skills").hidden = !data.skills;
+    $("report-skills-open").textContent = "승인을 기다리는 스킬 " + data.skills + "건 보기";
+    if (data.record === "none") { clearReport(project.name + ": 맡긴 작업이 아직 없습니다"); $("report-skills").hidden = !data.skills; return; }
     const groups = data.groups.filter((entry) => entry.reason);
     const entries = data.pending.length + data.pending_experiments.length + groups.length;
     $("report-title").textContent = project.name + (entries ? ": 결정할 일 " + entries + "건" : ": 결정할 일이 없습니다");
@@ -197,6 +201,7 @@
     if (page) window.location.assign(page.url);
   }
   $("menu-keys").addEventListener("click", openKeys);
+  $("report-skills-open").addEventListener("click", () => show("skills"));
   $("report-refresh").addEventListener("click", () => { armed = null; return loadReport(); });
   $("name-form").addEventListener("submit", async (event) => {
     event.preventDefault();

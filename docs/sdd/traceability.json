@@ -160,7 +160,11 @@
     "docs/specs/NOTES-001.md",
     "docs/tasks/TASK-NOTES-001.md",
     "docs/specs/RESEARCH-001.md",
-    "docs/tasks/TASK-RESEARCH-001.md"
+    "docs/tasks/TASK-RESEARCH-001.md",
+    "docs/specs/SKILL-GUARD-001.md",
+    "docs/plans/skill-guard.md",
+    "docs/adr/ADR-SKILL-GUARD-001.md",
+    "docs/tasks/TASK-SKILL-GUARD-001.md"
   ],
   "features": [
     {
@@ -263,45 +267,90 @@
       "requirements": [
         {
           "id": "HANDOFF-FLOW-ENTRY-001-REQ-01",
-          "acs": ["HANDOFF-FLOW-ENTRY-001-AC-01", "HANDOFF-FLOW-ENTRY-001-AC-02"]
+          "acs": [
+            "HANDOFF-FLOW-ENTRY-001-AC-01",
+            "HANDOFF-FLOW-ENTRY-001-AC-02"
+          ]
         },
         {
           "id": "HANDOFF-FLOW-ENTRY-001-REQ-02",
-          "acs": ["HANDOFF-FLOW-ENTRY-001-AC-03", "HANDOFF-FLOW-ENTRY-001-AC-04"]
+          "acs": [
+            "HANDOFF-FLOW-ENTRY-001-AC-03",
+            "HANDOFF-FLOW-ENTRY-001-AC-04"
+          ]
         }
       ],
       "acs": [
         {
           "id": "HANDOFF-FLOW-ENTRY-001-AC-01",
           "tests": [
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_manual_prepare_reads_task_and_preserves_authority"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_current_registration_without_sha_holds_all_fixed_and_checkpoint_requests"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_registered_candidate_supports_git_paths_with_mixed_case"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_completed_report_uses_approved_candidate_and_rejects_stale_evidence"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_owner_excluded_cache_under_tracked_ancestor"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_owner_excluded_cache_is_bound_to_each_real_worktree"}
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_manual_prepare_reads_task_and_preserves_authority"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_current_registration_without_sha_holds_all_fixed_and_checkpoint_requests"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_registered_candidate_supports_git_paths_with_mixed_case"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_completed_report_uses_approved_candidate_and_rejects_stale_evidence"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_owner_excluded_cache_under_tracked_ancestor"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_owner_excluded_cache_is_bound_to_each_real_worktree"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-ENTRY-001-AC-02",
           "tests": [
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_unknown_schema_and_missing_database_fail_without_creating_state"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_installed_data_scheme_has_all_templates"}
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_unknown_schema_and_missing_database_fail_without_creating_state"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_installed_data_scheme_has_all_templates"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-ENTRY-001-AC-03",
           "tests": [
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_accepted_settlement_and_manual_event_replay_share_one_card"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_never_registered_with_compacted_result"}
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_accepted_settlement_and_manual_event_replay_share_one_card"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_never_registered_with_compacted_result"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-ENTRY-001-AC-04",
           "tests": [
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_projection_failure_preserves_settlement_and_exit"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_checkpoint_reobserves_previous_candidate_authority"},
-            {"file": "tests/test_handoff_flow_cli.py", "symbol": "HandoffEntryTests.test_markdown_publication_rechecks_after_seal_and_rerender"}
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_projection_failure_preserves_settlement_and_exit"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_checkpoint_reobserves_previous_candidate_authority"
+            },
+            {
+              "file": "tests/test_handoff_flow_cli.py",
+              "symbol": "HandoffEntryTests.test_markdown_publication_rechecks_after_seal_and_rerender"
+            }
           ]
         }
       ]
@@ -312,37 +361,58 @@
       "requirements": [
         {
           "id": "HANDOFF-FLOW-LOCAL-001-REQ-01",
-          "acs": ["HANDOFF-FLOW-LOCAL-001-AC-01", "HANDOFF-FLOW-LOCAL-001-AC-02"]
+          "acs": [
+            "HANDOFF-FLOW-LOCAL-001-AC-01",
+            "HANDOFF-FLOW-LOCAL-001-AC-02"
+          ]
         },
         {
           "id": "HANDOFF-FLOW-LOCAL-001-REQ-02",
-          "acs": ["HANDOFF-FLOW-LOCAL-001-AC-03", "HANDOFF-FLOW-LOCAL-001-AC-04"]
+          "acs": [
+            "HANDOFF-FLOW-LOCAL-001-AC-03",
+            "HANDOFF-FLOW-LOCAL-001-AC-04"
+          ]
         }
       ],
       "acs": [
         {
           "id": "HANDOFF-FLOW-LOCAL-001-AC-01",
           "tests": [
-            {"file": "tests/test_handoff_flow.py", "symbol": "LocalHandoffTests.test_local_render_and_evidence"},
-            {"file": "tests/test_handoff_flow.py", "symbol": "LocalHandoffTests.test_local_rejects_unsafe_or_incomplete_inputs"}
+            {
+              "file": "tests/test_handoff_flow.py",
+              "symbol": "LocalHandoffTests.test_local_render_and_evidence"
+            },
+            {
+              "file": "tests/test_handoff_flow.py",
+              "symbol": "LocalHandoffTests.test_local_rejects_unsafe_or_incomplete_inputs"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-LOCAL-001-AC-02",
           "tests": [
-            {"file": "tests/test_handoff_flow.py", "symbol": "LocalHandoffTests.test_reuse_requires_current_basis_and_materializes_text"}
+            {
+              "file": "tests/test_handoff_flow.py",
+              "symbol": "LocalHandoffTests.test_reuse_requires_current_basis_and_materializes_text"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-LOCAL-001-AC-03",
           "tests": [
-            {"file": "tests/test_handoff_flow.py", "symbol": "LocalHandoffTests.test_receiver_rechecks_current_facts_and_preserves_reporting"}
+            {
+              "file": "tests/test_handoff_flow.py",
+              "symbol": "LocalHandoffTests.test_receiver_rechecks_current_facts_and_preserves_reporting"
+            }
           ]
         },
         {
           "id": "HANDOFF-FLOW-LOCAL-001-AC-04",
           "tests": [
-            {"file": "tests/test_handoff_flow.py", "symbol": "LocalHandoffTests.test_local_save_is_atomic_and_scoped_to_checkpoint"}
+            {
+              "file": "tests/test_handoff_flow.py",
+              "symbol": "LocalHandoffTests.test_local_save_is_atomic_and_scoped_to_checkpoint"
+            }
           ]
         }
       ]
@@ -1770,28 +1840,449 @@
       "id": "CI-OPT-001",
       "spec": "docs/specs/CI-OPT-001.md",
       "requirements": [
-        {"id": "CI-OPT-001-REQ-01", "acs": ["CI-OPT-001-AC-01", "CI-OPT-001-AC-02"]},
-        {"id": "CI-OPT-001-REQ-02", "acs": ["CI-OPT-001-AC-03", "CI-OPT-001-AC-04"]},
-        {"id": "CI-OPT-001-REQ-03", "acs": ["CI-OPT-001-AC-05", "CI-OPT-001-AC-06"]},
-        {"id": "CI-OPT-001-REQ-04", "acs": ["CI-OPT-001-AC-07", "CI-OPT-001-AC-08", "CI-OPT-001-AC-09"]},
-        {"id": "CI-OPT-001-REQ-05", "acs": ["CI-OPT-001-AC-10"]},
-        {"id": "CI-OPT-001-REQ-06", "acs": ["CI-OPT-001-AC-11", "CI-OPT-001-AC-12"]},
-        {"id": "CI-OPT-001-REQ-07", "acs": ["CI-OPT-001-AC-13"]}
+        {
+          "id": "CI-OPT-001-REQ-01",
+          "acs": [
+            "CI-OPT-001-AC-01",
+            "CI-OPT-001-AC-02"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-02",
+          "acs": [
+            "CI-OPT-001-AC-03",
+            "CI-OPT-001-AC-04"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-03",
+          "acs": [
+            "CI-OPT-001-AC-05",
+            "CI-OPT-001-AC-06"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-04",
+          "acs": [
+            "CI-OPT-001-AC-07",
+            "CI-OPT-001-AC-08",
+            "CI-OPT-001-AC-09"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-05",
+          "acs": [
+            "CI-OPT-001-AC-10"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-06",
+          "acs": [
+            "CI-OPT-001-AC-11",
+            "CI-OPT-001-AC-12"
+          ]
+        },
+        {
+          "id": "CI-OPT-001-REQ-07",
+          "acs": [
+            "CI-OPT-001-AC-13"
+          ]
+        }
       ],
       "acs": [
-        {"id": "CI-OPT-001-AC-01", "tests": [{"file": "tests/test_ci_workflow.py", "symbol": "MethodologyDocsTests.test_ladder_terms_present_in_all_docs"}]},
-        {"id": "CI-OPT-001-AC-02", "tests": [{"file": "tests/test_ci_workflow.py", "symbol": "WorkerIoDocsTests.test_worker_io_terms_present_in_all_docs"}, {"file": "tests/test_observability.py", "symbol": "LedgerTests.test_ci_validation_events_preserve_status_unknowns_and_existing_report"}]},
-        {"id": "CI-OPT-001-AC-03", "tests": [{"file": "tests/test_ci_workflow.py", "symbol": "PrMainWorkflowTests.test_only_supported_pr_activities_and_main_push"}]},
-        {"id": "CI-OPT-001-AC-04", "tests": [{"file": "tests/test_ci_workflow.py", "symbol": "PrMainWorkflowTests.test_pr_number_group_cancels_pr_only_and_main_sha_is_retained"}]},
-        {"id": "CI-OPT-001-AC-05", "tests": [{"file": "tests/test_sdd.py", "symbol": "SddTests.test_shared_task_selection_preserves_status_level_and_path_boundaries"}]},
-        {"id": "CI-OPT-001-AC-06", "tests": [{"file": "tests/test_sdd.py", "symbol": "SddTests.test_pull_request_uses_base_sha_and_only_post_base_changes"}, {"file": "tests/test_sdd.py", "symbol": "SddTests.test_pull_request_missing_base_fails_cli"}]},
-        {"id": "CI-OPT-001-AC-07", "tests": [{"file": "tests/test_ci_plan.py", "symbol": "PolicyTests.test_incomplete_graph_gives_partial_local_v1_v2_and_remote_v3"}, {"file": "tests/test_ci_plan.py", "symbol": "SyntheticGitTests.test_failed_graph_gives_partial_local_v1_v2"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_v1_direct_and_selected_checks_preserve_declared_ac_checks"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_v2_uses_same_planner_and_base_sdd_preserving_commands"}]},
-        {"id": "CI-OPT-001-AC-08", "tests": [{"file": "tests/test_ci_workflow.py", "symbol": "VStageContractTests.test_draft_v2_and_ready_main_windows_pair_are_contractual"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteTests.test_windows_pair_required_for_every_event_and_non_windows_rejected"}, {"file": "tests/test_managed_harness.py", "symbol": "ManagedHarnessTests.test_worker_uses_v1_and_checkpoint_cli_does_not_complete_task"}, {"file": "tests/test_managed_harness.py", "symbol": "ManagedHarnessTests.test_v1_worker_writes_a_bounded_metrics_event_without_finishing_task"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_absent_planner_blocks_baton_and_unknown_identity_without_running_checks"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_absent_planner_keeps_generic_declared_only_validation"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_final_evidence_rejects_baton_candidate_when_planner_absent"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_present_planner_blocks_unknown_or_disagreeing_baton_identity"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_packaged_layout_absent_and_broken_controller_in_real_process"}]},
-        {"id": "CI-OPT-001-AC-09", "tests": [{"file": "tests/test_ci_plan.py", "symbol": "AdapterTests.test_stale_incremental_rechecks_and_persistence_disabled"}, {"file": "tests/test_ci_plan.py", "symbol": "AdapterTests.test_partial_or_missing_test_edge_is_not_complete"}, {"file": "tests/test_ci_plan.py", "symbol": "ImpactedTestFileTests.test_impacted_test_method_with_unrelated_tests_edge_is_selected"}, {"file": "tests/test_ci_plan.py", "symbol": "ImpactedTestFileTests.test_impacted_test_file_helper_selects_whole_test_module"}, {"file": "tests/test_ci_plan.py", "symbol": "ImpactedTestFileTests.test_impacted_test_class_selects_whole_test_module"}, {"file": "tests/test_ci_plan.py", "symbol": "ImpactedTestFileTests.test_impacted_unmapped_support_file_stays_incomplete_and_v2_falls_full"}, {"file": "tests/test_ci_plan.py", "symbol": "AdapterTests.test_cancel_after_cbm_call_prevents_remaining_queries"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_identity_detector_is_positive_bounded_and_marks_unknown"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_interrupted_policy_import_is_not_cached_and_next_load_can_succeed"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_present_planner_blocks_unknown_or_disagreeing_baton_identity"}, {"file": "tests/test_managed_harness.py", "symbol": "PlannerUnavailableTests.test_packaged_layout_absent_and_broken_controller_in_real_process"}, {"file": "tests/test_ci_plan.py", "symbol": "AdapterTests.test_detect_changes_arguments_obey_installed_cli_bounds"}]},
-        {"id": "CI-OPT-001-AC-10", "tests": [{"file": "tests/test_ci_plan.py", "symbol": "RemoteTests.test_main_dispatch_full_explicit_base_and_missing_invalid_base"}]},
-        {"id": "CI-OPT-001-AC-11", "tests": [{"file": "tests/test_ci_plan.py", "symbol": "RemoteTests.test_gate_requires_plan_and_matrix_aggregate_success_without_reuse"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_official_requires_nonzero_no_skip_eligible_summary"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_v2_rejects_empty_skipped_expected_and_unexpected_success"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_real_remote_process_streams_output_and_rejects_exit_zero_skip"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_v2_test_body_and_atexit_skip_words_are_not_result_counts"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_v2_rejects_multiple_summaries_in_either_order"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_real_v2_rejects_summary_shaped_atexit_output_after_skip"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_real_v2_rejects_fake_summary_after_real_summary_evicted_from_tail"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_real_v2_uses_stream_boundaries_when_tail_starts_midline"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteResultTests.test_output_tail_preserves_final_official_summary_after_large_output"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteTests.test_remote_main_logs_ac12_identity_for_every_event_without_raw_event_data"}, {"file": "tests/test_ci_plan.py", "symbol": "RemoteTests.test_partial_rerun_attempt_mismatch_fails_closed_and_regenerated_plan_passes"}]},
-        {"id": "CI-OPT-001-AC-12", "tests": [{"file": "tests/test_ci_plan.py", "symbol": "ReuseTests.test_exact_complete_v3_only_and_never_remote"}, {"file": "tests/test_ci_plan.py", "symbol": "ReuseTests.test_every_identity_field_changed_unknown_partial_missing"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_zero_exit_with_cancel_or_timeout_never_records_full_success"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_cancel_on_final_official_process_is_partial_despite_success_summary"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_plan_identity_changed_before_execution_runs_no_checks"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_unread_doc_candidate_and_outside_section_change_reuse"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_inputs_that_must_invalidate"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_ignored_read_listing_outside_env_manifest_git_invalidate"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_unsuccessful_or_untrusted_sources_reject"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_non_reusable_tests_always_and_expiry"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_reproduces_2026_11_13_five_run_case"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_grandchildren_are_tokenized_and_attributed"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_no_launch_without_its_hook_is_explained_away"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_lost_child_log_of_a_real_child_is_partial"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_log_lost_or_rewritten_after_a_partial_merge_is_incomplete"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_exit_proof_values_and_duplicate_hook_tokens"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_listing_change_never_hides_a_content_env_or_alias_change"}, {"file": "tests/test_verify_environment.py", "symbol": "EvidenceReuseTests.test_listing_and_content_change_together_is_unstable"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_input_read_again_must_still_be_what_was_first_read"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_child_log_sequence_is_strict_with_one_exit_proof"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_child_numbers_match_file_order_under_threads"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_failed_listing_keeps_its_error_type"}, {"file": "tests/test_verify_environment.py", "symbol": "EvidenceReuseTests.test_listing_changed_by_the_suite_uses_the_fallback_and_is_not_reused"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_native_allowlist_ctypes_repo_load_and_mmap"}, {"file": "tests/test_readset.py", "symbol": "ReadsetTests.test_child_alive_at_stop_and_nested_propagation"}, {"file": "tests/test_ci_plan.py", "symbol": "SuiteReuseTests.test_link_targets_resolver_and_missing_listing_are_inputs"}, {"file": "tests/test_verify_environment.py", "symbol": "EvidenceReuseTests.test_execute_then_reuse_then_reexecute_after_input_change"}, {"file": "tests/test_verify_environment.py", "symbol": "EvidenceReuseTests.test_failed_run_is_recorded_but_never_reused_and_sdd_failure_runs_nothing"}, {"file": "tests/test_observability.py", "symbol": "LedgerTests.test_ci_suite_execution_combinations"}, {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_v3_reused_suite_is_recorded_without_counting_as_new_run"}]},
-        {"id": "CI-OPT-001-AC-13", "tests": [{"file": "tests/test_observability.py", "symbol": "LedgerTests.test_ci_validation_events_preserve_status_unknowns_and_existing_report"}, {"file": "tests/test_observability.py", "symbol": "LedgerTests.test_ci_validation_rejects_untrusted_fields_and_invalid_values"}, {"file": "tests/test_observability.py", "symbol": "LedgerTests.test_large_ci_selection_keeps_full_set_digest_under_existing_payload_cap"}, {"file": "tests/test_ci_workflow.py", "symbol": "VStageContractTests.test_measurements_preserve_unknowns_and_no_new_database"}, {"file": "tests/test_managed_harness.py", "symbol": "ManagedHarnessTests.test_worker_uses_v1_and_checkpoint_cli_does_not_complete_task"}, {"file": "tests/test_managed_harness.py", "symbol": "ManagedHarnessTests.test_v1_worker_writes_a_bounded_metrics_event_without_finishing_task"}]}
+        {
+          "id": "CI-OPT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "MethodologyDocsTests.test_ladder_terms_present_in_all_docs"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "WorkerIoDocsTests.test_worker_io_terms_present_in_all_docs"
+            },
+            {
+              "file": "tests/test_observability.py",
+              "symbol": "LedgerTests.test_ci_validation_events_preserve_status_unknowns_and_existing_report"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "PrMainWorkflowTests.test_only_supported_pr_activities_and_main_push"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "PrMainWorkflowTests.test_pr_number_group_cancels_pr_only_and_main_sha_is_retained"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_sdd.py",
+              "symbol": "SddTests.test_shared_task_selection_preserves_status_level_and_path_boundaries"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_sdd.py",
+              "symbol": "SddTests.test_pull_request_uses_base_sha_and_only_post_base_changes"
+            },
+            {
+              "file": "tests/test_sdd.py",
+              "symbol": "SddTests.test_pull_request_missing_base_fails_cli"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "PolicyTests.test_incomplete_graph_gives_partial_local_v1_v2_and_remote_v3"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SyntheticGitTests.test_failed_graph_gives_partial_local_v1_v2"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_v1_direct_and_selected_checks_preserve_declared_ac_checks"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_v2_uses_same_planner_and_base_sdd_preserving_commands"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "VStageContractTests.test_draft_v2_and_ready_main_windows_pair_are_contractual"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_windows_pair_required_for_every_event_and_non_windows_rejected"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ManagedHarnessTests.test_worker_uses_v1_and_checkpoint_cli_does_not_complete_task"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ManagedHarnessTests.test_v1_worker_writes_a_bounded_metrics_event_without_finishing_task"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_absent_planner_blocks_baton_and_unknown_identity_without_running_checks"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_absent_planner_keeps_generic_declared_only_validation"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_final_evidence_rejects_baton_candidate_when_planner_absent"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_present_planner_blocks_unknown_or_disagreeing_baton_identity"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_packaged_layout_absent_and_broken_controller_in_real_process"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "AdapterTests.test_stale_incremental_rechecks_and_persistence_disabled"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "AdapterTests.test_partial_or_missing_test_edge_is_not_complete"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ImpactedTestFileTests.test_impacted_test_method_with_unrelated_tests_edge_is_selected"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ImpactedTestFileTests.test_impacted_test_file_helper_selects_whole_test_module"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ImpactedTestFileTests.test_impacted_test_class_selects_whole_test_module"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ImpactedTestFileTests.test_impacted_unmapped_support_file_stays_incomplete_and_v2_falls_full"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "AdapterTests.test_cancel_after_cbm_call_prevents_remaining_queries"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_identity_detector_is_positive_bounded_and_marks_unknown"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_interrupted_policy_import_is_not_cached_and_next_load_can_succeed"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_present_planner_blocks_unknown_or_disagreeing_baton_identity"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "PlannerUnavailableTests.test_packaged_layout_absent_and_broken_controller_in_real_process"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "AdapterTests.test_detect_changes_arguments_obey_installed_cli_bounds"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_main_dispatch_full_explicit_base_and_missing_invalid_base"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-11",
+          "tests": [
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_gate_requires_plan_and_matrix_aggregate_success_without_reuse"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_official_requires_nonzero_no_skip_eligible_summary"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_v2_rejects_empty_skipped_expected_and_unexpected_success"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_real_remote_process_streams_output_and_rejects_exit_zero_skip"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_v2_test_body_and_atexit_skip_words_are_not_result_counts"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_v2_rejects_multiple_summaries_in_either_order"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_real_v2_rejects_summary_shaped_atexit_output_after_skip"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_real_v2_rejects_fake_summary_after_real_summary_evicted_from_tail"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_real_v2_uses_stream_boundaries_when_tail_starts_midline"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_output_tail_preserves_final_official_summary_after_large_output"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_remote_main_logs_ac12_identity_for_every_event_without_raw_event_data"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_partial_rerun_attempt_mismatch_fails_closed_and_regenerated_plan_passes"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-12",
+          "tests": [
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ReuseTests.test_exact_complete_v3_only_and_never_remote"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "ReuseTests.test_every_identity_field_changed_unknown_partial_missing"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_zero_exit_with_cancel_or_timeout_never_records_full_success"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_cancel_on_final_official_process_is_partial_despite_success_summary"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_plan_identity_changed_before_execution_runs_no_checks"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_unread_doc_candidate_and_outside_section_change_reuse"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_inputs_that_must_invalidate"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_ignored_read_listing_outside_env_manifest_git_invalidate"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_unsuccessful_or_untrusted_sources_reject"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_non_reusable_tests_always_and_expiry"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_reproduces_2026_11_13_five_run_case"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_grandchildren_are_tokenized_and_attributed"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_no_launch_without_its_hook_is_explained_away"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_lost_child_log_of_a_real_child_is_partial"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_log_lost_or_rewritten_after_a_partial_merge_is_incomplete"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_exit_proof_values_and_duplicate_hook_tokens"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_listing_change_never_hides_a_content_env_or_alias_change"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "EvidenceReuseTests.test_listing_and_content_change_together_is_unstable"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_input_read_again_must_still_be_what_was_first_read"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_child_log_sequence_is_strict_with_one_exit_proof"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_child_numbers_match_file_order_under_threads"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_failed_listing_keeps_its_error_type"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "EvidenceReuseTests.test_listing_changed_by_the_suite_uses_the_fallback_and_is_not_reused"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_native_allowlist_ctypes_repo_load_and_mmap"
+            },
+            {
+              "file": "tests/test_readset.py",
+              "symbol": "ReadsetTests.test_child_alive_at_stop_and_nested_propagation"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "SuiteReuseTests.test_link_targets_resolver_and_missing_listing_are_inputs"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "EvidenceReuseTests.test_execute_then_reuse_then_reexecute_after_input_change"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "EvidenceReuseTests.test_failed_run_is_recorded_but_never_reused_and_sdd_failure_runs_nothing"
+            },
+            {
+              "file": "tests/test_observability.py",
+              "symbol": "LedgerTests.test_ci_suite_execution_combinations"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_v3_reused_suite_is_recorded_without_counting_as_new_run"
+            }
+          ]
+        },
+        {
+          "id": "CI-OPT-001-AC-13",
+          "tests": [
+            {
+              "file": "tests/test_observability.py",
+              "symbol": "LedgerTests.test_ci_validation_events_preserve_status_unknowns_and_existing_report"
+            },
+            {
+              "file": "tests/test_observability.py",
+              "symbol": "LedgerTests.test_ci_validation_rejects_untrusted_fields_and_invalid_values"
+            },
+            {
+              "file": "tests/test_observability.py",
+              "symbol": "LedgerTests.test_large_ci_selection_keeps_full_set_digest_under_existing_payload_cap"
+            },
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "VStageContractTests.test_measurements_preserve_unknowns_and_no_new_database"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ManagedHarnessTests.test_worker_uses_v1_and_checkpoint_cli_does_not_complete_task"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ManagedHarnessTests.test_v1_worker_writes_a_bounded_metrics_event_without_finishing_task"
+            }
+          ]
+        }
       ]
     },
     {
@@ -4525,104 +5016,370 @@
       "id": "PARALLEL-001",
       "spec": "docs/specs/PARALLEL-001.md",
       "requirements": [
-        {"id": "PARALLEL-001-REQ-01", "acs": ["PARALLEL-001-AC-01", "PARALLEL-001-AC-02", "PARALLEL-001-AC-03"]},
-        {"id": "PARALLEL-001-REQ-02", "acs": ["PARALLEL-001-AC-04", "PARALLEL-001-AC-05", "PARALLEL-001-AC-06"]},
-        {"id": "PARALLEL-001-REQ-03", "acs": ["PARALLEL-001-AC-07", "PARALLEL-001-AC-08", "PARALLEL-001-AC-09", "PARALLEL-001-AC-10"]},
-        {"id": "PARALLEL-001-REQ-04", "acs": ["PARALLEL-001-AC-11", "PARALLEL-001-AC-12", "PARALLEL-001-AC-13"]}
+        {
+          "id": "PARALLEL-001-REQ-01",
+          "acs": [
+            "PARALLEL-001-AC-01",
+            "PARALLEL-001-AC-02",
+            "PARALLEL-001-AC-03"
+          ]
+        },
+        {
+          "id": "PARALLEL-001-REQ-02",
+          "acs": [
+            "PARALLEL-001-AC-04",
+            "PARALLEL-001-AC-05",
+            "PARALLEL-001-AC-06"
+          ]
+        },
+        {
+          "id": "PARALLEL-001-REQ-03",
+          "acs": [
+            "PARALLEL-001-AC-07",
+            "PARALLEL-001-AC-08",
+            "PARALLEL-001-AC-09",
+            "PARALLEL-001-AC-10"
+          ]
+        },
+        {
+          "id": "PARALLEL-001-REQ-04",
+          "acs": [
+            "PARALLEL-001-AC-11",
+            "PARALLEL-001-AC-12",
+            "PARALLEL-001-AC-13"
+          ]
+        }
       ],
       "acs": [
-        {"id": "PARALLEL-001-AC-01", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_list_refused_twice_or_a_lead_that_writes_goes_to_a_person"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_lead_at_its_limit_hands_over_to_the_next_ai"}
-        ]},
-        {"id": "PARALLEL-001-AC-02", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_list_is_checked_before_anyone_sees_it"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_only_a_group_can_put_a_task_into_a_group"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"}
-        ]},
-        {"id": "PARALLEL-001-AC-03", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_shown_plan_is_registered_whole_or_not_at_all"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_approved_plan_starts_from_the_present_commit"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_branch_of_that_name_is_left_alone"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_page_shows_a_group_and_takes_its_answer"}
-        ]},
-        {"id": "PARALLEL-001-AC-04", "tests": [
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_ready_tasks_overlap_up_to_the_limit"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_task_that_must_wait_gets_no_process"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_run_started_by_hand_takes_a_place"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_one_worker_for_each_repository"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_a_run_that_never_starts_its_task_is_not_repeated_at_once"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_an_experiment_takes_turns_with_tasks_in_the_same_places"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_the_limit_is_checked_and_one_is_the_plain_worker"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerTests.test_many_worktrees_are_added_at_once"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_a_killed_worker_leaves_its_runs_and_the_next_one_counts_them"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_on_the_next_worker_ends_the_runs_of_a_killed_one"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_while_a_run_is_being_started_ends_it_too"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_ctrl_c_ends_the_runs"},
-          {"file": "tests/test_parallel.py", "symbol": "WorkerProcessTests.test_the_stop_file_ends_a_run_and_ctrl_c_writes_it"}
-        ]},
-        {"id": "PARALLEL-001-AC-05", "tests": [
-          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_tests_run_one_at_a_time_while_authors_overlap"},
-          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_the_wait_is_recorded_and_is_not_the_tasks_time"},
-          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_pause_and_cancel_count_while_waiting"},
-          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_the_stop_file_ends_a_run_that_waits"},
-          {"file": "tests/test_parallel.py", "symbol": "ChecksTurnTests.test_a_plain_run_does_not_wait"}
-        ]},
-        {"id": "PARALLEL-001-AC-06", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_only_a_person_raises_the_number_of_runs"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_waits_when_others_met_every_limit"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_reset_too_far_away_is_a_persons_matter"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_raised_limit_goes_on_where_the_limit_came"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_run_refused_by_the_limit_is_no_try"}
-        ]},
-        {"id": "PARALLEL-001-AC-07", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_unclear_checks_changed_files_and_secrets_stop_one_task"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"}
-        ]},
-        {"id": "PARALLEL-001-AC-08", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_change_that_breaks_the_others_goes_back_once"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_second_break_goes_to_a_person_who_can_start_the_task_over"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_crash_around_the_move_is_finished_or_undone"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_pause_or_cancel_during_the_checks_moves_nothing"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_combined_tree_keeps_deletions_and_refuses_two_changes_of_one_file"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_parallel_worker_finishes_a_group_by_itself"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_the_folder_of_a_fix_belongs_to_no_other_task"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_unexpected_error_stops_one_step_and_not_the_worker"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_folder_deleted_by_hand_does_not_block_a_restart"}
-        ]},
-        {"id": "PARALLEL-001-AC-09", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"}
-        ]},
-        {"id": "PARALLEL-001-AC-10", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_pause_keeps_what_is_finished_and_a_cancel_ends_the_rest"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_question_during_a_pause_is_still_asked"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
-        ]},
-        {"id": "PARALLEL-001-AC-11", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_strict_needs_an_ai_that_writes_nothing_and_its_pass"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_whole_that_cannot_be_reviewed"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_without_another_ai_says_that_nobody_reviewed_the_whole"}
-        ]},
-        {"id": "PARALLEL-001-AC-12", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_approval_is_for_everything_or_nothing"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_branch_changed_after_the_checks_is_not_offered_for_approval"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"}
-        ]},
-        {"id": "PARALLEL-001-AC-13", "tests": [
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_failed_whole_is_planned_again_around_what_is_done"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_new_plan_waits_until_the_old_tasks_have_stopped"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
-        ]}
+        {
+          "id": "PARALLEL-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_list_refused_twice_or_a_lead_that_writes_goes_to_a_person"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_lead_at_its_limit_hands_over_to_the_next_ai"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_list_is_checked_before_anyone_sees_it"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_only_a_group_can_put_a_task_into_a_group"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_lead_writes_a_list_and_nothing_else"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_shown_plan_is_registered_whole_or_not_at_all"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_an_approved_plan_starts_from_the_present_commit"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_branch_of_that_name_is_left_alone"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_page_shows_a_group_and_takes_its_answer"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_ready_tasks_overlap_up_to_the_limit"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_a_task_that_must_wait_gets_no_process"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_a_run_started_by_hand_takes_a_place"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_one_worker_for_each_repository"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_a_run_that_never_starts_its_task_is_not_repeated_at_once"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_an_experiment_takes_turns_with_tasks_in_the_same_places"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_the_limit_is_checked_and_one_is_the_plain_worker"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerTests.test_many_worktrees_are_added_at_once"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerProcessTests.test_a_killed_worker_leaves_its_runs_and_the_next_one_counts_them"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerProcessTests.test_ctrl_c_on_the_next_worker_ends_the_runs_of_a_killed_one"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerProcessTests.test_ctrl_c_while_a_run_is_being_started_ends_it_too"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerProcessTests.test_ctrl_c_ends_the_runs"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "WorkerProcessTests.test_the_stop_file_ends_a_run_and_ctrl_c_writes_it"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "ChecksTurnTests.test_tests_run_one_at_a_time_while_authors_overlap"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "ChecksTurnTests.test_the_wait_is_recorded_and_is_not_the_tasks_time"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "ChecksTurnTests.test_pause_and_cancel_count_while_waiting"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "ChecksTurnTests.test_the_stop_file_ends_a_run_that_waits"
+            },
+            {
+              "file": "tests/test_parallel.py",
+              "symbol": "ChecksTurnTests.test_a_plain_run_does_not_wait"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_only_a_person_raises_the_number_of_runs"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_task_waits_when_others_met_every_limit"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_reset_too_far_away_is_a_persons_matter"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_raised_limit_goes_on_where_the_limit_came"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_run_refused_by_the_limit_is_no_try"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_unclear_checks_changed_files_and_secrets_stop_one_task"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_change_that_breaks_the_others_goes_back_once"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_second_break_goes_to_a_person_who_can_start_the_task_over"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_crash_around_the_move_is_finished_or_undone"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_pause_or_cancel_during_the_checks_moves_nothing"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_combined_tree_keeps_deletions_and_refuses_two_changes_of_one_file"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_parallel_worker_finishes_a_group_by_itself"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_folder_of_a_fix_belongs_to_no_other_task"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_an_unexpected_error_stops_one_step_and_not_the_worker"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_folder_deleted_by_hand_does_not_block_a_restart"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_pause_keeps_what_is_finished_and_a_cancel_ends_the_rest"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_question_during_a_pause_is_still_asked"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-11",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_strict_needs_an_ai_that_writes_nothing_and_its_pass"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_whole_that_cannot_be_reviewed"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_standard_without_another_ai_says_that_nobody_reviewed_the_whole"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-12",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_finished_tasks_come_together_and_one_answer_completes_them"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_approval_is_for_everything_or_nothing"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_an_open_or_moved_branch_waits_for_a_person"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_branch_changed_after_the_checks_is_not_offered_for_approval"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_one_stopped_task_stops_only_what_waits_for_it"
+            }
+          ]
+        },
+        {
+          "id": "PARALLEL-001-AC-13",
+          "tests": [
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_failed_whole_is_planned_again_around_what_is_done"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_new_plan_waits_until_the_old_tasks_have_stopped"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"
+            }
+          ]
+        }
       ]
     },
     {
@@ -4724,107 +5481,358 @@
       "id": "CHANGE-CHECK-001",
       "spec": "docs/specs/CHANGE-CHECK-001.md",
       "requirements": [
-        {"id": "CHANGE-CHECK-001-REQ-01", "acs": ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03"]},
-        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]},
-        {"id": "CHANGE-CHECK-001-REQ-03", "acs": ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]}
+        {
+          "id": "CHANGE-CHECK-001-REQ-01",
+          "acs": [
+            "CHANGE-CHECK-001-AC-01",
+            "CHANGE-CHECK-001-AC-02",
+            "CHANGE-CHECK-001-AC-03"
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-REQ-02",
+          "acs": [
+            "CHANGE-CHECK-001-AC-04",
+            "CHANGE-CHECK-001-AC-05"
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-REQ-03",
+          "acs": [
+            "CHANGE-CHECK-001-AC-06",
+            "CHANGE-CHECK-001-AC-07"
+          ]
+        }
       ],
       "acs": [
-        {"id": "CHANGE-CHECK-001-AC-01", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_nothing_outside_the_allowed_paths_can_be_hidden"},
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_the_files_alone_show_it_when_the_settings_were_like_that_before"},
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_hidden_change_of_an_allowed_file_is_refused_too"},
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_ordinary_work_passes"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_hidden_change_ends_the_run"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-02", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_changed_setting_ends_the_run_before_the_checks"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_settings_that_are_put_back_need_no_answer"},
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_what_a_person_does_meanwhile_is_not_a_change"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-03", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_record_is_kept_checked_and_made_again_when_there_is_none"},
-          {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_link_is_noted_and_never_followed"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-04", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_checks_that_change_their_own_folder_do_not_count"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_main_folder_has_settings_of_its_own"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-05", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-06", "tests": [
-          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_anything_else_is_refused"},
-          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_a_missing_program_is_refused"},
-          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_it_is_on_until_a_person_turns_it_off"},
-          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_every_check_of_a_task_runs_inside"},
-          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used"},
-          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_an_ai_cannot_turn_it_off_for_its_own_checks"}
-        ]},
-        {"id": "CHANGE-CHECK-001-AC-07", "tests": [
-          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_the_list_comes_from_the_commit_the_task_started_from"},
-          {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_the_list_of_this_repository_names_real_tests"},
-          {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_tests_that_cannot_run_inside_are_left_to_the_ci"},
-          {"file": "tests/test_verify_environment.py", "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"}
-        ]}
+        {
+          "id": "CHANGE-CHECK-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_nothing_outside_the_allowed_paths_can_be_hidden"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_the_files_alone_show_it_when_the_settings_were_like_that_before"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_a_hidden_change_of_an_allowed_file_is_refused_too"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_ordinary_work_passes"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_a_hidden_change_ends_the_run"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_a_changed_setting_ends_the_run_before_the_checks"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_settings_that_are_put_back_need_no_answer"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_what_a_person_does_meanwhile_is_not_a_change"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_the_record_is_kept_checked_and_made_again_when_there_is_none"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "HiddenChangeTests.test_a_link_is_noted_and_never_followed"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_checks_that_change_their_own_folder_do_not_count"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_the_main_folder_has_settings_of_its_own"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"
+            },
+            {
+              "file": "tests/test_untouched.py",
+              "symbol": "CleanChecksTests.test_a_forged_commit_on_the_branch_of_the_task_is_not_taken"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfineTests.test_anything_else_is_refused"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfineTests.test_a_missing_program_is_refused"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfineTests.test_it_is_on_until_a_person_turns_it_off"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfinedTaskTests.test_every_check_of_a_task_runs_inside"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfinedTaskTests.test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfinedTaskTests.test_an_ai_cannot_turn_it_off_for_its_own_checks"
+            }
+          ]
+        },
+        {
+          "id": "CHANGE-CHECK-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfineTests.test_the_list_comes_from_the_commit_the_task_started_from"
+            },
+            {
+              "file": "tests/test_confine.py",
+              "symbol": "ConfineTests.test_the_list_of_this_repository_names_real_tests"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_tests_that_cannot_run_inside_are_left_to_the_ci"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"
+            }
+          ]
+        }
       ]
     },
     {
       "id": "LOUNGE-CHATS-001",
       "spec": "docs/specs/LOUNGE-CHATS-001.md",
       "requirements": [
-        {"id": "LOUNGE-CHATS-001-REQ-01", "acs": ["LOUNGE-CHATS-001-AC-01", "LOUNGE-CHATS-001-AC-02", "LOUNGE-CHATS-001-AC-03"]},
-        {"id": "LOUNGE-CHATS-001-REQ-02", "acs": ["LOUNGE-CHATS-001-AC-04"]},
-        {"id": "LOUNGE-CHATS-001-REQ-03", "acs": ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-06", "LOUNGE-CHATS-001-AC-07"]}
+        {
+          "id": "LOUNGE-CHATS-001-REQ-01",
+          "acs": [
+            "LOUNGE-CHATS-001-AC-01",
+            "LOUNGE-CHATS-001-AC-02",
+            "LOUNGE-CHATS-001-AC-03"
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-REQ-02",
+          "acs": [
+            "LOUNGE-CHATS-001-AC-04"
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-REQ-03",
+          "acs": [
+            "LOUNGE-CHATS-001-AC-05",
+            "LOUNGE-CHATS-001-AC-06",
+            "LOUNGE-CHATS-001-AC-07"
+          ]
+        }
       ],
       "acs": [
-        {"id": "LOUNGE-CHATS-001-AC-01", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-02", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-03", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-04", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_connected_project_names_its_chats"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-05", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-06", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
-        ]},
-        {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
-        ]}
+        {
+          "id": "LOUNGE-CHATS-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_a_connected_project_names_its_chats"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"
+            }
+          ]
+        },
+        {
+          "id": "LOUNGE-CHATS-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"
+            },
+            {
+              "file": "tests/test_lounge_chats.py",
+              "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"
+            }
+          ]
+        }
       ]
     },
     {
@@ -5033,6 +6041,249 @@
             {
               "file": "tests/test_lounge_open.py",
               "symbol": "SessionTests.test_the_readme_names_every_skill"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SKILL-GUARD-001",
+      "spec": "docs/specs/SKILL-GUARD-001.md",
+      "requirements": [
+        {
+          "id": "SKILL-GUARD-001-REQ-01",
+          "acs": [
+            "SKILL-GUARD-001-AC-01",
+            "SKILL-GUARD-001-AC-02",
+            "SKILL-GUARD-001-AC-03"
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-REQ-02",
+          "acs": [
+            "SKILL-GUARD-001-AC-04",
+            "SKILL-GUARD-001-AC-05"
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-REQ-03",
+          "acs": [
+            "SKILL-GUARD-001-AC-06",
+            "SKILL-GUARD-001-AC-07",
+            "SKILL-GUARD-001-AC-08"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "SKILL-GUARD-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GateTests.test_no_ai_starts_with_an_unapproved_skill"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GateTests.test_a_record_that_cannot_be_read_starts_nothing"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GateTests.test_orca_gets_no_task_with_an_unapproved_skill"
+            },
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_an_unapproved_skill_opens_nothing_and_is_named"
+            },
+            {
+              "file": "tests/test_flow_runtime.py",
+              "symbol": "FlowRuntimeTests.test_a_skill_that_only_the_commit_holds_starts_nothing"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GateTests.test_the_quota_ping_waits_too"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_every_project_folder_that_an_ai_reads_is_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_the_folders_above_the_workspace_are_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_the_users_own_folders_are_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_linked_host_folder_is_checked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_skills_synced_from_the_account_are_counted_one_by_one"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_skill_is_known_only_with_the_approved_content"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_link_counts_with_the_content_it_leads_to"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_a_link_inside_a_skill_counts_with_its_target"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_batons_own_skill_needs_no_approval_until_it_changes"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_revoking_stops_the_next_start"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_compiled_python_never_stays_unchecked"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "StateTests.test_what_is_beside_the_files_counts_too"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GitTests.test_one_folder_of_one_commit_is_taken"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GitTests.test_only_a_github_repository_is_a_source"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "GitTests.test_a_link_in_the_repository_is_refused"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "FetchSettingsTests.test_git_runs_without_hooks_logins_or_other_protocols"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_unsafe_file_names_are_refused"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_a_fetched_skill_waits_where_no_ai_reads_it"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_the_shape_of_the_known_attack_is_refused"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_each_refused_kind"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_ordinary_text_is_not_refused"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_what_only_informs_is_shown"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_a_broken_byte_or_size_does_not_turn_the_rules_off"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_every_command_that_runs_on_load_is_shown"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "RuleTests.test_many_harmless_findings_hide_no_other_kind"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_an_approval_installs_exactly_what_was_shown"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_every_refused_finding_needs_its_own_yes"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_an_unapproved_skill_of_the_same_name_is_never_replaced"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_nothing_is_installed_through_a_link"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_a_repository_is_never_replaced"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "InstallTests.test_a_failed_install_leaves_no_approval"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "CommandTests.test_an_answer_needs_a_window"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "CommandTests.test_register_asks_for_each_kind_and_the_number"
+            },
+            {
+              "file": "tests/test_skills.py",
+              "symbol": "CommandTests.test_approve_asks_for_the_name"
+            }
+          ]
+        },
+        {
+          "id": "SKILL-GUARD-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "DeskTests.test_a_skill_goes_from_waiting_to_installed"
+            },
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "DeskTests.test_installed_skills_are_approved_as_shown_with_named_exceptions"
+            },
+            {
+              "file": "tests/test_lounge_skills.py",
+              "symbol": "PageTests.test_nothing_is_sent_before_every_exception_is_marked"
             }
           ]
         }

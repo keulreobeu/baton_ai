@@ -25,6 +25,7 @@
     <button type="button" id="menu-tasks">작업 맡기기</button>
     <button type="button" id="menu-session">새 대화</button>
     <button type="button" id="menu-chats">채팅 기록</button>
+    <button type="button" id="menu-skills">스킬</button>
     <button type="button" id="menu-settings">설정</button>
     <button type="button" id="menu-keys">키 관리</button>
   </nav>
@@ -44,6 +45,7 @@
         <button type="button" id="go-tasks"><b>작업 맡기기</b><span>목표를 적어 대기열에 올립니다</span></button>
         <button type="button" id="go-report"><b>보고함</b><span>멈춘 작업과 승인할 일을 봅니다</span></button>
         <button type="button" id="go-chats"><b>채팅 기록</b><span>나눈 대화의 문제, 해결, 결정을 봅니다</span></button>
+        <button type="button" id="go-skills"><b>스킬</b><span>새 스킬을 검사하고 승인해 설치합니다</span></button>
         <button type="button" id="go-settings"><b>프로젝트 설정</b><span>정책, 모델, AI 연결을 바꿉니다</span></button>
         <button type="button" id="go-connect"><b>프로젝트 연결</b><span>작업 폴더를 새로 등록합니다</span></button>
         <button type="button" id="go-keys"><b>키 관리</b><span>API 키를 저장하고 정리합니다</span></button>
@@ -85,6 +87,7 @@
         <label for="answer-name">답을 기록할 이름 (영문, 숫자, -, _)</label>
         <div class="row"><input id="answer-name" autocomplete="off" spellcheck="false" maxlength="100"><button type="submit">저장</button></div>
       </form>
+      <div class="row" id="report-skills" hidden><button type="button" id="report-skills-open"></button></div>
       <div class="row"><button type="button" id="summary-preview">AI로 요약</button></div>
       <div class="panel" id="summary-plan" hidden>
         <h2 id="summary-title"></h2>
@@ -223,6 +226,34 @@
         <ol id="chats-talk-said" class="said"></ol>
       </div>
     </div>
+    <div id="view-skills" hidden>
+      <p class="eyebrow">BATON · SKILLS</p>
+      <h1 id="skills-title">스킬</h1>
+      <p class="muted">승인한 내용 그대로인 스킬만 AI가 읽게 합니다. 승인하지 않았거나 바뀐 스킬이 하나라도 있으면 BATON은 AI를 시작하지 않습니다. 검사에서 나온 것이 없어도 안전하다는 뜻은 아닙니다. 모르는 곳에서 만든 스킬은 내용을 읽고 정하세요.</p>
+      <div class="panel">
+        <h2>새 스킬 받기</h2>
+        <p class="muted">받은 파일은 AI가 읽지 않는 대기 폴더에 두고 실행하지 않습니다.</p>
+        <form id="skills-fetch">
+          <div class="fields">
+            <label for="skills-source">GitHub 저장소나 이 PC의 폴더</label><input id="skills-source" autocomplete="off" spellcheck="false" placeholder="owner/repository" required>
+            <label for="skills-path">저장소 안의 스킬 폴더 (선택)</label><input id="skills-path" autocomplete="off" spellcheck="false" placeholder="skills/name">
+            <label for="skills-commit">커밋 (선택, 비우면 지금 최신으로 고정)</label><input id="skills-commit" autocomplete="off" spellcheck="false" maxlength="40">
+          </div>
+          <div class="row"><button type="submit" class="primary">받아서 검사</button></div>
+        </form>
+      </div>
+      <div id="skills-waiting" class="cards"></div>
+      <div class="panel" id="skills-unknown" hidden>
+        <h2 id="skills-unknown-title"></h2>
+        <ul id="skills-unknown-list" class="facts"></ul>
+        <div id="skills-unknown-rules"></div>
+        <div class="row"><button type="button" id="skills-register" class="danger">고른 스킬을 지금 내용 그대로 승인</button></div>
+      </div>
+      <h2>승인한 스킬</h2>
+      <ul id="skills-approved" class="requests"></ul>
+      <p id="skills-empty" class="muted" hidden>아직 승인한 스킬이 없습니다.</p>
+      <div class="row"><button type="button" id="skills-refresh">새로 고침</button></div>
+    </div>
     <div id="view-settings">
     <p class="eyebrow">BATON · SETTINGS</p>
     <h1>설정</h1>
@@ -344,5 +375,6 @@
 <script src="/static/lounge-tasks.js"></script>
 <script src="/static/lounge-summary.js"></script>
 <script src="/static/lounge-chats.js"></script>
+<script src="/static/lounge-skills.js"></script>
 </body>
 </html>

@@ -13,6 +13,15 @@ from .state import Store
 
 # What happened and what to do next, for the person who reads the error of a `baton` command.
 ERROR_HELP = {
+    "skills_not_approved": "승인하지 않았거나 승인한 뒤 바뀐 스킬이 있어 AI를 시작하지 않았습니다. `where`의 스킬을 `baton skills`로 확인해 승인하거나 지운 뒤 다시 실행해 주세요.",
+    "skills_unreadable": "스킬 폴더를 읽을 수 없습니다. 읽지 못한 스킬은 승인하지 않은 것으로 봅니다. 폴더의 읽기 권한과 자기 자신을 가리키는 링크가 있는지 확인해 주세요.",
+    "skills_record_unreadable": "스킬 승인 기록을 읽을 수 없습니다. BATON 홈 폴더의 skills 폴더에 읽고 쓸 수 있는지 확인해 주세요.",
+    "skill_answer_needs_window": "승인은 사람이 직접 터미널 창에서 답해야 합니다. AI나 스크립트를 거치지 말고 터미널에서 실행하거나 라운지의 스킬 화면을 써 주세요.",
+    "skill_path_required": "저장소에 스킬이 여러 개 있습니다. `where`에 나온 폴더 하나를 `--path`로 지정해 주세요.",
+    "skill_changed_since_shown": "확인한 뒤 스킬의 내용이 바뀌었거나 파일이 없어져 승인하지 않았습니다. `baton skills`로 다시 확인해 주세요.",
+    "skill_exceptions_required": "막은 항목을 모두 예외로 승인하지 않아 설치하지 않았습니다. 필요 없는 스킬이면 `baton skills discard`로 버려 주세요.",
+    "skill_conflict": "같은 이름의 승인하지 않은 스킬이 이미 있어 덮어쓰지 않았습니다. 그 스킬을 먼저 확인해 지우거나 승인해 주세요.",
+    "skill_fetch_failed": "스킬을 받지 못했습니다. 저장소 이름, 커밋, 네트워크를 확인해 주세요. 비공개 저장소는 직접 내려받아 `--folder`로 지정해 주세요.",
     "request_file_not_found": "요청 파일을 찾을 수 없습니다. 파일 경로와 이름을 확인한 뒤 다시 실행해 주세요.",
     "request_file_unreadable": "요청 파일을 읽을 수 없습니다. 폴더가 아닌 파일을 지정했는지, 읽기 권한이 있는지 확인해 주세요.",
     "invalid_json_file": "요청 파일의 내용이 올바른 JSON이 아닙니다. JSON 문법을 고치고 UTF-8로 저장한 뒤 다시 실행해 주세요.",
