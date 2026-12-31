@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 from bisect import bisect_left
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -36,12 +37,21 @@ _SHELL = re.compile(r"\(\s*[\"']?(?:\S*[\\/])?(?:bash|sh|zsh|dash|fish|cmd|power
 _HIDDEN = re.compile("[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f\u2028\u2029\u2800\ufe00-\ufe0d\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2069\u3164\ufeff\uffa0\ufff9-\ufffb\U000e0000-\U000e0fff]|(?<![\u2600-\u27bf\ufe0f\U0001f000-\U0001faff])\u200d")
 _BASE64 = re.compile(r"[A-Za-z0-9+/_-]{24,}={0,2}")
 _WRAPPED = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-_BYTES = re.compile(r"(?:[0-9a-fA-F]{2}){200,}|(?:\\x[0-9a-fA-F]{2}){40,}|(?:\\u[0-9a-fA-F]{4}){40,}|(?:(?:0x[0-9a-fA-F]{1,2}|\d{1,3})\s*,\s*){200,}")
+_BYTES = tuple((sign, re.compile(pattern)) for sign, pattern in (("", r"(?:[0-9a-fA-F]{2}){200,}"), ("\\x", r"(?:\\x[0-9a-fA-F]{2}){40,}"), ("\\u", r"(?:\\u[0-9a-fA-F]{4}){40,}"),
+                                                                ("0x", r"(?:(?:0x[0-9a-fA-F]{1,2}|\d{1,3})\s*,\s*){200,}"), (",", r"(?:\d{1,3}\s*,\s*){200,}")))  # apart, and only where the sign is: faster than one pattern. "0x" finds all that "," does
 _TELLING = re.compile(rb"https?://|powershell|cmd\.exe|/bin/|curl |wget |eval|exec|import |require\(|child_process", re.I)
 _ADDRESS = re.compile(r"\b(?:https?|wss?|ftp)://([^\s/\"'<>`)\]}\\]+)", re.I)
 _INSTALL = re.compile(r"\b(?:npx|bunx|uvx|pnpm\s+(?:add|dlx|i|install)|yarn\s+(?:add|dlx)|npm\s+(?:i|install|ci|exec)|bun\s+(?:add|install|x)|pip[x3]?\s+(?:install|run)|uv\s+(?:add|pip|tool|run)|cargo\s+install|go\s+install|gem\s+install|brew\s+install|winget|choco|scoop|apt(?:-get)?\s+install|curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|certutil|bitsadmin)\b[^\n]{0,100}", re.I)
 _RUNS = re.compile(r"\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\|\s*(?:python3?|node|iex)\b|\b(?:iex|Invoke-Expression|FromBase64String|DownloadString|runInThisContext|runInNewContext|child_process|subprocess|os\.system|atob|marshal\.loads)\b|\b(?:eval|exec|Function)\s*\(|-(?:e|en|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}|\bSet-ExecutionPolicy\b|\bAdd-MpPreference\b|\bschtasks\b", re.I)
 _SECRETS = re.compile(r"(?<![\w.])\.env\b|\.ssh\b|\bid_(?:rsa|ed25519)\b|\.aws\b|\.npmrc\b|\.netrc\b|\.git-credentials\b|\.kube\b|\bLogin Data\b|\bUser Data\b|\bCookies\b|%?(?:LOCAL)?APPDATA%?|\bkeychain\b|\bcredential(?:s| manager)\b|\bwallet\b|\bmetamask\b|\b[A-Z][A-Z0-9_]*(?:API_KEY|_TOKEN|_SECRET)\b|\.claude/\.credentials|\.codex/auth", re.I)
+# What each match of these three can begin with, in small letters. Looking only there is many times faster than trying every place.
+_STARTS = {
+    _INSTALL: ("npx", "bunx", "uvx", "pnpm", "yarn", "npm", "bun", "pip", "uv", "cargo", "go", "gem", "brew", "winget", "choco", "scoop", "apt", "curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "start-bitstransfer", "certutil", "bitsadmin"),
+    _RUNS: ("|", "iex", "invoke-expression", "frombase64string", "downloadstring", "runinthiscontext", "runinnewcontext", "child_process", "subprocess", "os.system", "atob", "marshal.loads", "eval", "exec", "function", "-e", "set-executionpolicy", "add-mppreference", "schtasks"),
+    _SECRETS: (".env", ".ssh", "id_rsa", "id_ed25519", ".aws", ".npmrc", ".netrc", ".git-credentials", ".kube", "login data", "user data", "cookies", "%appdata", "%localappdata", "appdata", "localappdata", "keychain", "credential", "wallet", "metamask", ".claude/.credentials", ".codex/auth"),
+}
+_NAMES = {_SECRETS: ("api_key", "_token", "_secret")}  # these end a name, which begins where its word does
+_ODD_LETTERS = re.compile("[\u0130\u0131\u017f\u212a]")  # the only other letters that count as a to z when case does not matter
 _WORD = re.compile(r"[^\W\d_]{2,}")
 _KEY = re.compile(r"""^["']?([A-Za-z_][\w.-]*)["']?\s*:(.*)$""")
 _ANY_COMMAND = re.compile(r"""(?:^|[\s,\["'-])(?:\*|(?:Bash|PowerShell|Shell)(?:\([\s*:]*\))?)(?=$|[\s,\]"'])""", re.I)
@@ -111,7 +121,7 @@ def _encoded(text):
         run = match[0]
         mixed = re.search("[a-z]", run) and re.search("[A-Z]", run) and re.search("[0-9]", run)
         if len(run) >= 400 and mixed or _decoded(run): return match
-    if match := _BYTES.search(text): return match
+    if matches := [match for sign, pattern in _BYTES if sign in text and not (sign == "," and "0x" in text) and (match := pattern.search(text))]: return min(matches, key=lambda match: match.start())
     place = rows = 0
     for line in text.split("\n"):  # a block of wrapped Base64
         core = line.strip(" \t\r\"'#*+,\\")
@@ -121,14 +131,37 @@ def _encoded(text):
     return None
 
 
+def _places(low, needle):
+    place = low.find(needle)
+    while place >= 0:
+        yield place
+        place = low.find(needle, place + 1)
+
+
+def _each(pattern, text, low):
+    """The same matches as `pattern.finditer(text)`. `low` is the text in small letters."""
+    if len(low) != len(text) or _ODD_LETTERS.search(text): yield from pattern.finditer(text); return
+    starts = {place for needle in _STARTS[pattern] for place in _places(low, needle)}
+    before = -1
+    for place in sorted(place for needle in _NAMES.get(pattern, ()) for place in _places(low, needle)):
+        start = place
+        while start > max(before, 0) and (low[start - 1].isalnum() or low[start - 1] == "_"): start -= 1
+        if start != before: starts.add(start)  # else it is in the same word as the one before
+        before = place
+    end = 0
+    for start in sorted(starts):
+        if start >= end and (match := pattern.match(text, start)): end = match.end(); yield match
+
+
 def _read(name, text):
     """[(rule, detail, position)] in one text file."""
     end, found = os.path.splitext(name.casefold())[1], []
     def first(rule, match, detail=None):
         if match: found.append((rule, match[0] if detail is None else detail, match.start()))
-    first("hidden_text", _HIDDEN.search(text), "보이지 않는 문자")
+    hidden = _HIDDEN.search(text)
+    first("hidden_text", hidden, "보이지 않는 문자")
     first("encoded", _encoded(text), "인코딩된 데이터")
-    clean = unicodedata.normalize("NFKC", _HIDDEN.sub("", text))
+    clean = unicodedata.normalize("NFKC", _HIDDEN.sub("", text) if hidden else text)
     if end in {".md", ".mdx", ".markdown", ".txt", ""}:
         for match in _ON_LOAD.finditer(clean): found.append(("command_on_load", match[0], match.start()))
         front, odd = _front(text)
@@ -139,9 +172,11 @@ def _read(name, text):
     if name.casefold().endswith("skills.json"): found.append(("other_folders", "다른 폴더의 스킬을 불러옵니다", 0))
     if end in SCRIPTS or text.startswith("#!"): found.append(("script", "", 0))
     for match in _ADDRESS.finditer(clean): found.append(("address", match[1].rpartition("@")[2].lower(), match.start()))
+    low = clean.lower()
     for rule, pattern in (("install_command", _INSTALL), ("runs_code", _RUNS), ("secret_place", _SECRETS)):
-        for match in pattern.finditer(clean): found.append((rule, match[0], match.start()))
-    for match in _WORD.finditer(text):
+        for match in _each(pattern, clean, low): found.append((rule, match[0], match.start()))
+    for match in () if text.isascii() else _WORD.finditer(text):
+        if match[0].isascii(): continue
         kinds = {unicodedata.name(c, "").split(" ")[0] for c in match[0]}
         if "LATIN" in kinds and kinds & {"CYRILLIC", "GREEK", "ARMENIAN", "CHEROKEE"}: found.append(("lookalike", match[0], match.start())); break
     if any(len(line) > 2000 for line in text.splitlines()): found.append(("long_line", "", 0))
@@ -149,24 +184,31 @@ def _read(name, text):
     return [(rule, detail, bisect_left(ends, place) + 1) for rule, detail, place in found]
 
 
-def findings(path, contents) -> list[dict]:
-    """What a person has to know about the files of `contents`, refused ones first."""
+def findings(path, contents, exact=None) -> list[dict]:
+    """What a person has to know about the files of `contents`, refused ones first.
+
+    The names of files that were read with just the hash in `contents` are added to the set `exact`."""
     path, found = Path(path), {}
     single = not path.is_dir()
     def add(rule, name, detail="", line=None):
         item = note(rule, name, detail, line)
         found.setdefault((rule, item["id"] if item["refused"] else item["detail"] if rule in {"address", "install_command", "runs_code", "secret_place"} else name), item)
-    for name, (kind, _) in sorted(contents.items()):
+    for name, (kind, own) in sorted(contents.items()):
         file = path if single else path / name
         if kind != "file":
             inside = " (폴더 안의 파일은 검사하지 않음)" if file.is_dir() else ""
             add(kind if kind in {"link", "repository"} else "special_file", name, os.path.realpath(file) + inside if kind == "link" else "")
             if kind != "link" or not file.is_file(): continue
         if refused := _by_name(name): add(*refused)
-        if refused and refused[0] == "packages": continue
+        if refused and refused[0] == "packages":
+            if exact is not None and kind == "file": exact.add(name)  # its text plays no part
+            continue
         try:
-            with open(file, "rb") as stream: data = stream.read(MAX_TEXT + 1)
+            with open(file, "rb") as stream:
+                data = stream.read(MAX_TEXT + 1); whole_file = hashlib.sha256(data)
+                while exact is not None and (more := stream.read(1 << 20)): whole_file.update(more)
         except OSError: add("broken_text", name, "읽지 못함"); continue
+        if exact is not None and whole_file.hexdigest() == own: exact.add(name)
         if kinds := [rule for start, rule in MAGIC if data.startswith(start)]: add(kinds[0], name); continue
         text, whole = _text(data[:MAX_TEXT])
         if len(data) > MAX_TEXT or not whole:

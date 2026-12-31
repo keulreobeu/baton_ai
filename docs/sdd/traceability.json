@@ -164,7 +164,8 @@
     "docs/specs/SKILL-GUARD-001.md",
     "docs/plans/skill-guard.md",
     "docs/adr/ADR-SKILL-GUARD-001.md",
-    "docs/tasks/TASK-SKILL-GUARD-001.md"
+    "docs/tasks/TASK-SKILL-GUARD-001.md",
+    "docs/tasks/TASK-SKILL-GUARD-002.md"
   ],
   "features": [
     {

@@ -87,15 +87,28 @@ def _synced(folder) -> list[Path]:
     return found
 
 
+def _plugin_caches() -> list[Path]:
+    """The folders where Claude Code and Codex keep plugins, as MARKET/PLUGIN/VERSION."""
+    home, env = Path.home(), os.environ
+    return [*(Path(env.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or claude / "plugins") / "cache" for claude in (Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude"), home / ".claude")),
+            *(codex / "plugins/cache" for codex in (Path(env.get("CODEX_HOME") or home / ".codex"), home / ".codex"))]
+
+
+def label(path) -> str:
+    """What a person calls it. The folder of a plugin is only its version, so its name goes first."""
+    path = Path(path)
+    return f"{path.parent.name} {path.name}" if len(path.parents) > 2 and path.parents[2] in _plugin_caches() else path.name
+
+
 def user_places() -> list[Path]:
     """Every skill, command and plugin of this user that Claude Code, Codex or Antigravity loads from its documented folders."""
     home, env, found = Path.home(), os.environ, []
     # The folders in the home count even when a setting moves them: an AI that works below the home climbs to them.
     for claude in {Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude"), home / ".claude"}:
         found += [path for path in _host(claude, ".claude") if path != claude / "skills/synced"] + _synced(claude / "skills/synced") + _synced(claude / "plugins/synced")
-        found += _deep(Path(env.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or claude / "plugins") / "cache", 3)
     for codex in {Path(env.get("CODEX_HOME") or home / ".codex"), home / ".codex"}:
-        found += [path for path in _host(codex, ".codex") if path != codex / "skills/.system"] + _deep(codex / "plugins/cache", 3)  # `.system` is Codex's own, written again at each update
+        found += [path for path in _host(codex, ".codex") if path != codex / "skills/.system"]  # `.system` is Codex's own, written again at each update
+    for cache in dict.fromkeys(_plugin_caches()): found += _deep(cache, 3)
     found += _host(home / ".agents", ".agents") + _host(home / ".agent", ".agent")
     gemini = home / ".gemini"
     for name in ("config", "antigravity-cli", "antigravity", ""):
@@ -281,7 +294,7 @@ def unapproved(*folders) -> list[str]:
     if not places: return []
     known = {row["fingerprint"] for row in _rows("SELECT fingerprint FROM approved")}
     places = [(path, None if found is None else _without_caches(path, found, known)) for path, found in places]
-    return sorted({path.name for path, found in places if found is None or fingerprint(found) not in known and not _own(path, found)})
+    return sorted({label(path) for path, found in places if found is None or fingerprint(found) not in known and not _own(path, found)})
 
 
 def require(*folders) -> None:
@@ -295,6 +308,21 @@ def require(*folders) -> None:
 def _token(*parts): return digest(list(parts))[:16]
 
 
+_seen = {}  # fingerprint: findings, for as long as this program runs
+
+
+def _findings(path, found):
+    """The rules' answer, kept while the content stays the same: the lounge asks again at each look and each approval."""
+    key, exact = fingerprint(found), set()
+    items = _seen.get(key)
+    if items is None:
+        items = skill_rules.findings(path, found, exact)
+        if exact != set(found): return items  # not kept: a link, a file that could not be read, or other bytes than were hashed
+        if len(_seen) >= 1000: _seen.clear()
+        _seen[key] = items
+    return list(items)
+
+
 def listing(*folders) -> list[dict]:
     """Every skill with its state. Copies with the same content are one line with several places."""
     known = {row["fingerprint"]: row for row in _rows("SELECT * FROM approved")}
@@ -302,7 +330,7 @@ def listing(*folders) -> list[dict]:
     rows = {}
     for path, found in _places(folders):
         if found is None:
-            rows[str(path)] = {"id": None, "name": path.name, "places": [str(path)], "state": "unreadable", "findings": [], "token": None}
+            rows[str(path)] = {"id": None, "name": label(path), "places": [str(path)], "state": "unreadable", "findings": [], "token": None}
             continue
         found = _without_caches(path, found, known)
         key = fingerprint(found)
@@ -311,9 +339,9 @@ def listing(*folders) -> list[dict]:
             if rows[key]["state"] == "unknown" and str(path) in before: rows[key]["state"] = "changed"
             continue
         state = "baton" if _own(path, found) else "approved" if key in known else "changed" if str(path) in before else "unknown"
-        findings = skill_rules.findings(path, found) if state in {"unknown", "changed"} else []
+        findings = _findings(path, found) if state in {"unknown", "changed"} else []
         if _link(path) and state in {"unknown", "changed"}: findings.append(skill_rules.note("linked_place", path.name, os.path.realpath(path)))
-        rows[key] = {"id": key, "name": path.name, "places": [str(path)], "state": state, "findings": findings,
+        rows[key] = {"id": key, "name": label(path), "places": [str(path)], "state": state, "findings": findings,
                      "files": len(found), "approval": known.get(key) and {name: known[key][name] for name in ("source", "version", "by", "at")}}
     for row in rows.values():
         if row["id"]: row["token"] = _token(row["id"], [item["id"] for item in row["findings"]])
