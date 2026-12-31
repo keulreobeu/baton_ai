@@ -17,7 +17,7 @@ QUESTIONS = [(*quick_git.DIFF, "HEAD"), ("ls-files", "--others", "-z"), ("status
              ("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"),
              ("rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel"),
              ("rev-parse", "--verify", "HEAD^{commit}"), ("rev-parse", "--git-path", "index"), ("ls-files", "-z"), ("ls-files", "--stage", "-z"), ("ls-tree", "-r", "HEAD"),
-             ("ls-files", "--others", "--exclude-standard", "-z"), ("ls-files", "-co", "--exclude-standard", "-z")]
+             ("ls-files", "--others", "--exclude-standard", "-z"), ("ls-files", "-co", "--exclude-standard", "-z"), ("config", "--list", "-z")]
 
 ABOUT_FILES = [QUESTIONS[0], QUESTIONS[1], QUESTIONS[2], ("ls-files", "--stage", "-z"), ("ls-tree", "-r", "HEAD")]
 EVERYTHING = {"nothing", "names", "ignored file", "staged new file", "removed from the index only", "a commit on top"}  # the rest of the questions is not about the contents
@@ -186,6 +186,15 @@ class QuickGitTests(unittest.TestCase):
             with self.subTest(settings=settings, rules=rules), patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
                 os.environ.pop("XDG_CONFIG_HOME", None); self.unseen = False
                 self.assertEqual(self.compare(root)[QUESTIONS[0]], answered)
+
+    def test_the_settings_are_listed_as_they_are_now(self):
+        root = self.repository("r", nothing); self.unseen = False; words = ("config", "--list", "-z")
+        tree = self.temp / "tree"; git(root, "worktree", "add", "--detach", str(tree))
+        for change in (("filter.x.clean", "cat"), ("--unset", "filter.x.clean"), ("core.hooksPath", "elsewhere")):
+            git(root, "config", *change)
+            for place in (root, tree): self.assertTrue(self.compare(place, [words])[words])
+        for change in (("include.path", "../more"), ("extensions.worktreeConfig", "true")):  # other files decide too
+            git(root, "config", *change); self.assertFalse(self.compare(root, [words])[words])
 
     def worktrees(self, before=nothing, converts="false"):
         """The same repository twice: worktrees `n` of Git, and `n` made here."""
