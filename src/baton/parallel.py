@@ -231,6 +231,8 @@ def work(runner, limit, *, once=False, poll_seconds=2, options=(), start=None):
     from .quota_wait import resume_due
     if type(limit) is not int or not 2 <= limit <= MAX_PARALLEL: raise HarnessError("invalid_parallel_limit")
     store = runner.store
+    from .confine import available
+    available(store)  # its runs would each fail without a word
     folder = store.directory / "workers"
     folder.mkdir(exist_ok=True)
     living = _followers(folder)

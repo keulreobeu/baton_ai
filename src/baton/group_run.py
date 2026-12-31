@@ -110,7 +110,7 @@ def _stop(store, name, task, reason, checks=()):
         store.event(c, task, "collect_stopped", {"reason": reason})
 
 
-def _brief(checks): return [{key: check.get(key) for key in ("argv", "exit_code", "test_count", "failed_tests")} for check in checks][:20]
+def _brief(checks): return [{key: check.get(key) for key in ("argv", "exit_code", "test_count", "failed_tests", "write_limit") if key in check or key != "write_limit"} for check in checks][:20]
 
 
 def _checks(row, rows, task):

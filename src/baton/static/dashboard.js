@@ -166,7 +166,7 @@
     return box;
   }
 
-  const checked = (run) => `${run.argv.join(" ")}: ${run.exit_code === 0 ? `통과 (${run.test_count}개)` : "통과하지 않음"}`;
+  const checked = (run) => `${run.argv.join(" ")}: ${run.exit_code === 0 ? `통과 (${run.test_count}개)` : "통과하지 않음"}${run.write_limit === "off" ? ", 쓰기 제한 꺼짐" : ""}`;
 
   function groupBox(item, decide) {
     const box = make("article", null, "item");
@@ -234,7 +234,7 @@
         `기준 ${number(item.baseline)}, 최고 ${item.best ? number(item.best.score) : "없음"}, 실험 ${item.experiments_done}/${item.experiment_limit}회`, `토큰: ${tokens(item.usage)}`]));
     if (item.nodes.length) {
       const wrap = make("div", null, "table-wrap");
-      wrap.append(table(["번호", "가설", "점수", "결과", "원인"], item.nodes.map((n) => [String(n.n), n.hypothesis || "없음", make("span", number(n.score), "number"),
+      wrap.append(table(["번호", "가설", "점수", "결과", "원인"], item.nodes.map((n) => [String(n.n), (n.hypothesis || "없음") + (n.write_limit === "off" ? " (쓰기 제한 꺼짐)" : ""), make("span", number(n.score), "number"),
         make("span", n.outcome === "kept" ? "남김" : "버림", n.outcome === "kept" ? "kept" : ""), say("cause", n.cause) || n.error || "정하지 못함"])));
       box.append(wrap);
     }

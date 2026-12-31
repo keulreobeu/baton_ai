@@ -490,9 +490,8 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     client = client or OrcaCLI()
     from .untouched import check_repository
     check_repository(store)
-    if not review:
-        from .confine import available
-        available(store)  # before an AI starts
+    from .confine import available
+    limited = not review and available(store)  # before an AI starts
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)
@@ -563,7 +562,7 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
             raise
         binding = {"role": "reviewer" if review else "author", "phase": "intent", "attempt": row["attempt"],
                    "base_sha": base, "run_id": config["run_id"], "coordinator_id": config["coordinator_id"],
-                   "dispatch_id": None, "sequence": 0, "events": {}, "settled": False,
+                   "dispatch_id": None, "sequence": 0, "events": {}, "settled": False, **({"write_limit": "on"} if limited else {}),
                    # Every earlier dispatch: a finished one still reads as owned and must stay unadoptable.
                    "previous_dispatch_ids": ((old or {}).get("previous_dispatch_ids", [])
                                              + ([old["dispatch_id"]] if old and old.get("dispatch_id") else []))}
@@ -769,6 +768,8 @@ def ingest(store, task_id, receipt, client=None):
                 from . import untouched
                 try:
                     untouched.check_repository(store)
+                    from .confine import still_on
+                    still_on(store, binding.get("write_limit") == "on")
                     check_scope(row["task"], changes)
                     files, record = untouched.starting_files(store, row, path, binding["base_sha"])  # Orca made the worktree
                     untouched.check_files(row["task"], path, files, changes)

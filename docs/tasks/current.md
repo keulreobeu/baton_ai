@@ -2,7 +2,7 @@
 
 ## 변경 검사 강화
 
-[TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) verified. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다. 
+[TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) verified. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다.
 
 [TASK-CHANGE-CHECK-002](TASK-CHANGE-CHECK-002.md) in_progress. 테스트가 작업 폴더 밖에 쓰지 못하게 막는다. 제한 안에서 못 도는 테스트는 GitHub가 돌린다.
 

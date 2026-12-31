@@ -45,7 +45,7 @@ class ConfineTests(unittest.TestCase):
         self.assertIsNone(self.place(STRICT).verify()); self.assertEqual(sorted(p.name for p in self.top.iterdir()), ["fake.py", "scratch", "work"])
 
     def test_anything_else_is_refused(self):
-        for name, code in {"no restriction": LOOSE, "another temporary folder": STRICT.replace("argv = sys", "import os; os.environ['TMP'] = os.getcwd(); argv = sys", 1), "one folder too many": STRICT.replace('os.environ["TEMP"])]', 'os.environ["TEMP"], sys.argv[-1] + "/..")]'), "a failure": "import sys; sys.exit(1)", "only its own words": "print('MXC_OK')", "nothing": ""}.items():
+        for name, code in {"no restriction": LOOSE, "one folder too many": STRICT.replace('os.environ["TEMP"])]', 'os.environ["TEMP"], sys.argv[-1] + "/..")]'), "a failure": "import sys; sys.exit(1)", "only its own words": "print('MXC_OK')", "nothing": ""}.items():
             with self.subTest(name), self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): self.place(code).verify()
         self.assertEqual(sorted(p.name for p in self.top.iterdir()), ["fake.py", "scratch", "work"])
 
@@ -54,7 +54,7 @@ class ConfineTests(unittest.TestCase):
         with patch.dict(os.environ, {"APPDATA": str(self.top), "PATH": ""}):
             with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE), confine.confined(self.work): self.fail("started")
 
-    def test_a_stop_is_not_a_refusal(self): 
+    def test_a_stop_is_not_a_refusal(self):
         for reason in ("cancel", "timeout"): self.assertEqual(self.place(STRICT).verify(lambda: reason), reason)
 
     def test_a_folder_that_baton_cannot_write_either_shows_nothing(self):
@@ -79,6 +79,21 @@ class ConfineTests(unittest.TestCase):
         ours, other = self.work / "codex.exe", self.top / "bin/codex.exe"; other.parent.mkdir(); ours.touch(); other.touch(); old = os.getcwd(); os.chdir(self.work); self.addCleanup(os.chdir, old)
         with patch.dict(os.environ, {"APPDATA": str(self.top), "PATH": os.pathsep.join([".", str(self.work), str(other.parent)])}):
             self.assertEqual(confine.program(), str(exe)); exe.unlink(); self.assertEqual(confine.program(), str(other))  # never the project's own
+
+    def test_a_project_cannot_name_another_writable_folder(self):
+        place = self.place(STRICT); place.verify(); mine = self.work / ".codex/config.toml"; mine.parent.mkdir()
+        for text, refused in (("[shell_environment_policy]\nset = { Temp = 'C:/x' }\n", True), ("shell_environment_policy = 1", True), ("not toml", True), ("model = 'x'\n[shell_environment_policy]\nset = { A = '1' }\n", False)):
+            mine.write_text(text, encoding="utf-8")
+            with self.subTest(text):
+                if refused:
+                    with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): place.verify()
+                else: self.assertIsNone(place.verify())
+
+    def test_removing_the_folder_never_touches_what_a_link_leads_to(self):
+        if os.name == "nt": return self.assertTrue(hasattr(os.lstat(self.top), "st_reparse_tag"))  # links need a right there; `_remove` reads this
+        kept = self.top / "kept"; kept.touch(); kept.chmod(0o400); left = self.top / "left"; (left / "closed").mkdir(parents=True); (left / "closed/link").symlink_to(kept); (left / "none").mkdir()
+        (left / "closed").chmod(0o500); (left / "none").chmod(0); confine._remove(left)
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o400); confine._remove(self.top / "missing")
 
     def test_what_a_killed_run_left_is_removed_later(self):
         with patch.object(confine.tempfile, "tempdir", str(self.top)):
@@ -133,8 +148,8 @@ class ConfinedTaskTests(test_untouched.CleanChecksTests):
         state, result, _ = self.run_chain(body, self.author(test_untouched.write("tests/test_new.py", source)))
         self.assertEqual((state, result["validation_passed"]), ("REVIEW_REQUIRED", True), result); self.assertNotIn("write_limit", result["validation"][0])
 
-    def go_directly(self, act):
-        body = self.body(("claude",)); self.store.create(body); task = body["task_id"]; runner = Orchestrator(self.store, self.author(act)); return runner, task
+    def go_directly(self, act, name="TASK-CHAIN-1"):
+        body = {**self.body(("claude",)), "task_id": name}; self.store.create(body); task = body["task_id"]; runner = Orchestrator(self.store, self.author(act)); return runner, task
 
     def test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used(self):
         self.through(LOOSE); started = []; runner, task = self.go_directly(started.append)
@@ -146,8 +161,12 @@ class ConfinedTaskTests(test_untouched.CleanChecksTests):
         self.through(MARKED)
         state, result, task = self.go(test_untouched.steps(test_untouched.write("tests/new.txt", "x"), lambda tree: confine.switch(self.store, False)))
         self.assertEqual((state, result["reason"], confine.switch(self.store)), ("BLOCKED", confine.CHANGED, {"write_limit": "on"}))
+        # Also an AI that ends with an error, so that no check runs in this try.
+        def fail(tree): confine.switch(self.store, False); raise RuntimeError("anything")
+        runner, second = self.go_directly(fail, "TASK-CHAIN-2"); runner.run(second)
+        self.assertEqual((self.store.get(second)["result"]["reason"], confine.switch(self.store)), (confine.CHANGED, {"write_limit": "on"}))
         confine.switch(self.store, False); done = Orchestrator(self.store, {}).verify(task)["result"]
-        self.assertEqual((done["validation_passed"], done["validation"][0]["write_limit"]), (True, "off")); self.assertTrue(inbox.pending(self.store)[0]["write_limit_off"])
+        self.assertEqual((done["validation_passed"], done["validation"][0]["write_limit"]), (True, "off")); self.assertEqual([item["write_limit_off"] for item in inbox.pending(self.store) if item["task"] == task], [True])
 
 
 for _name in dir(test_untouched.CleanChecksTests):

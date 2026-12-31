@@ -593,7 +593,7 @@ class GitLifecycle:
                         code, out, err, stopped = place.run(argv, 600, lambda: None, env_overrides=env)
                         if stopped:
                             code = -1
-                        check = {"argv": configured, "exit_code": code}
+                        check = {"argv": configured, "exit_code": code, **place.mark}
                         if configured[:3] == ["python", "-m", "unittest"] and not stopped:
                             counts = re.findall(r"Ran ([0-9]+) tests?", out + "\n" + err)
                             check["test_count"] = sum(int(n) for n in counts)
@@ -601,7 +601,7 @@ class GitLifecycle:
                                 check.update(exit_code=2, reason="no_tests_executed")
                         checks.append(check)
                     except OSError:
-                        checks.append({"argv": configured, "exit_code": -1})
+                        checks.append({"argv": configured, "exit_code": -1, **place.mark})
             if self._head(row) != head:
                 raise HarnessError("publisher_head_changed_during_verification")
             self._clean(row)

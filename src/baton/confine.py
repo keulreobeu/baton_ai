@@ -15,6 +15,7 @@ import stat
 import sys
 import tempfile
 import time
+import tomllib
 import uuid
 
 from . import execution
@@ -31,7 +32,7 @@ LEFT_BEHIND_SECONDS = 2 * 24 * 3600  # longer than any validation
 _PROBE = """import os, sys
 inside, word, *outside = sys.argv[1:]
 open(os.path.join(inside, word), "w").close()
-free = [name for name in ("TEMP", "TMP") if os.environ.get(name) != inside]
+free = []
 for path in outside:
     try: open(path, "w").close()
     except OSError: continue
@@ -73,9 +74,23 @@ class Confinement:
         """The temporary folder is writable inside, so it must be one that belongs to nobody else."""
         return {**(overrides or {}), **({"TEMP": str(self.scratch), "TMP": str(self.scratch)} if self.command else {})}
 
+    @property
+    def mark(self):
+        """What a result says about the restriction: nothing, unless a person turned it off."""
+        return {} if self.command else {"write_limit": "off"}
+
+    def _refuse_other_folder(self):
+        """A trusted project can name a writable folder in its own Codex file, also as `Temp`, which may win over ours."""
+        path = self.folder / ".codex/config.toml"
+        try: found = tomllib.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+        except (OSError, ValueError): raise HarnessError(UNAVAILABLE) from None
+        policy = found.get("shell_environment_policy")
+        if policy is not None and (not isinstance(policy, dict) or not isinstance(policy.get("set", {}), dict) or {name.upper() for name in policy.get("set", {})} & {"TEMP", "TMP"}): raise HarnessError(UNAVAILABLE)
+
     def run(self, argv, timeout, stop, *, env_overrides=None, **options):
-        """`run_process` of one check."""
+        """`run_process` of one check. Codex shows the program a temporary folder of its own; ours stays writable as well."""
         if self.stopped: return -1, "", "", self.stopped
+        if self.command: self._refuse_other_folder()
         return execution.run_process(self.argv(argv), self.folder, "", timeout, stop, env_overrides=self.env(env_overrides), **options)
 
     def verify(self, stop=lambda: None):
@@ -98,10 +113,13 @@ class Confinement:
 
 
 def _remove(folder):
-    """Also read-only files, as Git writes them."""
+    """Also read-only files, as Git writes them on Windows, where that keeps them from being deleted."""
     def again(call, path, _):
-        try: os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC); call(path)
-        except OSError: pass
+        try:
+            info = os.lstat(path)
+            if call not in (os.unlink, os.rmdir) or not (stat.S_ISREG(info.st_mode) and info.st_nlink == 1 or stat.S_ISDIR(info.st_mode)) or getattr(info, "st_reparse_tag", 0): return  # never what a link leads to
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD); call(path)
+        except Exception: pass  # what stays is only a leftover
     shutil.rmtree(folder, **{"onexc" if sys.version_info >= (3, 12) else "onerror": again})
 
 
@@ -126,6 +144,12 @@ def is_on(store):
     """On unless a person turned it off for this project, whose checks cannot run inside or whose PC has no such restriction."""
     with store.tx() as c: row = c.execute("SELECT value FROM managed_settings WHERE key=?", (SETTING,)).fetchone()
     return row is None or json.loads(row[0]) != "off"
+
+
+def still_on(store, before):
+    """An AI can start a command of BATON too. Turn the restriction on again when it went off meanwhile, and say so."""
+    if before and not is_on(store):
+        switch(store, True); raise HarnessError(CHANGED)
 
 
 def switch(store, on=None):

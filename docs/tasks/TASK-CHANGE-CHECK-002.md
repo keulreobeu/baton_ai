@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
 plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
-scope = ["src/baton/confine.py", "src/baton/orchestrator.py", "src/baton/rd.py", "src/baton/git_lifecycle.py", "src/baton/untouched.py", "src/baton/runtime.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/static", "scripts/verify_environment.py", "scripts/suite_groups.py", "tests", "README.md", "docs/guides/how-baton-checks.md", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/confine.py", "src/baton/orchestrator.py", "src/baton/rd.py", "src/baton/git_lifecycle.py", "src/baton/untouched.py", "src/baton/runtime.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/parallel.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/static", "scripts/verify_environment.py", "scripts/suite_groups.py", "tests", "README.md", "docs/guides/how-baton-checks.md", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
 acs = ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]
 ```
 
@@ -33,11 +33,29 @@ Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받�
 |---|---|
 | High: 테스트가 V3에 넘기는 목록 파일을 고쳐 실패한 테스트를 뺄 수 있음 | 테스트가 쓸 수 없는 곳에 두고, 실제로 뺀 이름이 목록 안에 있는지 비교 |
 | Medium: 옆 폴더가 원래 쓰기 금지면 제한이 없어도 통과 | BATON이 쓸 수 있는 곳에서만 확인 |
-| Medium: Codex 설정으로 다른 폴더를 임시 폴더로 만들 수 있음 | 임시 폴더를 명령에 직접 적고 안에서 확인 |
+| Medium: Codex 설정으로 다른 폴더를 임시 폴더로 만들 수 있음 | 임시 폴더를 명령에 직접 적고, 프로젝트가 따로 정했으면 거부 |
 | Medium: 쓸 수 없는 PC에서 실행 횟수를 씀 | 맡기 전에 확인하고, worker는 시작할 때 알림 |
-| Medium: AI가 실행 중에 제한을 끌 수 있음 | 다시 켜고 멈춤. 끈 채로 한 테스트는 승인함에 표시 |
+| Medium: AI가 실행 중에 제한을 끌 수 있음 | AI나 테스트가 돌 때마다 비교해 다시 켜고 멈춤. 끈 채로 한 테스트는 승인함에 표시 |
 | Medium: Orca와 이어서 하는 R&D는 AI를 부른 뒤에야 확인 | 부르기 전에 확인 |
 | Low: 시간 초과를 제한 문제로 알림, 현재 폴더의 `codex.exe`, 남는 임시 폴더 | 고침 |
+
+두 번째 검토(`bde2494`)는 PASS_WITH_FINDINGS였다. 목록을 바꿔치기하는 공격은 끝까지 해 봐도 막혔다. 남은 지적(테스트 없이 끝난 실행과 R&D, Orca에서 제한이 꺼진
+것을 모름, 묶음과 R&D의 표시, 임시 폴더를 지우다 링크가 가리키는 파일의 권한을 바꿈, worker의 잦은 확인)을 모두 고쳤다.
+
+## 사용자 PC의 확인
+
+`bde2494`, codex-cli 0.180.0, 모델 호출 없음.
+
+| 확인 | 결과 |
+|---|---|
+| 폴더 옆, 홈, 실제 `%TEMP%`, `.git`에 쓰기 | 모두 막힘 |
+| 폴더 밖에 쓰는 테스트를 넣은 가짜 AI Task | 실패로 끝나고 밖에 파일이 없음 |
+| 바깥 TCP 접속 | 막힘. 자기 PC 안의 접속은 됨 |
+| 시간 초과 뒤 안에서 띄운 프로그램 3개 | 모두 함께 끝남 |
+| 프로젝트의 Codex 설정이 정한 다른 임시 폴더 | BATON이 명령에 적은 값이 이김 |
+| 제한을 거는 시간 | 검증마다 약 0.4초, 테스트 명령마다 약 0.3초 |
+
+제한 안에서 보이는 `TEMP`는 Codex가 정한 폴더다. 이 이름을 비교하던 첫 구현은 모든 Task를 거부해 비교를 뺐다.
 
 ## 남은 일
 
