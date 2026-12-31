@@ -4,7 +4,9 @@
 
 [TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) verified. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. PR 61로 병합했다.
 
-[TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) in_progress. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. Windows CI와 병합 결정이 남았다.
+[TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) verified. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. PR 62로 병합했다.
+
+[TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
 
 ## 라운지의 리서치 모드
 
