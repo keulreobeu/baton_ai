@@ -244,6 +244,13 @@ class CLIProviderTests(Base):
             run_process([sys.executable, "-c", "import time; time.sleep(60)"], self.root, None, 30, lambda: None)
         self.assertNotEqual(made[0].wait(timeout=10), 0)
         for stream in (made[0].stdin, made[0].stdout, made[0].stderr): stream.close()
+        # Windows shows an ended program's exit code shortly before it lets go of its folder.
+        for left in range(200, -1, -1):
+            try: self.root.rmdir(); break
+            except PermissionError:
+                if not left: raise
+                time.sleep(.05)
+        self.root.mkdir()
         # The same in a fresh interpreter: the first call must not lose a child that starts at once.
         fresh = ("import sys; from pathlib import Path; from baton.execution import run_process; "
                  "print(run_process([sys.executable,'-c',sys.argv[1]],Path('.'),None,30,lambda:None,linger=.5)[1])")
