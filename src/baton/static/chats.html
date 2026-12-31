@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="csrf-token" content="__BATON_CSRF_TOKEN__">
+<title>BATON 채팅 기록</title>
+<link rel="stylesheet" href="static/credentials.css">
+<link rel="stylesheet" href="static/page.css">
+</head>
+<body>
+<header class="top"><div class="brand">BATON</div></header>
+<main class="shell">
+  <section>
+    <p id="message" class="notice-line" role="status" aria-live="polite"></p>
+    <div id="view-chats">
+      <p class="eyebrow">BATON · CHATS</p>
+      <h1>채팅 기록</h1>
+      <div class="panel">
+        <div class="row">
+          <button type="button" id="chats-run" class="primary">지금 모으고 분석</button>
+          <button type="button" id="chats-collect">모으기만</button>
+        </div>
+        <p id="chats-state" role="status"></p>
+        <ul id="chats-sources" class="facts muted"></ul>
+        <form id="chats-daily" class="row">
+          <label><input type="checkbox" id="chats-daily-on"> 매일 자동으로 모으고 분석</label>
+          <input type="time" id="chats-daily-time" aria-label="매일 실행할 시각" required>
+          <button type="submit">저장</button>
+        </form>
+        <p id="chats-daily-about" class="muted"></p>
+        <details id="chats-import">
+          <summary>예전에 모은 기록 가져오기</summary>
+          <form id="chats-import-form" class="row">
+            <input id="chats-import-path" autocomplete="off" spellcheck="false" placeholder="E:\chat-analysis" aria-label="예전에 모은 폴더">
+            <button type="submit">가져오기</button>
+          </form>
+        </details>
+      </div>
+      <div class="panel" id="chats-plan" hidden>
+        <h2 id="chats-plan-title"></h2>
+        <ul id="chats-plan-parts" class="facts"></ul>
+        <details><summary>보낼 내용 보기</summary><pre id="chats-plan-text" class="settings"></pre></details>
+        <div class="row"><button type="button" id="chats-send" class="primary">Claude로 분석 시작</button><button type="button" id="chats-cancel">그만두기</button></div>
+      </div>
+      <div class="glance" id="chats-all">
+        <div>
+          <section class="panel" aria-labelledby="chats-days-heading">
+            <h2 id="chats-days-heading">날짜별 대화</h2>
+            <ul id="chats-days" class="feed"></ul>
+            <p id="chats-days-empty" class="muted" hidden>아직 모은 대화가 없습니다.</p>
+            <div class="row"><button type="button" id="chats-more" hidden>이전 날짜 더 보기</button></div>
+          </section>
+        </div>
+        <div>
+          <section class="panel" aria-labelledby="chats-open-heading">
+            <h2 id="chats-open-heading">아직 안 풀린 문제</h2>
+            <ul id="chats-open" class="feed"></ul>
+            <p id="chats-open-empty" class="muted" hidden>분석에서 나온 미해결 문제가 없습니다.</p>
+          </section>
+          <section class="panel" aria-labelledby="chats-decisions-heading">
+            <h2 id="chats-decisions-heading">최근 결정</h2>
+            <ul id="chats-decisions" class="feed"></ul>
+            <p id="chats-decisions-empty" class="muted" hidden>분석에서 나온 결정이 없습니다.</p>
+          </section>
+        </div>
+      </div>
+      <div id="chats-day" hidden>
+        <div class="row"><button type="button" id="chats-back">날짜 목록으로</button><button type="button" id="chats-day-run">이 날 분석</button></div>
+        <h2 id="chats-day-title"></h2>
+        <p class="muted">분석은 AI가 쓴 글이라 틀릴 수 있습니다. 대화 보기에서 원래 말을 확인하세요.</p>
+        <div id="chats-day-projects" class="cards"></div>
+      </div>
+      <div class="panel" id="chats-talk" hidden>
+        <div class="row"><button type="button" id="chats-talk-back">뒤로</button></div>
+        <h2 id="chats-talk-title"></h2>
+        <p id="chats-talk-about" class="muted"></p>
+        <ol id="chats-talk-said" class="said"></ol>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="static/chats-page.js"></script>
+<script src="static/chats.js"></script>
+</body>
+</html>

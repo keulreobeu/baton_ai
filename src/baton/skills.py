@@ -15,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sysconfig
 import tempfile
 import time
 
@@ -220,11 +221,9 @@ def _shipped() -> dict:
     """The files of the skill that comes with this BATON."""
     global _shipped_now
     if _shipped_now is None:
-        source = next((path for path in (Path(__file__).parents[2] / "skills/baton-flow", Path(__file__).parents[1] / "share/baton/skills/baton-flow") if (path / "SKILL.md").is_file()), None)
-        if source is None:
-            from .lounge_setup import locate_installer
-            installer = locate_installer()
-            source = installer.source if installer else None
+        # A checkout, `pip install --target`, and a normal install.
+        source = next((path for path in (Path(__file__).parents[2] / "skills/baton-flow", Path(__file__).parents[1] / "share/baton/skills/baton-flow",
+                                         Path(sysconfig.get_path("data")) / "share/baton/skills/baton-flow") if (path / "SKILL.md").is_file()), None)
         _shipped_now = contents(source) if source else {}
     return _shipped_now
 

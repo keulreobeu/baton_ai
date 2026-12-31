@@ -36,6 +36,7 @@ SRC = ROOT / "src"
 
 from baton import lounge_launcher as launcher  # noqa: E402
 from baton import lounge_notify as notify  # noqa: E402
+from baton import private_dir  # noqa: E402
 from baton.lounge_launcher import ByteLock, Limits, Lounge, LoungePaths, OwnerUnverified  # noqa: E402
 
 BASE_PYTHON = getattr(sys, "_base_executable", sys.executable) or sys.executable
@@ -2223,7 +2224,7 @@ class PrivateHomeTests(unittest.TestCase):
 
         # Feed actual self-relative descriptors to the Windows decoder, entirely
         # in memory. No ACL on disk is loosened to exercise a rejected grant.
-        api = launcher._advapi32()
+        api = private_dir._advapi32()
         acl = mock.Mock(wraps=api)
         record = self.tmp / "sample"
         record.touch()
@@ -2245,7 +2246,7 @@ class PrivateHomeTests(unittest.TestCase):
                 return 0
             acl.GetNamedSecurityInfoW.side_effect = descriptor
             with self.subTest(flags=flags, rights=rights, directory=directory, accepted=accepted), \
-                    mock.patch.object(launcher, "_advapi32", return_value=acl):
+                    mock.patch.object(private_dir, "_advapi32", return_value=acl):
                 if directory:
                     self.assertEqual(launcher.private_state(self.tmp) is None, accepted)
                 elif accepted:
@@ -2257,7 +2258,7 @@ class PrivateHomeTests(unittest.TestCase):
         paths.dir.mkdir(parents=True)
         launcher.secure_dir(paths.dir)
         paths.instance.write_bytes(b"retained")
-        real_state = launcher._windows_state
+        real_state = private_dir._windows_state
         def metadata(path, sid):
             if path.suffix == ".tmp":
                 self.assertEqual(path.stat().st_size, 0, "unverified temporary received a payload")
@@ -2265,7 +2266,7 @@ class PrivateHomeTests(unittest.TestCase):
             if path == paths.instance:
                 return ("other", False, 0, 1)
             return real_state(path, sid)
-        with mock.patch.object(launcher, "_windows_state", metadata):
+        with mock.patch.object(private_dir, "_windows_state", metadata):
             starter = mock.Mock()
             lounge = Lounge(paths.home, starter=starter)
             decision = lounge.admission()

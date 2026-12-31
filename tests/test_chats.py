@@ -1,10 +1,15 @@
 """LOUNGE-CHATS-001: collecting, analysing and showing the kept chats. Made-up records only; no model is called."""
 from __future__ import annotations
 
+import http.client
 import json
+import os
+import re
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from contextlib import closing
 from datetime import datetime, timezone
@@ -12,11 +17,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from baton import chat_records
-from baton.lounge_chats import CHUNK, KST, MODEL, REQUESTS, ChatDelivery, LoungeChats
+from baton.ai_delivery import AiDelivery, SetupError
+from baton.chat_dashboard import create_server
+from baton.chats import CHUNK, KST, MODEL, REQUESTS, ChatDelivery, ChatHistory
 from baton.lounge_projects import Registry
 from baton.lounge_server import LoungeHTTPServer, classify
 from baton.lounge_session import READ, WRITE
-from baton.lounge_setup import AiDelivery, LoungeSetup, SetupError
+from baton.lounge_setup import LoungeSetup
+from baton.managed_cli import main as managed_main
+from baton.private_dir import private_state
 from tests import test_lounge_work
 
 NOW = datetime(2026, 12, 31, 12, 0, tzinfo=KST)
@@ -51,9 +60,10 @@ class ChatsCase(unittest.TestCase):
         self.registry, self.now, self.delivery = Registry(lounge), NOW, Delivery()
         self.chats = self.open()
 
-    def open(self):
-        chats = LoungeChats(self.registry, delivery=self.delivery, clock=lambda: self.now.timestamp(),
-                            sources=lambda: chat_records.sources({}, self.home))
+    def open(self, alone=False):
+        """`alone` is the page without the lounge: the same record, no connected projects."""
+        chats = ChatHistory(self.registry.path.with_name("chats.sqlite3"), projects=None if alone else self.registry.list, delivery=self.delivery,
+                            clock=lambda: self.now.timestamp(), sources=lambda: chat_records.sources({}, self.home), user_home=self.home)
         self.addCleanup(chats.close)
         return chats
 
@@ -469,7 +479,7 @@ class PageAndRouteTests(ChatsCase):
     def test_the_page_plans_after_collecting_and_sends_only_when_told(self):
         # one shipped page: the harness of the lounge page with this script added
         page = test_lounge_work.PageTests()
-        page.HARNESS = page.HARNESS.replace('"lounge-home.js"]', '"lounge-home.js", "lounge-chats.js"]')
+        page.HARNESS = page.HARNESS.replace('"lounge-home.js"]', '"lounge-home.js", "chats.js"]')
         page.page(r"""
 const bodies = [], before = respond;
 const view = {days: [{day: "2026-12-31", talks: 1, inputs: 2, waiting: 2, projects: ["shop"], providers: {claude: 2}, problems: 1, open: 1, decisions: 0, analysed: true}],
@@ -494,6 +504,193 @@ assert.deepEqual(bodies[2], ["/api/chats/analyse", '{"revision":"r"}']);
 await nodes["chats-send"].fire("click"); await flush();
 assert.equal(bodies.length, 3);
 """)
+
+
+class AloneTests(ChatsCase):
+    """AC-08: the page without the lounge."""
+
+    def ask(self, server, method, path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20)
+        self.addCleanup(connection.close)
+        if method == "POST":
+            headers = {"Origin": server.origin, "X-Baton-CSRF": server.csrf_token, "Content-Type": "application/json", **headers}
+        connection.request(method, path, None if body is None else json.dumps(body), headers)
+        answer = connection.getresponse()
+        text = answer.read().decode("utf-8")
+        return answer.status, json.loads(text) if answer.headers.get_content_type() == "application/json" else text
+
+    def serve(self):
+        server = create_server(chats=self.open(alone=True))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def test_nothing_of_the_lounge_is_loaded(self):
+        code = "import sys, baton.chat_dashboard; print([m for m in sys.modules if m.startswith('baton.lounge')])"
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": "src"})
+        self.assertEqual((done.stdout.strip(), done.stderr), ("[]", ""))
+        page = Path("src/baton/static/chats.html").read_text(encoding="utf-8")
+        self.assertNotIn("lounge", page)
+
+    def test_the_two_pages_show_the_same_view(self):
+        pages = [Path("src/baton/static", name).read_text(encoding="utf-8") for name in ("lounge.html", "chats.html")]
+        views = [page.split('<p class="eyebrow">BATON · CHATS</p>')[1].split('<ol id="chats-talk-said" class="said"></ol>')[0] for page in pages]
+        self.assertEqual(*views)
+
+    def test_the_page_and_its_requests_need_the_address_and_the_token(self):
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"))
+        server = self.serve()
+        inside = "/" + server.secret
+        status, page = self.ask(server, "GET", inside + "/")
+        self.assertEqual(status, 200)
+        self.assertIn(server.csrf_token, page)
+        for name in re.findall(r'(?:href|src)="(static/[^"]+)"', page):
+            self.assertEqual(self.ask(server, "GET", f"{inside}/{name}")[0], 200, name)
+        self.assertEqual(self.ask(server, "POST", inside + "/api/chats/collect", {}), (200, {"state": "collecting"}))
+        for thread in server.chats.threads:
+            thread.join(30)
+        status, view = self.ask(server, "GET", inside + "/api/chats")
+        self.assertEqual((status, view["days"][0]["inputs"]), (200, 1))
+        [talk] = self.ask(server, "GET", inside + "/api/chats/day/2026-12-31")[1]["projects"][0]["talks"]
+        self.assertEqual(self.ask(server, "GET", f"{inside}/api/chats/day/2026-12-31/{talk['id']}")[1]["messages"][0]["text"], "질문")
+        for path in ("/", "/api/chats", "/x" + inside + "/api/chats"):
+            self.assertEqual(self.ask(server, "GET", path), (404, {"error": "not_found"}))
+        self.assertEqual(self.ask(server, "GET", inside + "/api/projects")[0], 404)
+        self.assertEqual(self.ask(server, "GET", inside + "/api/chats", Host="evil.example")[0], 421)
+        for headers in ({"X-Baton-CSRF": "x"}, {"Origin": "http://evil.example"}):
+            self.assertEqual(self.ask(server, "POST", inside + "/api/chats/collect", {}, **headers), (403, {"error": "request_not_allowed"}))
+        self.assertEqual(self.ask(server, "POST", inside + "/api/chats/analyse", {"revision": "x"}), (409, {"error": "chats_plan_changed"}))
+        self.assertEqual(self.ask(server, "POST", inside + "/api/chats/plan", [])[0], 400)
+        self.assertEqual(self.delivery.sent, [])
+
+    def test_only_one_page_of_this_computer_works_at_a_time(self):
+        other = self.open(alone=True)
+        self.assertTrue(self.chats._begin("collecting"))
+        self.refused("chats_busy", other.start_collect)
+        self.chats._end({"state": "idle"})
+        self.assertTrue(other._begin("collecting"))
+        self.assertFalse(self.chats._begin("collecting"))
+        other._end({"state": "idle"})
+
+    def test_a_folder_that_switched_claude_off_is_not_sent_without_a_connected_project(self):
+        root = self.home / "Desktop/shop"
+        (root / "tooling").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        (root / "web").mkdir()
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"), cwd="C:/Users/someone/Desktop/shop/web")
+        self.claude("s2", (90, "me", "다른 곳"), (89, "ai", "답"), cwd="E:/gone/other")
+        alone = self.open(alone=True)
+        alone.collect()
+        self.assertEqual(alone.plan({})["messages"], 2)
+        settings = root / "tooling/baton-adapters.json"
+        settings.write_text('{"disabled_ais": ["claude"]}', encoding="utf-8")
+        plan = alone.plan({})
+        self.assertEqual([part["project"] for part in plan["parts"]], ["gone"])
+        root.rename(root.with_name("moved"))
+        self.assertEqual(alone.plan({})["messages"], 1)  # what it said last still holds
+        (root / "web").mkdir(parents=True)
+        (root / "tooling").mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        settings.write_text("{", encoding="utf-8")
+        self.assertEqual(alone.plan({})["messages"], 1)  # unreadable is off
+
+    def test_a_setting_above_the_folder_counts_without_git(self):
+        for place, cwd in (("shop", "C:/Users/someone/shop/web"), ("", "C:/Users/someone")):
+            with self.subTest(cwd=cwd):
+                (self.home / place / "web").mkdir(parents=True, exist_ok=True)
+                self.claude("s" + place, (90, "me", "질문"), (89, "ai", "답"), cwd=cwd)
+                alone = self.open(alone=True)
+                alone.collect()
+                self.assertEqual(alone.plan({})["messages"], 1)
+                tooling = self.home / place / "tooling"
+                tooling.mkdir()
+                (tooling / "baton-adapters.json").write_text('{"disabled_ais": ["claude"]}', encoding="utf-8")
+                self.assertEqual(alone.plan({})["messages"], 0)
+
+    def test_the_projects_of_a_lounge_count_here_too(self):
+        root = self.home / "work/shop"
+        root.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        self.registry.register(str(root))
+        (root / "tooling").mkdir()
+        (root / "tooling/baton-adapters.json").write_text('{"disabled_ais": ["claude"]}', encoding="utf-8")
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"), cwd="C:/Users/someone/orca/workspaces/shop/gone")
+        self.chats.collect()
+        with patch("baton.chat_dashboard.secure_dir"):  # the folder of this test was not made private
+            server = create_server(home=self.registry.path.parent.parent)
+        self.addCleanup(server.server_close)
+        alone = server.chats
+        alone.delivery, alone.clock, alone.user_home = self.chats.delivery, self.chats.clock, self.home
+        self.assertEqual((self.chats.plan({})["messages"], alone.plan({})["messages"]), (0, 0))
+        root.rename(root.with_name("moved"))
+        self.assertEqual(alone.plan({})["messages"], 0)
+
+    def test_a_problem_another_page_found_after_the_preview_is_not_sent(self):
+        self.claude("s1", (90, "me", "오늘"), (89, "ai", "답"))
+        self.claude("s2", (60 * 24 + 90, "me", "어제"), (60 * 24 + 89, "ai", "답"))
+        self.chats.collect()
+        plan = self.chats.plan({"day": "2026-12-31"})
+        other = self.open(alone=True)
+        self.delivery.answers = [{"summary": "정리", "problems": [{"talk": 1, "text": "나중에 찾은 문제", "state": "open"}]}]
+        other.analyse({"revision": other.plan({"day": "2026-12-30"})["revision"]})
+        for thread in other.threads:
+            thread.join(30)
+        self.chats.analyse({"revision": plan["revision"]})
+        for thread in self.chats.threads:
+            thread.join(30)
+        self.assertEqual(len(other._open("shop", "2026-12-31")), 1)
+        self.assertEqual(self.delivery.sent[-1][1], plan["text"])
+
+    def test_the_kept_chats_are_for_this_user_only(self):
+        folder = self.home / "baton/lounge"
+        folder.mkdir(parents=True, mode=0o755)
+        self.assertIsNotNone(private_state(folder))
+        create_server(home=self.home / "baton").server_close()
+        self.assertIsNone(private_state(folder))
+
+    def test_a_name_the_lounge_gave_stays(self):
+        self.claude("s1", (90, "me", "질문"), cwd=str(self.home / "work/a/shop/src"))
+        root = self.home / "work/a/shop"
+        root.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        self.registry.register(str(root))
+        self.chats.collect()
+        self.claude("s1", (80, "me", "더"), cwd=str(self.home / "work/a/shop/src"))
+        self.open(alone=True).collect()
+        self.assertEqual(self.rows("SELECT project FROM sessions"), [("shop",)])
+
+    def test_the_page_starts_and_asks_inside_its_address(self):
+        done = subprocess.run(["node", "-"], input=r"""
+const assert = require("node:assert/strict"), fs = require("fs"), vm = require("vm");
+class Element { constructor() { this.children = []; this.listeners = {}; this.textContent = ""; this.hidden = false; }
+  append(...n) { this.children.push(...n); } replaceChildren(...n) { this.children = n; } addEventListener(k, f) { this.listeners[k] = f; } }
+const read = name => fs.readFileSync("src/baton/static/" + name, "utf8");
+const nodes = Object.fromEntries([...read("chats.html").matchAll(/id="([^"]+)"/g)].map(m => [m[1], new Element()]));
+let start, answer = {ok: true, json: async () => ({days: [], job: {state: "idle"}, collected: null, analysed: null, daily: {enabled: false, time: "23:30", next: null}, open: [], decisions: [], window: 7})};
+const asked = [];
+const document = {querySelector: () => ({content: "token"}), getElementById: id => nodes[id], createElement: () => new Element(), addEventListener: (k, f) => { start = f; }};
+const context = {document, fetch: async (path, options) => { asked.push([path, options]); return answer; }, setTimeout, Date, Object, String, JSON, encodeURIComponent};
+context.window = context; vm.createContext(context);
+for (const name of ["chats-page.js", "chats.js"]) vm.runInContext(read(name), context);
+(async () => {
+  await start();
+  assert.equal(asked[0][0], "api/chats");
+  assert.match(nodes["chats-daily-about"].textContent, /baton chats/);
+  assert.equal(nodes["chats-days-empty"].hidden, false);
+  answer = {ok: false, json: async () => ({error: "chats_busy"})};
+  await nodes["chats-collect"].listeners.click();
+  assert.equal(asked[1][0], "api/chats/collect");
+  assert.equal(asked[1][1].headers["X-Baton-CSRF"], "token");
+  assert.match(nodes.message.textContent, /이미 모으거나/);
+})().catch(e => { console.error(e); process.exit(1); });
+""", capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_command_opens_the_page(self):
+        with patch("baton.chat_dashboard.serve") as serve:
+            self.assertEqual(managed_main(["chats", "--no-browser"]), 0)
+        serve.assert_called_once_with(port=0, open_browser=False)
 
 
 if __name__ == "__main__":

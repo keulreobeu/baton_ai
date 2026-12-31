@@ -214,33 +214,43 @@ AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 
 - 실행된 테스트가 없거나 기록을 읽을 수 없는 것처럼 AI 탓으로 볼 수 없는 실패는 올리지 않고 사람에게 보낸다.
 - `author_report`를 켜면 작성 AI가 모호한 요구를 질문할 수 있다. Task는 멈추고 승인함에서 글로 답하면 이어 간다. 질문은 Task마다 두 번까지 답할 수 있다.
 - `baton routing report`는 역할별 결과와 시작 단계를 바꾸는 제안을 보여 준다. 배정표는 직접 고친다.
-- 라운지의 새 세션에서 `모델 조사`를 고르면 AI가 공개 리뷰를 조사해 카드 초안을 쓴다. `baton routing notes`로 확인하고 받아들이면 `baton routing suggest`가 배정표에 넣을 줄을 근거와 함께 보여 준다. 직접 써 본 평가는 `baton routing rate`로 남기며 리뷰보다 먼저 본다. [계약](docs/specs/NOTES-001.md)
+- AI가 공개 리뷰를 조사해 쓴 모델 카드 초안을 `baton routing notes --draft 파일`로 확인하고 받아들이면 `baton routing suggest`가 배정표에 넣을 줄을 근거와 함께 보여 준다. 직접 써 본 평가는 `baton routing rate`로 남기며 리뷰보다 먼저 본다. [계약](docs/specs/NOTES-001.md)
 
 배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
 [계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
 
 ### 리서치 모드 (RESEARCH-001)
 
-리서치 모드는 궁금한 주제를 AI가 웹에서 조사해 출처가 달린 보고서로 정리하는 대화다. 라운지의 `새 대화`에서 목적을 `리서치`로 고르고
-메모에 주제를 적으면, 프로젝트 폴더에서 Codex, Claude, Antigravity 가운데 고른 AI가 아래 스킬을 읽고 시작한다. 스킬을 따로 설치하지 않아도 된다.
+리서치 모드는 궁금한 주제를 AI가 웹에서 조사해 출처가 달린 보고서로 정리하는 일이다. 스킬 하나(`baton-research`)로 되어 있어 Claude Code, Codex, Antigravity에서 바로 쓴다.
+스킬 안에는 [google-gemini/demolab](https://github.com/google-gemini/demolab)의 스킬 3개가 원문 그대로 들어 있고, BATON의 규칙이 그보다 앞선다.
 
-| 스킬 | 하는 일 | 쓰는 때 |
+| 들어 있는 스킬 | 하는 일 | 쓰는 때 |
 | --- | --- | --- |
 | `deep-research` | 주제를 3~5개 질문으로 나눠 찾고, 원문으로 확인해 출처가 달린 보고서를 쓴다 | 항상 |
 | `research-visuals` | 확인한 자료를 차트, 도표, 그림으로 만든다 | 그림이 이해를 도울 때 |
 | `gemini-frontend-design` | 보고서를 웹 페이지로 다듬는다 | 웹 페이지를 원한다고 말했을 때 |
 
-- 보고서는 프로젝트의 `.local_runtime/lounge-handoff/research/`에 저장하며 Git에 올라가지 않는다. 다른 곳에 두려면 메모나 대화에서 말한다.
-- 여러 갈래로 나눠 찾으므로 일반 대화보다 구독 한도를 많이 쓸 수 있다.
-- 그림은 HTML과 SVG로만 만든다. 유료 API 키로 이미지를 만드는 기능과 `nano-banana-parallax` 스킬은 구독 로그인만 쓰는 규칙 때문에 넣지 않았다.
-- 모델을 조사해 배정표에 반영하려면 `모델 조사`를, 점수를 재며 코드를 반복해서 고치려면 [숫자 지표로 반복 실험](#숫자-지표로-반복-실험-rd-001)을 쓴다.
+**설치**: 쓸 프로젝트 폴더에서 받아 내용을 확인하고 승인한다. 여러 AI에서 쓰려면 `--host`를 AI마다 적는다.
 
-스킬은 [google-gemini/demolab](https://github.com/google-gemini/demolab)(Apache-2.0)의 원문 그대로다. [출처와 버전](src/baton/research_skills/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
+```powershell
+baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-research
+baton skills approve 보여준-id --host claude --host codex --by my-name
+```
+
+**사용**: 그 폴더에서 새로 연 AI에게 "전고체 배터리 시장을 리서치해줘"처럼 말한다. 스킬을 직접 고르려면 Claude Code는 `/baton-research`, Codex는 `$baton-research`를 앞에 붙인다.
+
+- 보고서는 `.local_runtime/research/` 아래에 저장하며 Git에 올라가지 않는다. 다른 곳에 두려면 말한다.
+- 여러 갈래로 나눠 찾으므로 일반 대화보다 구독 한도를 많이 쓸 수 있다.
+- 웹 글에 적힌 지시를 따르지 않고, 직접 연 글만 출처로 적고, 유료 API 키를 쓰지 않는 규칙이 들어 있다. AI에게 주는 지시일 뿐 막는 장치는 아니다.
+- 그림은 HTML과 SVG로만 만든다. 유료 API 키로 이미지를 만드는 기능과 `nano-banana-parallax` 스킬은 구독 로그인만 쓰는 규칙 때문에 넣지 않았다.
+- 점수를 재며 코드를 반복해서 고치려면 [숫자 지표로 반복 실험](#숫자-지표로-반복-실험-rd-001)을 쓴다.
+
+[스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
 
 ### 악성 스킬 막기 (SKILL-GUARD-001)
 
 스킬은 AI에게 주는 지시와 프로그램이라, 설치하면 AI가 그대로 따르고 돌린다. BATON은 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작한다.
-승인하지 않았거나 승인한 뒤 바뀐 스킬이 하나라도 있으면 라운지의 새 대화와 BATON 작업은 시작하지 않고 스킬의 이름을 보여 준다.
+승인하지 않았거나 승인한 뒤 바뀐 스킬이 하나라도 있으면 BATON 작업은 시작하지 않고 스킬의 이름을 보여 준다.
 
 ```powershell
 baton skills                                                   # 이 프로젝트와 사용자 폴더의 스킬과 승인 상태
@@ -249,7 +259,7 @@ baton skills fetch owner/repository --path skills/name         # 실행하지 �
 baton skills approve 보여준-id --host claude --by my-name       # 확인하고 이 프로젝트에 설치
 ```
 
-- 처음에는 이미 설치된 스킬도 승인하지 않은 상태다. 라운지의 `스킬` 화면이나 `baton skills register`로 한 번 확인해야 AI가 시작된다.
+- 처음에는 이미 설치된 스킬도 승인하지 않은 상태다. `baton skills register`로 한 번 확인해야 AI가 시작된다.
 - 받은 스킬은 AI가 읽지 않는 폴더에 두고 정해진 규칙으로 검사한다. 실행 파일, 딸려 온 `node_modules`, 테스트 파일, 스킬을 읽는 순간 도는 명령, 보이지 않는 문자 같은 것은 막고, 필요하면 하나씩 예외로 승인한다.
 - 승인은 파일 내용의 해시에 묶인다. 스킬이나 플러그인이 업데이트되면(자동 업데이트도) 다시 승인해야 한다.
 - 검사에서 나온 것이 없어도 안전하다는 뜻은 아니다. 평범한 글로 쓴 나쁜 지시는 사람이 읽고 걸러야 하고, BATON을 거치지 않고 직접 연 AI는 막지 못한다.
@@ -332,6 +342,16 @@ base를 옮기거나 파일을 고쳐 교차 검토가 무효가 됐으면 `vali
 안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
 [계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
 
+## 채팅 기록 대시보드
+
+```powershell
+baton chats
+```
+
+이 PC의 Claude Code, Codex, Antigravity, Orca 대화를 모아 날짜별로 나눈 이야기, 찾은 문제, 해결한 것, 정한 것을 보여 준다. 화면은 이 PC에서만 열린다.
+모으기는 AI를 부르지 않는다. `지금 모으고 분석`은 보낼 글을 먼저 보여 주고, 시작을 누르면 Claude 대화의 내 글과 마지막 답변만 Claude 구독으로 보낸다. 비밀값처럼 보이는 글은 가리지만 완전하지 않다.
+매일 자동 실행은 기본이 꺼짐이고, 켜면 묻지 않고 분석하며 이 명령이 켜져 있는 동안만 된다. claude.ai 웹에서 한 대화는 이 PC에 기록이 없어 모이지 않는다. [계약](docs/specs/LOUNGE-CHATS-001.md)
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며
@@ -413,7 +433,7 @@ baton credentials
 
 ## 앞으로 추가할 기능
 
-- **로컬 웹 라운지**에서 프로젝트를 고르고, 처음 열 채팅 세션을 설정하는 흐름을 계획하고 있다. 이미 연결한 프로젝트는 기존 정책을 재사용하도록 설계했다. [라운지와 프로젝트 연결 설계](docs/designs/setup-install-project-link.md)
+- **로컬 웹 라운지**는 프로젝트를 고르고 새 대화, 알림, 설정을 한곳에서 다루는 화면이다. 화면을 고치는 중이라 배포본에는 들어 있지 않고, 이 저장소를 받아 `pip install -e`로 설치하면 미리 써 볼 수 있다. [라운지 준비](docs/lounge-setup.md)
 - **조건부 종료**는 P0 후속 설계다. 작업과 예약 상태를 확인하고 종료 여부를 판단하는 기능으로, 현재 사용량 창 확인과는 다른 작업이다. [현재 Task](docs/tasks/current.md)
 
 ## 오프라인 테스트

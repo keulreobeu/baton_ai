@@ -15,7 +15,7 @@ from baton.contracts import HarnessError
 from baton.managed_cli import main
 
 CODES = {
-    "skills_not_approved", "skills_unreadable", "skills_record_unreadable", "skill_answer_needs_window", "skill_path_required",
+    "skills_not_approved", "skills_unreadable", "skills_record_unreadable", "skill_answer_needs_window", "lounge_not_included", "skill_path_required",
     "skill_changed_since_shown", "skill_exceptions_required", "skill_conflict", "skill_fetch_failed",
     "request_file_not_found", "request_file_unreadable", "invalid_json_file", "input_too_large", "unknown_task",
     "task_id_conflict", "task_not_ready", "task_cannot_resume", "worker_busy", "worker_still_alive",

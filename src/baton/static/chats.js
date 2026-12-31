@@ -2,7 +2,7 @@
 // The kept AI chats: what was talked about, found, solved and decided (LOUNGE-CHATS-001).
 // Everything goes in as text. What an AI wrote is marked as such, and the chat it came from can be opened.
 (function () {
-  const lounge = window.batonLounge;
+  const lounge = window.batonPage || window.batonLounge;  // the page on its own, or a page of the lounge
   const $ = (id) => document.getElementById(id);
   const { item, button, say, call, reason } = lounge;
   const AI = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", copilot: "Copilot" };
@@ -17,11 +17,12 @@
   let after = null;    // what to plan when the collection ends
 
   Object.assign(lounge.MESSAGES, {
-    chats_busy: "이미 모으거나 분석하는 중입니다.",
+    chats_busy: "이미 모으거나 분석하는 중입니다. 다른 창에서 하는 중일 수도 있습니다.",
     chats_plan_changed: "확인한 내용이 만료됐습니다. 다시 눌러 주세요.",
     chats_time_invalid: "시각을 확인하세요.",
     chats_import_missing: "그 폴더에서 예전에 모은 기록(chats.sqlite)을 찾지 못했습니다.",
     chats_import_unreadable: "예전에 모은 기록을 읽지 못했습니다.",
+    chats_stopping: "화면의 서버가 꺼져서 멈췄습니다.",
     chats_daily_off: "매일 실행을 꺼서 멈췄습니다.",
     chats_talk_missing: "그 대화를 찾지 못했습니다.",
     chats_item_missing: "그 문제를 찾지 못했습니다.",
@@ -61,7 +62,8 @@
     $("chats-sources").replaceChildren(...(collected ? collected.sources : []).map((row) => item("li", "", row.name + ": "
       + (SOURCE[row.state] || "새 메시지 " + row.new + "건" + (row.unreadable ? ", 읽지 못한 파일 " + row.unreadable + "개" : "")))));
     $("chats-daily-about").textContent = (daily.enabled && daily.next ? "다음 실행: " + time(daily.next) + ". " : "")
-      + "켜 두면 확인을 묻지 않고 Claude 구독 한도를 씁니다. 라운지가 켜져 있어야 하며, 꺼져 있던 시각의 실행은 다시 열 때 한 번 합니다.";
+      + "켜 두면 확인을 묻지 않고 Claude 구독 한도를 씁니다. "
+      + (lounge.keepOpen || "라운지가 켜져 있어야 하며, 꺼져 있던 시각의 실행은 다시 열 때 한 번 합니다.");
   }
 
   function dayRow(row) {

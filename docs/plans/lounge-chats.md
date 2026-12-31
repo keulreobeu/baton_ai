@@ -14,4 +14,6 @@ specs = ["docs/specs/LOUNGE-CHATS-001.md"]
 4. 합성 기록으로 시험하고, 사용자가 모아 둔 원본 사본에서 수만 비교한다.
 5. 독립 검토와 Windows CI 뒤 PC의 라운지에서 모으기를 확인한다.
 
+6. 라운지 없는 배포본을 위해 `chats.py`, `chat_dashboard.py`, `ai_delivery.py`로 나누고 `baton chats`로 연다(TASK-LOUNGE-CHATS-002).
+
 되돌리기: 커밋을 되돌리고 `chats.sqlite3`를 지운다. 다른 라운지 자료는 이 파일을 쓰지 않는다.

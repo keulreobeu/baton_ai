@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 라운지를 뺀 배포
+
+[TASK-RELEASE-001](TASK-RELEASE-001.md) in_progress. UI를 고치기 전까지 배포본에서 라운지를 빼고 나머지 기능만 넣는다. Windows CI와 0.2.0 배포가 남았다.
+
 ## 악성 스킬 막기
 
 [TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) verified. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. PR 61로 병합했다.
@@ -7,6 +11,10 @@
 [TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) verified. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. PR 62로 병합했다.
 
 [TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
+
+## 라운지 없이 쓰는 리서치 스킬
+
+[TASK-RESEARCH-002](TASK-RESEARCH-002.md) in_progress. 조사 방법과 규칙을 스킬 하나(`baton-research`)로 묶어 Claude Code, Codex, Antigravity에서 바로 쓴다. Windows CI와 병합 결정이 남았다.
 
 ## 라운지의 리서치 모드
 
@@ -33,6 +41,8 @@
 ## 라운지의 채팅 기록
 
 [TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) in_progress. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 2026-12-31 사용자가 설계와 병합을 승인했다. Windows 전체 시험이 남았다.
+
+[TASK-LOUNGE-CHATS-002](TASK-LOUNGE-CHATS-002.md) in_progress. 라운지를 뺀 배포본에서도 `baton chats`로 채팅 기록만 있는 화면을 연다.
 
 ## V1을 1분 안으로 줄이기
 

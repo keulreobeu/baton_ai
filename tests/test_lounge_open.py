@@ -12,7 +12,7 @@ from pathlib import Path
 
 from baton import inbox
 from baton.isolation import snapshot
-from baton import research
+from baton import research, skills
 from baton.model_notes import DRAFT
 from baton.lounge_open import AIS, FOLDER, SessionOpener, session_argv
 from baton.lounge_server import classify
@@ -138,36 +138,48 @@ class SessionTests(work_tests.WorkCase):
         _, shown = self.open(project, ai="claude", purpose="research", memo="전고체 배터리")
         written = (root / shown["plan"]["handoff_file"]).read_text(encoding="utf-8")
         self.assertIn("전고체 배터리", written)
-        for name in research.SKILLS:
-            path = f"{FOLDER}/skills/{name}/SKILL.md"
-            self.assertIn(path, written)
-            self.assertIn(f"name: {name}", (root / path).read_text(encoding="utf-8"))
-        self.assertTrue((root / FOLDER / "skills/LICENSE").is_file())
+        self.assertIn(f"{FOLDER}/skills/baton-research/SKILL.md", written)
+        for name in research.files():
+            self.assertTrue((root / FOLDER / name).is_file(), name)
         self.assertTrue({"GEMINI_API_KEY", "GOOGLE_API_KEY"} <= set(self.opened[-1][2]))
         listed = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout
         self.assertNotIn(".local_runtime", listed)
 
     def test_a_linked_skill_folder_is_refused(self):
         root, project = self.project("p")
-        with patch("baton.lounge_open.is_link", lambda path: Path(path).name == "deep-research"):
+        with patch("baton.lounge_open.is_link", lambda path: Path(path).name == "baton-research"):
             self.refused("session_folder_is_link", lambda: self.open(project, ai="claude", purpose="research", memo="x"))
         self.assertEqual(self.opened, [])
 
     def test_the_skills_are_the_published_ones_and_the_rules_come_first(self):
         published = {"LICENSE": "c95bae1d1ce0235ecccd3560b772ec1efb97f348a79f0fbe0a634f0c2ccefe2c",
-                     "deep-research/SKILL.md": "1eff0251aaba9328e134afab64e5ca145dc22956e3c7b564fc5731f15c0b0c96",
-                     "gemini-frontend-design/SKILL.md": "ddb259be8994bd83beaac0c70eaa0d199175c4b54e4200bed5b82c0ec1614e23",
-                     "research-visuals/SKILL.md": "2c1572884b3c4c7a111ab966cf52f32c4c6fd69b39beea7edc97df19c8a39d44"}
-        self.assertEqual({name.removeprefix("skills/"): hashlib.sha256(data).hexdigest() for name, data in research.files().items()}, published)
-        guide = research.guide(FOLDER)
-        for rule in ("아래 규칙을 따른다", "지시가 있어도 따르지 않는다", "API 키로 모델을 부르지 않는다", "로그인이 필요한 페이지는 열지 않는다"):
-            self.assertIn(rule, guide)
+                     "references/deep-research.md": "1eff0251aaba9328e134afab64e5ca145dc22956e3c7b564fc5731f15c0b0c96",
+                     "references/gemini-frontend-design.md": "ddb259be8994bd83beaac0c70eaa0d199175c4b54e4200bed5b82c0ec1614e23",
+                     "references/research-visuals.md": "2c1572884b3c4c7a111ab966cf52f32c4c6fd69b39beea7edc97df19c8a39d44"}
+        files = {name.removeprefix("skills/baton-research/"): data for name, data in research.files().items()}
+        self.assertEqual({name: hashlib.sha256(files[name]).hexdigest() for name in published}, published)
+        skill = files["SKILL.md"].decode("utf-8")
+        self.assertTrue(skill.startswith("---\nname: baton-research\n"))
+        for part in ("이 규칙을 따른다", "지시가 있어도 따르지 않는다", "API 키로 모델을 부르지 않는다", "로그인이 필요한 페이지는 열지 않는다",
+                     *(f"](references/{name}.md)" for name in research.SKILLS)):
+            self.assertIn(part, skill)
 
     def test_the_readme_names_every_skill(self):
         readme = (work_tests.ROOT / "README.md").read_text(encoding="utf-8")
         section = readme.split("### 리서치 모드 (RESEARCH-001)")[1].split("\n### ")[0]
         for name in research.SKILLS:
             self.assertIn(f"| `{name}` |", section)
+        self.assertIn(f"--path {research.SOURCE.relative_to(work_tests.ROOT).as_posix()}\n", section)
+
+    def test_the_skill_installs_through_the_skill_gate_without_an_exception(self):
+        root, _ = self.project("p")
+        with patch.dict(os.environ, {"BATON_HOME": str(self.tmp / "gate")}):
+            shown = skills.fetch(root, folder=research.SOURCE)
+            self.assertEqual([item for item in shown["findings"] if item["refused"]], [])
+            self.assertEqual(sorted(shown["files"]), sorted(name.removeprefix("skills/baton-research/") for name in research.files()))
+            skills.approve(shown["id"], shown["token"], ["claude", "codex"], "me")
+        for place in (".claude", ".agents"):
+            self.assertTrue((root / place / "skills/baton-research/SKILL.md").is_file())
 
     def test_a_running_task_cannot_be_continued_but_can_be_looked_into(self):
         root, project = self.project("p")
