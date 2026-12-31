@@ -366,6 +366,16 @@ class AnalysisTests(ChatsCase):
         root.rename(root.with_name("moved"))  # what a project said last still holds when its folder is gone
         self.assertEqual(self.chats.plan({})["requests"], 0)
 
+    def test_a_project_that_moved_before_it_was_ever_asked_is_not_sent(self):
+        root = self.home / "work/shop"
+        root.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        self.registry.register(str(root))
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"), cwd=str(root))
+        self.chats.collect()
+        root.rename(root.with_name("moved"))
+        self.assertEqual(self.chats.plan({})["requests"], 0)
+
     def test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model(self):
         made = ChatDelivery.like(AiDelivery(run="runner", resolve="resolver"))
         self.assertEqual((made.run, made.resolve), ("runner", "resolver"))
@@ -398,6 +408,16 @@ class DailyTests(ChatsCase):
         self.chats.set_daily({"enabled": False, "time": "09:00"})
         self.assertEqual(self.chats._send(units, None, True), "chats_daily_off")
         self.assertEqual(self.delivery.sent, [])
+
+    def test_a_look_that_is_not_due_keeps_the_preview(self):
+        self.claude("s1", (90, "me", "질문"), (89, "ai", "답"))
+        self.chats.collect()
+        self.chats.set_daily({"enabled": True, "time": "09:00"})
+        plan = self.chats.plan({})
+        self.assertFalse(self.chats.tick())
+        self.chats.analyse({"revision": plan["revision"]})
+        self.wait()
+        self.assertEqual(len(self.delivery.sent), 1)
 
     def test_a_failure_while_starting_does_not_block_the_next_run(self):
         self.chats.set_daily({"enabled": True, "time": "09:00"})

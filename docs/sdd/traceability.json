@@ -4787,6 +4787,7 @@
         ]},
         {"id": "LOUNGE-CHATS-001-AC-05", "tests": [
           {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"},
           {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"},
           {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"},
           {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
@@ -4801,6 +4802,7 @@
         ]},
         {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
           {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
           {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
           {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
           {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}

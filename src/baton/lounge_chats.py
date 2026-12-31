@@ -318,8 +318,8 @@ class LoungeChats:
         now, off = {}, []
         for row in self.registry.list():
             try:
-                # The folder of a project that moved or was archived cannot be asked: what it said last still holds.
-                now[row["project_id"]] = READER in disabled_ais(Path(row["path"]), home) if row["state"] == ACTIVE else before.get(row["project_id"], False)
+                # The folder of a project that moved or was archived cannot be asked: what it said last still holds, and never asked is off.
+                now[row["project_id"]] = READER in disabled_ais(Path(row["path"]), home) if row["state"] == ACTIVE else before.get(row["project_id"], True)
             except (HarnessError, OSError):
                 now[row["project_id"]] = True
             if now[row["project_id"]]:
@@ -529,7 +529,10 @@ class LoungeChats:
 
     def tick(self) -> bool:
         """Run what is due. A time missed while the lounge was closed is made up for once, when it opens."""
-        if not self.path.is_file() or not self._daily()["enabled"] or not self._begin("collecting"):
+        if not self.path.is_file():
+            return False
+        daily = self._daily()  # looked at first: a run that is not due leaves a shown preview alone
+        if not daily["enabled"] or (daily["last"] or 0) >= self._last_due(daily["time"]).timestamp() or not self._begin("collecting"):
             return False
         try:
             with self._db(write=True) as db:  # read and written together: switching off in between is never undone
