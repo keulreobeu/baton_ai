@@ -218,7 +218,7 @@ def shadow_snapshot(tree, base="HEAD"):
                GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
     # One process answers all of these, and a snapshot is taken many times.
     facts = git(tree, "rev-parse", "--path-format=absolute", "--git-path", "objects", "--git-path", "index",
-                "--git-path", "info/attributes", "--git-path", "info/exclude", "--show-object-format", "HEAD").rstrip("\n").split("\n")
+                "--git-path", "info/attributes", "--git-path", "info/exclude", "--show-object-format", "HEAD^{commit}").rstrip("\n").split("\n")
     require(len(facts) == 6, "UNKNOWN", "content_inspection_unavailable")
     objects, index, attributes, exclude, object_format, head = facts
     index, head = Path(index), evidence._sha(head)

@@ -20,19 +20,26 @@ CI_GROUPS = 3  # machines for each Python version, .github/workflows/verify.yml
 MAX_WORKERS = 8
 # tests/git_sites.py compares what these reach, so one machine runs all of them.
 TOGETHER = frozenset({"tests.test_assurance", "tests.test_auto_review", "tests.test_rd"})
-PART_SECONDS = 30
+PART_SECONDS = 15
 ALIVE_SECONDS = 60
-# Seconds on GitHub Windows (run 52752917455). They only balance the parts: an old or missing
-# number makes a run slower, never smaller.
+# Seconds on GitHub Windows (run 52882614125), as the "seconds by module" line of a run says them. They only balance
+# the parts: an old or missing number makes a run slower, never smaller.
 SECONDS = {
-    "tests.test_verification_shadow": 563, "tests.test_assurance": 194, "tests.test_handoff_flow_cli": 162,
-    "tests.test_flow_runtime": 154, "tests.test_rd": 148, "tests.test_ladder": 128, "tests.test_auto_review": 121,
-    "tests.test_handoff": 111, "tests.test_ci_plan": 91, "tests.test_flow_evidence": 85, "tests.test_parallel": 80,
-    "tests.test_quota_wait": 66, "tests.test_git_lifecycle": 65, "tests.test_provider_chain": 64,
-    "tests.test_wiki_memory": 63, "tests.test_managed_harness": 42, "tests.test_notify": 29,
-    "tests.test_observability": 28, "tests.test_adapter_contract": 24, "tests.test_readset": 16,
-    "tests.test_wiki_lifecycle": 15, "tests.test_memory": 15, "tests.test_knowledge": 13,
-    "tests.test_verify_environment": 11, "tests.test_harness_operations": 10, "tests.test_sdd": 10}
+    "tests.test_verification_shadow": 433, "tests.test_assurance": 330, "tests.test_rd": 239,
+    "tests.test_handoff_flow_cli": 177, "tests.test_group": 150, "tests.test_handoff": 149,
+    "tests.test_auto_review": 119, "tests.test_ci_plan": 103, "tests.test_flow_runtime": 100,
+    "tests.test_git_lifecycle": 83, "tests.test_ladder": 83, "tests.test_parallel": 77,
+    "tests.test_flow_evidence": 76, "tests.test_lounge_launcher": 67, "tests.test_wiki_memory": 51,
+    "tests.test_provider_chain": 44, "tests.test_lounge_setup": 37, "tests.test_managed_harness": 37,
+    "tests.test_lounge_server": 32, "tests.test_quota_wait": 31, "tests.test_adapter_contract": 29,
+    "tests.test_notify": 29, "tests.test_lounge_notify": 24, "tests.test_sdd": 21, "tests.test_wiki_lifecycle": 18,
+    "tests.test_memory": 17, "tests.test_readset": 16, "tests.test_verify_environment": 16,
+    "tests.test_lounge_projects": 15, "tests.test_observability": 15, "tests.test_input_check": 12,
+    "tests.test_lounge_open": 11, "tests.test_harness_operations": 10, "tests.test_knowledge": 10,
+    "tests.test_credentials_optional": 7, "tests.test_lounge_tasks": 7, "tests.test_lounge_work": 6,
+    "tests.test_credential_registry": 5, "tests.test_scope_path": 5, "tests.test_harness_gateway": 4,
+    "tests.test_lean_metrics": 3, "tests.test_lounge_summary": 3, "tests.test_managed_providers": 3,
+    "tests.test_memory_mcp": 3, "tests.test_quota_window": 3}
 
 
 def flatten(suite):
@@ -50,7 +57,7 @@ def parts(tests):
         modules.setdefault(type(test).__module__, []).append(test)
     found = []
     for name, items in modules.items():
-        seconds = SECONDS.get(name, max(1, len(items) / 20))
+        seconds = SECONDS.get(name, len(items))  # a new module may be a slow one: better cut it too finely than not at all
         count = min(len(items), max(1, round(seconds / PART_SECONDS)))
         found.extend((seconds / count, name, items[index::count]) for index in range(count))
     return sorted(found, key=lambda part: (-part[0], part[1]))

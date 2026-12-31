@@ -51,7 +51,10 @@ def _look(root):
                   for path in root.rglob("*") if not stat.S_ISDIR((found := path.lstat()).st_mode))
 
 
-atexit.register(shutil.rmtree, _place, True)
+@atexit.register
+def _leave():
+    try: _clear(_place)
+    except OSError: pass  # still open in another program
 
 
 class FlowFixture:

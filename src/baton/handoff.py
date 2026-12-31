@@ -74,9 +74,9 @@ def _object(root, ref, limit):
     # Check Git object size before allocating a manifest or payload in memory.
     if "\n" in ref: raise HarnessError("handoff_git_cat_file")
     facts = _git(root, "cat-file", "--batch-check=%(objecttype) %(objectsize)", data=(ref + "\n").encode("utf-8")).decode("utf-8").rstrip("\n")
-    kind, _, size = facts.partition(" ")
-    if kind not in ("blob", "tree", "commit", "tag"): raise HarnessError("handoff_git_cat_file")  # missing or ambiguous
-    if not size.isdecimal() or int(size) > limit:
+    if not re.fullmatch(r"(blob|tree|commit|tag) [0-9]+", facts): raise HarnessError("handoff_git_cat_file")  # missing or ambiguous
+    kind, size = facts.split(" ")
+    if int(size) > limit:
         raise HarnessError("handoff_size_limit")
     if kind != "blob":
         raise HarnessError("handoff_invalid_blob")

@@ -464,6 +464,7 @@ class HandoffEntryTests(FlowFixture, unittest.TestCase):
                     code, result = fixture.cli("runtime", "ingest", "--task", "ORCA", "--request", path)
                 self.assertEqual((product.call_count, code, result["handoff"]["status"]), (1, exit_code, "blocked"))
                 self.assertIsNone(fixture.store.get("ORCA")["lease"])
+        self.setUp()  # the fixtures above used the same folder
         with patch.object(runtime, "ingest", side_effect=RuntimeError("product ingest")) as product:
             with self.assertRaisesRegex(RuntimeError, "product ingest"):
                 self.cli("runtime", "ingest", "--task", "ORCA", "--request", self.json_file({}))
