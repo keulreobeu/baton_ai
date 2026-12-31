@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 라운지를 뺀 배포
+
+[TASK-RELEASE-001](TASK-RELEASE-001.md) in_progress. UI를 고치기 전까지 배포본에서 라운지를 빼고 나머지 기능만 넣는다. Windows CI와 0.2.0 배포가 남았다.
+
 ## 악성 스킬 막기
 
 [TASK-SKILL-GUARD-001](TASK-SKILL-GUARD-001.md) verified. 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작하고, 새 스킬은 실행하지 않고 받아 검사한 뒤 승인하면 설치한다. PR 61로 병합했다.

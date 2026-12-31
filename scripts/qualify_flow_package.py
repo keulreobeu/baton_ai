@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 def main():
@@ -16,6 +17,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="baton-pq-"))
     source = work / "s"; source.mkdir()
     shutil.copy2(root / "pyproject.toml", source / "pyproject.toml")
+    shutil.copy2(root / "setup.py", source / "setup.py")
     shutil.copy2(root / "SETUP.md", source / "SETUP.md")
     (source / "docs").mkdir()
     shutil.copy2(root / "docs/setup-policies.md", source / "docs/setup-policies.md")
@@ -33,10 +35,17 @@ def main():
             raise RuntimeError("package_qualification_failed: " + (result.stdout + result.stderr)[-1500:])
         return result
 
+    # A build folder that an earlier build left behind must not bring the lounge back.
+    stale = source / "build/lib/baton"; stale.mkdir(parents=True)
+    (stale / "lounge_old.py").write_text("")
     wheels = work / "wheels"; wheels.mkdir()
     installed = work / "installed"
     run([sys.executable, "-m", "pip", "wheel", str(source), "--no-deps", "--no-build-isolation", "--no-index", "--wheel-dir", str(wheels)])
     wheel = next(wheels.glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive: packed = set(archive.namelist())
+    kept = {path.relative_to(source / "src").as_posix() for path in (source / "src/baton").rglob("*") if path.is_file() and not path.name.startswith("lounge")}
+    assert not [name for name in packed if "lounge" in name], "lounge_in_release"
+    assert kept <= packed, sorted(kept - packed)
     run([sys.executable, "-m", "pip", "install", "--no-deps", "--no-index", "--target", str(installed), str(wheel)])
     # Confirm the normal venv data scheme as well as the explicit --target layout.
     venv = work / "venv"
@@ -62,15 +71,19 @@ def main():
                     [str(python), "-I", "-X", "utf8", "-m", "baton"]):
         routing = json.loads(run([*command, "routing", "show"]).stdout)
         assert len(routing["roles"]) == 37
+        assert "lounge" not in run([*command, "--help"]).stdout
+        assert json.loads(run([*command, "lounge"], expected=(2,)).stdout)["error"] == "lounge_not_included"
         assert routing["roles"]["implement-local"]["choice"]["effort"] == "medium"
         assert Path(routing["path"]).read_bytes() == (root / routing_ref).read_bytes()
+    # The normal install recognises its own skill without an approval.
+    run([str(python), "-I", "-c", "from baton import skills; assert skills._shipped()"])
     for entry in (installed / "share/baton/SETUP.md", Path(setup_path.stdout.strip())):
         assert entry.read_bytes() == (root / "SETUP.md").read_bytes()
         assert "](docs/setup-policies.md)" in entry.read_text(encoding="utf-8")
         assert (entry.parent / "docs/setup-policies.md").read_bytes() == (root / "docs/setup-policies.md").read_bytes()
     print(json.dumps({"status": "PASS", "wheel": wheel.name, "isolated_import": True,
                       "missing_orca_local_cli": True, "doctor_state_writes": 0, "installed_skill_integrity": True,
-                      "setup_documents_installed": True, "routing_resource_installed": True,
+                      "setup_documents_installed": True, "routing_resource_installed": True, "lounge_left_out": True,
                       "provider_calls": 0, "artifact_root": str(work)}, ensure_ascii=False))
     return 0
 

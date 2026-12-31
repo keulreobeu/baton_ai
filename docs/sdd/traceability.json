@@ -166,7 +166,9 @@
     "docs/adr/ADR-SKILL-GUARD-001.md",
     "docs/tasks/TASK-SKILL-GUARD-001.md",
     "docs/tasks/TASK-SKILL-GUARD-002.md",
-    "docs/tasks/TASK-SKILL-GUARD-003.md"
+    "docs/tasks/TASK-SKILL-GUARD-003.md",
+    "docs/specs/RELEASE-001.md",
+    "docs/tasks/TASK-RELEASE-001.md"
   ],
   "features": [
     {
@@ -5226,6 +5228,57 @@
             {
               "file": "tests/test_lounge_skills.py",
               "symbol": "PageTests.test_nothing_is_sent_before_every_exception_is_marked"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RELEASE-001",
+      "spec": "docs/specs/RELEASE-001.md",
+      "requirements": [
+        {
+          "id": "RELEASE-001-REQ-01",
+          "acs": [
+            "RELEASE-001-AC-01",
+            "RELEASE-001-AC-02",
+            "RELEASE-001-AC-03"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "RELEASE-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_release.py",
+              "symbol": "ReleaseTests.test_a_release_holds_everything_but_the_lounge"
+            },
+            {
+              "file": "tests/test_release.py",
+              "symbol": "ReleaseTests.test_an_editable_install_keeps_the_lounge"
+            }
+          ]
+        },
+        {
+          "id": "RELEASE-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_release.py",
+              "symbol": "ReleaseTests.test_no_released_module_imports_the_lounge"
+            },
+            {
+              "file": "tests/test_release.py",
+              "symbol": "ReleaseTests.test_the_rest_works_without_the_lounge"
+            }
+          ]
+        },
+        {
+          "id": "RELEASE-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_release.py",
+              "symbol": "ReleaseTests.test_the_guide_shipped_with_a_release_says_where_the_lounge_is"
             }
           ]
         }

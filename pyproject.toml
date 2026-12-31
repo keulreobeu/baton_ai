@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "baton-ai"
-version = "0.1.0"
+version = "0.2.0"
 description = "BATON: provider-independent AI agent harness. Pass the task. Keep the progress."
 requires-python = ">=3.11"
 dependencies = []
