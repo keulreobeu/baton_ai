@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import zipfile
 
 
@@ -75,6 +77,15 @@ def main():
         assert json.loads(run([*command, "lounge"], expected=(2,)).stdout)["error"] == "lounge_not_included"
         assert routing["roles"]["implement-local"]["choice"]["effort"] == "medium"
         assert Path(routing["path"]).read_bytes() == (root / routing_ref).read_bytes()
+    # The chat page opens without the lounge. Opening it collects nothing and asks no AI.
+    page = subprocess.Popen([str(python), "-I", "-X", "utf8", "-m", "baton", "chats", "--no-browser"], cwd=work, env=environment,
+                            stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        address = re.search(r"http://127\.0\.0\.1:\S+", page.stdout.readline())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        assert address and opener.open(address.group(), timeout=30).status == 200
+    finally:
+        page.kill(); page.wait(); page.stdout.close()
     # The normal install recognises its own skill without an approval.
     run([str(python), "-I", "-c", "from baton import skills; assert skills._shipped()"])
     for entry in (installed / "share/baton/SETUP.md", Path(setup_path.stdout.strip())):
@@ -83,7 +94,7 @@ def main():
         assert (entry.parent / "docs/setup-policies.md").read_bytes() == (root / "docs/setup-policies.md").read_bytes()
     print(json.dumps({"status": "PASS", "wheel": wheel.name, "isolated_import": True,
                       "missing_orca_local_cli": True, "doctor_state_writes": 0, "installed_skill_integrity": True,
-                      "setup_documents_installed": True, "routing_resource_installed": True, "lounge_left_out": True,
+                      "setup_documents_installed": True, "routing_resource_installed": True, "lounge_left_out": True, "chat_page_opens": True,
                       "provider_calls": 0, "artifact_root": str(work)}, ensure_ascii=False))
     return 0
 

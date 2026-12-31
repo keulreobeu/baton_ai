@@ -17,7 +17,7 @@ evidence = "docs/tasks/TASK-RELEASE-001.md"
 acs = ["RELEASE-001-AC-01", "RELEASE-001-AC-02", "RELEASE-001-AC-03"]
 ```
 
-착수 base는 `13250c3`이다. 채팅기록 전용 대시보드와 리서치 스킬 설명은 다른 작업이 맡고, 둘이 main에 들어온 뒤 0.2.0을 배포한다.
+착수 base는 `13250c3`이다. 전체 테스트를 한 번만 돌리려고 채팅기록 전용 대시보드(PR 67, TASK-LOUNGE-CHATS-002)와 리서치 스킬(PR 66, TASK-RESEARCH-002)을 이 브랜치에 합쳤다. 세 가지를 함께 병합한 뒤 0.2.0을 배포한다.
 
 ## Route
 
@@ -25,5 +25,5 @@ Route B. 빌드 단계 하나와 라운지를 빌려 쓰던 한 곳을 고치는
 
 ## 검증
 
-`scripts/qualify_flow_package.py`로 실제 wheel을 만들어 일반 가상환경과 `--target` 두 방식으로 설치해 확인했다(Linux, Python 3.13). 라운지 파일 0개, 나머지 파일 모두 포함, `baton lounge` 안내, 내장 스킬 인식을 확인한다. 모델 호출은 없다.
+`scripts/qualify_flow_package.py`로 실제 wheel을 만들어 일반 가상환경과 `--target` 두 방식으로 설치해 확인했다(Linux, Python 3.13). 라운지 파일 0개, 나머지 파일 모두 포함, `baton lounge` 안내, 내장 스킬 인식, `baton chats` 화면이 열리는 것을 확인한다. 모델 호출은 없다.
 Windows 전체 테스트와 Windows에서 만든 wheel 확인은 남았다.
