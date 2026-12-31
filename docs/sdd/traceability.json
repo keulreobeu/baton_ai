@@ -4779,6 +4779,7 @@
         ]},
         {"id": "LOUNGE-CHATS-001-AC-04", "tests": [
           {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_connected_project_names_its_chats"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"},
           {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
           {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
         ]},

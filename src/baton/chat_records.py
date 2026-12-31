@@ -53,7 +53,7 @@ def folder(path) -> str:
     """The folder without the Windows account name."""
     value = str(path or "").split("::")[-1].replace("\\", "/").removeprefix("//?/")
     value = re.sub(r"^file:/+", "", value).replace("%3A", ":").replace("%3a", ":").rstrip("/")
-    return re.sub(r"^(?:[A-Za-z]:/Users|/home)/[^/]+", "~", value)
+    return re.sub(r"^(?:[a-z]:/users|/home)/[^/]+", "~", value, flags=re.I)  # connected projects are kept in lower case
 
 
 def project(label: str) -> str:

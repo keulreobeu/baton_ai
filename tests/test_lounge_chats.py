@@ -141,6 +141,10 @@ class CollectTests(ChatsCase):
         self.assertEqual(self.chats.collect()[1]["new"], 1)
         self.assertEqual(self.rows("SELECT COUNT(*) FROM messages"), [(1,)])
 
+    def test_a_folder_is_the_same_whatever_the_case_of_its_path(self):
+        for path in ("C:\\Users\\Me\\Desktop\\shop", "c:\\users\\me\\desktop\\shop", "\\\\?\\C:\\USERS\\me\\Desktop\\shop\\"):
+            self.assertEqual(chat_records.folder(path).casefold(), "~/desktop/shop")
+
     def test_a_connected_project_names_its_chats(self):
         self.claude("s1", (90, "me", "하나"), cwd=str(self.home / "work/a/shop/src"))
         self.claude("s2", (90, "me", "둘"), cwd="C:\\Users\\me\\source\\repos\\other")
