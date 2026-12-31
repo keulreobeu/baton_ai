@@ -206,6 +206,21 @@ release(); await flush();
 assert.ok(all(nodes["report-items"]).includes(field));
 """)
 
+    def test_a_session_offers_a_survey_only_without_a_task(self):
+        self.page(r"""
+vm.runInContext(read("lounge-session.js"), context);
+const ai = {ai: "claude", title: "Claude", models: [], model: null, efforts: [], effort: null};
+const before = respond;
+respond = (path, opts) => path.endsWith("/session-options")
+  ? reply(200, {project_id: "A", ais: [ai], purposes: {new: "새 대화", models: "모델 조사", continue: "이어서 작업", decide: "내 결정 전달"}}) : before(path, opts);
+const shown = () => nodes["session-purpose"].children.map(e => e.value);
+await context.window.batonLounge.show("session"); await flush();
+assert.deepEqual(shown(), ["new", "models"]);
+await nodes["menu-report"].fire("click"); await flush();
+find("report-items", "내 결정 전달").fire("click"); await flush();
+assert.deepEqual([shown(), nodes["session-purpose"].value], [["continue", "decide"], "decide"]);
+""")
+
     def test_the_home_page_shows_notices_and_what_is_due_and_leads_to_them(self):
         self.page(r"""
 rows[1].queued = 2;

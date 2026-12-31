@@ -5,6 +5,7 @@
   const lounge = window.batonLounge;
   const $ = (id) => document.getElementById(id);
   const { item, button, say, call, reason, base } = lounge;
+  const WITHOUT_TASK = ["new", "models"];  // purposes that start without a Task
   let options = null;  // of the project that is open
   let task = null;  // {name, project} of the Task the session is about, or null
   let plan = null;
@@ -13,7 +14,7 @@
     session_invalid: "세션 내용을 다시 골라 주세요.",
     session_model_invalid: "쓸 수 없는 모델이나 사고 수준입니다.",
     session_memo_too_long: "메모는 4,000자까지 쓸 수 있습니다.",
-    session_memo_required: "전달할 결정을 메모에 적어 주세요.",
+    session_memo_required: "메모를 적어 주세요. 결정 전달에는 결정을, 모델 조사에는 모델과 일의 종류를 적습니다.",
     session_memo_sensitive: "비밀값처럼 보이는 내용이 있어 열지 않았습니다. 메모에서 지워 주세요.",
     session_task_running: "이 작업은 실행 중이라 이어서 할 수 없습니다. 멈춘 뒤 다시 여세요.",
     session_no_workspace: "이 작업의 작업 폴더가 없어 이어서 할 수 없습니다.",
@@ -53,7 +54,7 @@
   }
 
   function fillPurposes(selected) {
-    const names = Object.keys(options.purposes).filter((name) => (task ? name !== "new" : name === "new"));
+    const names = Object.keys(options.purposes).filter((name) => (task ? !WITHOUT_TASK.includes(name) : WITHOUT_TASK.includes(name)));
     $("session-purpose").replaceChildren(...names.map((name) => option(name, options.purposes[name])));
     $("session-purpose").value = selected && names.includes(selected) ? selected : names[0];
     $("session-detach").hidden = !task;

@@ -16,7 +16,7 @@ COMMANDS = {
     ("group",): ("create", "list", "show", "plan", "pause", "resume", "cancel"),
     ("rd",): ("start", "list", "show", "run", "pause", "resume", "stop"),
     ("runtime",): ("doctor", "ingest", "review", "reconcile"),
-    ("routing",): ("show", "preview", "report"),
+    ("routing",): ("show", "preview", "report", "notes", "rate", "suggest"),
     ("evidence",): ("record",),
     ("knowledge",): ("search",),
 }
