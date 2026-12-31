@@ -28,7 +28,7 @@ ELSEWHERE = re.compile(r"GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTO
 PLAIN = re.compile(r"[A-Za-z0-9_./-]+")  # names that Git prints without quotes
 NO_REPOSITORY = b"fatal: not a git repository (or any of the parent directories): .git\n"
 real_run = subprocess.run
-_trees, _outside, _checkouts = {}, {}, {}
+_trees, _outside, _checkouts, _lists = {}, {}, {}, {}
 
 
 class AskGit(Exception):
@@ -171,6 +171,16 @@ def _outside_values():
     return _outside[key]
 
 
+def _settings_list(root, common):
+    """All settings as Git lists them, asked once for the same files. `_places` and `_outside_values` refuse settings that name other files."""
+    _outside_values(); key = _read(common / "config"), _user_files()
+    if key not in _lists:
+        done = real_run(["git", "-C", str(root), "config", "--list", "-z"], capture_output=True, timeout=60)
+        if done.returncode: raise AskGit("settings")
+        _lists[key] = done.stdout
+    return _lists[key]
+
+
 def _converts(common):
     """Whether Git stores the lines of a text file with LF, where no attribute says anything about it."""
     settings = _read(common / "config").lower().replace(b"\r", b"")
@@ -298,6 +308,7 @@ def answer(root, words):
     if any(ELSEWHERE.fullmatch(name) for name in os.environ): raise AskGit("environment")
     if words[:2] == ("rev-parse", "--path-format=absolute") and _nowhere(root): raise NoRepository
     places = own, common, _ = _places(root)
+    if words == ("config", "--list", "-z"): return _settings_list(root, common)
     if words == ("rev-parse", "HEAD"): return _head(own).encode() + b"\n"
     if words == ("rev-parse", "--verify", "HEAD^{commit}"):
         commit = _head(own)
