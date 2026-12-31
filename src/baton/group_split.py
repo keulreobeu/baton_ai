@@ -15,6 +15,7 @@ from .execution import RunRequest
 from .isolation import git, snapshot
 from .providers import REFUSED, check_provider
 from .routing import check_local, resolve_local
+from .untouched import guarded
 
 MOVE_ON = {"quota", "quota_exhausted", "auth", "not_installed"}
 MAX_WHY = 6000
@@ -101,8 +102,9 @@ def split(runner, name, stop):
                     left = limits["total_timeout_seconds"] - (time.monotonic() - began)
                     if left <= 0: raise HarnessError("execution_budget_exhausted")
                     if not groups.spend(store, name): return False  # the group now waits for a higher limit
-                    outcome = checked.run(RunRequest(objective, asked, folder, "read-only", min(limits["timeout_seconds"], max(1, int(left))),
-                                                     entry["model"], entry.get("effort"), review=True, listed=True))
+                    with guarded(store, folder):
+                        outcome = checked.run(RunRequest(objective, asked, folder, "read-only", min(limits["timeout_seconds"], max(1, int(left))),
+                                                         entry["model"], entry.get("effort"), review=True, listed=True))
                     if snapshot(folder) or git(folder, "rev-parse", "HEAD").strip() != commit: raise HarnessError("lead_changed_files")
                     if stop(): return False
                     error = None if outcome.status == "success" else outcome.error or "unknown"

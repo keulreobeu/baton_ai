@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-V3-SPLIT-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/V3-SPLIT-001.md"]
@@ -13,10 +13,19 @@ scope = ["tests/test_lounge_launcher.py", "tests/test_lounge_notify.py", "tests/
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52892869643 (pull_request, headSha 06a01dd): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1549
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-V3-SPLIT-001.md"
 acs = ["V3-SPLIT-001-AC-01", "V3-SPLIT-001-AC-02", "V3-SPLIT-001-AC-03", "V3-SPLIT-001-AC-04"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/tasks/TASK-V3-SPLIT-001.md#독립-검토"
 ```
 
 착수 base는 `e4c5059`이다. 사용자가 2026-12-31 10:01 KST에 아래 측정을 보고 이 방식을 쓰기로 했고, 10:48 KST에 구조 개선까지 하고 한 번에 병합하기로 했다.
@@ -122,3 +131,10 @@ PR의 Codex 자동 검토는 `d98f11b`에서 지적이 없었다.
 - `12b509e`의 GitHub 실행(52886981121)은 한 기계에서 실패했다. 테스트는 모두 통과했고, `ShortcutTests`가 바로가기로 띄운 `pythonw.exe`가 끝나기 전에 임시 폴더를 지우려 했다. 최대 30초 동안 다시 지우고, 그래도 남으면 전처럼 실패하게 했다.
 - `72860ff`의 GitHub 실행(52888713814)은 7분 16초에 모두 통과했다. 사용자 PC에서는 동시에 8개로 909.8초(15분 10초)가 걸렸고 1,548개 중 `test_l21`(case c) 하나가 실패했다. 재는 시점의 74%에서 사용자의 입력이 잡혔다. CPU는 평균 87.3%, 최고 96.4%였고, 여덟 프로세스가 끝난 시각의 차이는 12초였다.
 - 그 실패는 나눠 돌리기 때문에 생긴 시험의 문제였다. 라운지는 같은 알림이 두 번 뜨지 않게 Windows 로그인 세션이 함께 쓰는 이름표(named mutex)를 만드는데, 시험도 그 이름을 그대로 써서 두 프로세스가 같은 순간에 같은 알림을 시험하면 한쪽이 막혔다. PC에서 12개 동시에 11,333번 가운데 4,011번 재현했고, 이름을 프로세스마다 다르게 하면 3,631번 가운데 0번이었다. 시험이 프로세스마다 다른 이름을 쓰게 했다. 제품 코드는 바꾸지 않았다.
+
+## 병합 — 2026-12-31 12:52 KST
+
+- `06a01dd`의 GitHub 실행(52892869643)은 7분 51초에 통과했다. Python마다 세 기계가 312개, 606개, 631개, 합쳐서 1,549개를 건너뜀 없이 돌렸다.
+- 고친 라운지 시험은 사용자 PC에서 12개 동시에 `test_l21` 3,007번, 두 묶음의 시험 1,443개를 돌려 실패가 없었다. `06a01dd`로 PC의 전체 테스트를 다시 돌리지는 않았다.
+- 사용자가 카드에서 '지금 병합'을 골라 PR 52를 main에 병합했다(`9d0d9a8`). PC의 V3가 15분 10초로 목표를 10초 넘은 것을 알고 정했다.
+- `12b509e` 뒤의 커밋 두 개(라운지 시험의 폴더 정리와 이름표, 문서)는 독립 검토를 받지 않았고 시험으로 확인했다.

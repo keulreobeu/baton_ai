@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-V1-MINUTE-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/VERIFY-LITE-001.md"]
@@ -13,10 +13,19 @@ scope = ["src/baton/orchestrator.py", "scripts/check_sdd.py", "tests/__init__.py
 acs = ["VERIFY-LITE-001-AC-07", "VERIFY-LITE-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
+command = "GitHub Actions verify.yml run 52892869643 (pull_request, headSha 06a01dd): plan, offline windows-latest 3.11/3.12 x 3, gate"
 result = "passed"
+tests_run = 1549
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-V1-MINUTE-001.md"
 acs = ["VERIFY-LITE-001-AC-07", "VERIFY-LITE-001-AC-08"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/tasks/TASK-V1-MINUTE-001.md#독립-검토"
 ```
 
 착수 base는 `e4c5059ff26aaf956953ec346a42d177cbb32e66`이다.
@@ -62,6 +71,8 @@ Route A. 검증 실행 경로와 `check_sdd.py`를 바꾸는 L3 작업이다. �
 - 사용자가 2026-12-31 11:27 KST에 카드 '1분 안으로 줄인 V1을 쓸까요?'에서 '둘 다 쓰기 (57초)'를 골랐다. PR을 열어 Windows 전체 테스트를 다시 돌리고, main 병합은 통과한 뒤 다시 묻는다.
 - 최종본 `ca61692`를 V3 시간 줄이기 브랜치에 합쳐 PR 52로 함께 올린다. `verify_environment.py`는 시작할 때 V1 표시 두 개를 지운다. 그래서 공식 V3와 원격 CI는 언제나 진짜 git을 쓴다.
 
-## 남은 일
+## 병합과 그 뒤
 
-- PR 52의 Windows CI 통과와 사용자의 병합 승인.
+- 사용자가 "지금 병합"을 골라 PR 52를 2026-12-31 병합했다(`9d0d9a8`). `06a01dd`의 전체 테스트는 Python 3.11과 3.12에서 각각 1,549개를 통과했고 건너뜀은 0개다.
+- 변경 검사(PR 54)는 설정 목록을 자주 묻는다. V1에서는 같은 설정 파일마다 진짜 git에 한 번만 묻도록 PR 54에서 더했고, 독립 검토를 받았다.
+- 같은 PC에서 낮에 다시 재니 이 Task만으로 66초, 변경 검사까지 더하면 73초였다. 새벽에 57초였던 코드도 낮에는 64초였다.

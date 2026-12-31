@@ -707,6 +707,8 @@ class ManagedStore:
         from .runtime import execution_lock
         from .assurance import direct, unverified
         from .evidence import approval_proof, direct_commit
+        from .untouched import check_repository
+        check_repository(self)
         with execution_lock(self.root, "task", task):
             row = self.get(task)
             if row["task"]["execution"].get("group"): raise HarnessError("group_task_approved_with_group")

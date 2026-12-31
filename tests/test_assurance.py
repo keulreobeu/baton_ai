@@ -403,7 +403,8 @@ class AssuranceTests(AutoReviewTests):
         self.assertTrue(result["clean_check"]["checks"])
         self.evidence(task); self.assertIn("approve", self.item(task)["answers"]); self.assertEqual(self.approve(task), "COMPLETED")
 
-    def test_strict_fails_when_only_the_author_workspace_passes(self):
+    def test_checks_that_pass_only_in_the_author_workspace_fail(self):
+        """CHANGE-CHECK-001: at every level, before anybody reviews."""
         class Leaves(Scripted):
             """The test passes through a compiled module that no manifest lists."""
             def execute(self, request, stop):
@@ -419,6 +420,16 @@ class AssuranceTests(AutoReviewTests):
         (self.root / ".gitignore").write_text((self.root / ".gitignore").read_text(encoding="utf-8") + "\n__pycache__/\n", encoding="utf-8")
         git(self.root, "add", "."); git(self.root, "commit", "-m", "ignore caches")
         state, result, task = self.go(self.level("strict"), claude=Leaves("claude", self.log), codex=self.scripted("codex", PASS))
+        self.assertEqual((state, result["reason"], result["validation_passed"], set(self.roles())), ("FAILED", "validation_failed", False, {("claude", "author")}))
+        self.assertNotIn("clean_check", result)
+
+    def test_strict_fails_when_the_second_run_of_the_checks_fails(self):
+        real, runs = Orchestrator.validate, []
+        def second_fails(runner, *args, **options):
+            checks = real(runner, *args, **options); runs.append(1)
+            return [{**check, "exit_code": 1} for check in checks] if len(runs) == 2 else checks
+        with patch.object(Orchestrator, "validate", second_fails):
+            state, result, task = self.go(self.level("strict"), claude=self.scripted("claude"), codex=self.scripted("codex", PASS))
         self.assertEqual((state, result["reason"], result["clean_check"]["status"], result["validation_passed"]), ("FAILED", "clean_check_failed", "failed", False))
         self.assertEqual(set(self.item(task)["answers"]), {"retry", "cancel"})
         with self.assertRaises(HarnessError): self.approve(task)

@@ -288,6 +288,7 @@ baton validate --task TASK-1
 `assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
 강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
 BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate --stage checkpoint`의 관련 테스트를 통과한 변경에만 적용된다.
+AI나 테스트가 도는 동안 Git 설정이나 훅이 바뀌면 저장소 전체의 실행과 승인이 멈춘다. `baton git-settings`로 바뀐 항목을 보고 되돌리거나, 직접 바꾼 것이면 `--accept`를 붙인다.
 base를 옮기거나 파일을 고쳐 교차 검토가 무효가 됐으면 `validate --stage checkpoint --review`로 관련 테스트와 검토만 다시 받는다. `--review`가 없으면 checkpoint는 모델을 부르지 않는다.
 전체 테스트는 변경을 모은 PR에서 돈다. Claude 데스크톱 앱
 안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.

@@ -468,6 +468,8 @@ class Orchestrator:
                 return self.store.export(task_id)
 
     def _run(self, task_id):
+        from . import untouched
+        untouched.check_repository(self.store)
         row = self.store.claim(task_id)
         lease, task = row["lease"], row["task"]
         limit = steps.attempt_limit(task["execution"], row["result"])
@@ -501,7 +503,10 @@ class Orchestrator:
                 self.store.update(task_id, lease, "PLANNING", result={"metrics_run_id": metrics["run_id"]})
             self.store.update(task_id, lease, "PLANNING", worktree=str(tree), result={"base_commit": base, **CLEARED_VALIDATION,
                               "author_worker": "local:" + task_id + ":" + str(row["attempt"])})
+            files, record = untouched.starting_files(self.store, row, tree, base, new=not row["worktree"])
+            self.store.update(task_id, lease, "PLANNING", result={"file_record": record})
             before = snapshot(tree); check_scope(task, before)
+            untouched.check_files(task, tree, files, before)
             packed = pack_context(task, tree, row["result"].get("validation"), keys=True) + earlier_note(self.store, task)
             from . import author_report, knowledge_use
             plain, used, given = packed, None, False
@@ -634,7 +639,9 @@ class Orchestrator:
                 if invocation:
                     values["usage_sink"] = lambda observation: self.store.observe(task_id, "usage", metrics, invocation, observation)
                 invocation_started = time.monotonic()
-                outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values)); given = True
+                with untouched.guarded(self.store, tree):
+                    outcome = checked.run(RunRequest.from_task(task, packed + extra, tree, **values))
+                given = True
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - invocation_started)
                 if ladder and outcome.status == "success":
@@ -646,6 +653,7 @@ class Orchestrator:
                     searched = len(history)
                 if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
                 after = snapshot(tree); check_scope(task, after)
+                untouched.check_files(task, tree, files, after)
                 # Provider output is sanitized a second time at the persistence boundary.
                 # The report is read before the summary is cut: it stands at the end of the answer.
                 report = author_report.read(outcome.summary) if reports else None
@@ -706,7 +714,7 @@ class Orchestrator:
                     return self.finish(task_id, lease, "BLOCKED" if error in {"auth", "permission", "unknown"} else "FAILED", reason=error)
                 self.store.update(task_id, lease, "VALIDATING")
                 validation_started, queued = time.monotonic(), self.queued
-                validation = self.validate(task, tree, stop, stage="in_progress", target_base=base)
+                validation = self.validate_clean(task_id, task, tree, stop, base, after, files, stage="in_progress")
                 if metrics:
                     self.store.observe(task_id, "phase", metrics, "validation", time.monotonic() - validation_started - (self.queued - queued))
                 reason = stop() or validation_stop_reason(validation)
@@ -825,6 +833,7 @@ class Orchestrator:
         `save(record)` stores the outcome and `count()` says whether one more AI run is allowed.
         """
         task_id = key
+        from .untouched import guarded
         from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, manifest_hash, prompt_problem, readable, review_copy, review_material
         previous = previous if isinstance(previous, dict) else {}
         history = list(previous.get("history", []))
@@ -883,7 +892,7 @@ class Orchestrator:
                 request = RunRequest(objective, context, copy, "read-only", min(task["execution"]["timeout_seconds"], max(1, remaining())),
                                      entry.get("model"), entry.get("effort"), review=True, listed=True, usage_sink=record_usage)
                 began = time.monotonic(); runs += 1
-                outcome = checked.run(request)
+                with guarded(self.store, tree, copy): outcome = checked.run(request)
                 if invocation:
                     self.store.observe(task_id, "end_invocation", metrics, invocation, outcome, time.monotonic() - began)
                 # After every run: a later one could put back what this one changed.
@@ -940,12 +949,14 @@ class Orchestrator:
         pause or cancel, or when the checks fail without the files left in the author's workspace.
         """
         from .auto_review import COPY_ERRORS, manifest_hash, review_copy
+        from .untouched import guarded, standing
         checks, reason = [], None
         try:
             with review_copy(self.store, task_id, tree, base, manifest, patch=True) as (copy, _):
                 git(copy, "reset", "--quiet")  # `git diff --check` must see the change, as in the author's workspace
-                checks = self.validate(task, copy, stop, stage=stage, target_base=base)
-                if snapshot(copy, base=base) != manifest or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
+                before = standing(copy)
+                with guarded(self.store, tree, copy): checks = self.validate(task, copy, stop, stage=stage, target_base=base)
+                if snapshot(copy, base=base) != manifest or standing(copy) != before or git(copy, "rev-parse", "HEAD").strip() != base: reason = "checks_changed_files"
         except HarnessError as exc:
             if str(exc) not in COPY_ERRORS: raise
             reason = "clean_copy_unavailable"
@@ -1008,6 +1019,17 @@ class Orchestrator:
                 record()
                 return [] if reason else self._validate(task, tree, stop, stage=stage, target_base=target_base)
         finally: record()  # also when Ctrl+C ends the wait
+
+    def validate_clean(self, task_id, task, tree, stop, base, manifest, files, *, stage):
+        """CHANGE-CHECK-001: the checks see the starting files and the change, and nothing else the author left."""
+        from . import untouched
+        with untouched.clean_folder(self.store, task_id, tree, base, manifest, files) as copy:
+            before = untouched.standing(copy)
+            with untouched.guarded(self.store, tree, copy):  # a test can also write where the user can
+                checks = untouched.relocated(self.validate(task, copy, stop, stage=stage, target_base=base), copy, tree)
+            untouched.check_files(task, tree, files, manifest)
+            if not validation_stop_reason(checks): untouched.checks_left_alone(copy, base, manifest, before)
+        return checks
 
     def _validate(self, task, tree, stop, *, stage, target_base):
         from .execution import redact, run_process
@@ -1461,6 +1483,8 @@ class Orchestrator:
         lease, task = row["lease"], row["task"]
         started = time.monotonic()
         try:
+            from . import untouched
+            untouched.check_repository(self.store)
             tree = prepare_worktree(self.store, row)
             from .auto_review import outdated
             def mark(files):
@@ -1468,14 +1492,18 @@ class Orchestrator:
                 review = row["result"].get("auto_review")
                 stale = outdated(review, files, row["result"].get("base_commit"))
                 return {"auto_review": stale} if stale and review["status"] != "changes_requested" else {}
+            base = row["result"].get("base_commit") or git(tree, "rev-parse", "HEAD").strip()
+            files, record = untouched.starting_files(self.store, row, tree, base)
             before = snapshot(tree)
             # 4th review R402: a new validation replaces the previous result even when it
             # ends by an error or an interruption.
-            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, **mark(before)})
+            self.store.update(task_id, lease, "VALIDATING", result={**CLEARED_VALIDATION, "file_record": record, "reason": None, **mark(before)})
             check_scope(task, before)
+            if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
+            untouched.check_files(task, tree, files, before)
             def stop():
                 return self.control(task_id, lease) or ("timeout" if row["elapsed"] + time.monotonic() - started >= task["execution"]["total_timeout_seconds"] else None)
-            checks = self.validate(task, tree, stop, stage=stage, target_base=row["result"].get("base_commit"))
+            checks = self.validate_clean(task_id, task, tree, stop, base, before, files, stage=stage)
             reason = stop() or validation_stop_reason(checks)
             if reason:
                 return self.finish(task_id, lease, "PAUSED" if reason == "pause" else "CANCELLED" if reason == "cancel" else "INTERRUPTED", reason=reason,
@@ -1526,7 +1554,7 @@ class Orchestrator:
         try:
             self.run(task_id)
         except HarnessError as exc:
-            if str(exc) not in NOT_NOW | {"dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            if str(exc) not in NOT_NOW | {"git_settings_changed", "dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
 
     def worker(self, *, once=False, poll_seconds=2):
         from .group_run import advance, due

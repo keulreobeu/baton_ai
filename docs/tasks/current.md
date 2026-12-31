@@ -1,8 +1,12 @@
 # BATON 현재 개발
 
+## 변경 검사 강화
+
+[TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) verified. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다. 쓰기 제한 실행은 다음 Task에서 한다.
+
 ## 전체 테스트 나눠 돌리기
 
-[TASK-V3-SPLIT-001](TASK-V3-SPLIT-001.md) in_progress. 전체 테스트를 기계와 프로세스에 나눠 15분 안에 끝낸다. 사용자의 결정에 따라 구조 개선까지 하고 한 번에 병합한다.
+[TASK-V3-SPLIT-001](TASK-V3-SPLIT-001.md) verified. 전체 테스트를 기계와 프로세스에 나눠 GitHub에서 약 8분, 사용자 PC에서 약 15분에 끝낸다. PR 52로 병합했다.
 
 ## 로컬 웹 라운지
 
@@ -10,7 +14,7 @@
 
 ## V1을 1분 안으로 줄이기
 
-[TASK-V1-MINUTE-001](TASK-V1-MINUTE-001.md) in_progress. 편집 중 빠른 검사 V1을 사용자 PC에서 154초에서 57초로 줄였다. 사용자가 2026-12-31 11:27 KST에 쓰기로 정했다. V3 시간 줄이기와 PR 52로 함께 올리고 병합은 다시 묻는다.
+[TASK-V1-MINUTE-001](TASK-V1-MINUTE-001.md) verified. 편집 중 빠른 검사 V1을 사용자 PC에서 154초에서 57초로 줄였다. 사용자가 2026-12-31 11:27 KST에 쓰기로 정했다. PR 52로 병합했다.
 
 ## 동시 실행
 
