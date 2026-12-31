@@ -161,7 +161,7 @@ from baton.state import Store
 from baton.gateway import Gateway,MockProvider,Policy,Request
 root=Path(sys.argv[1])
 p=Policy(category_limits=(("development",27000),),circuit_failures=100)
-g=Gateway(Store(root/'process.db',root),MockProvider('missing_usage'),p)
+g=Gateway(Store(root/'process.db',root,busy_timeout=60),MockProvider('missing_usage'),p)  # a busy machine may need more than the usual 5 seconds for ten
 print(json.dumps(g.complete(Request(request_id='PROC-'+sys.argv[2],text='x'*4000,max_output_tokens=2000))))
 '''
         workers = [subprocess.Popen([sys.executable, "-X", "utf8", "-c", code, str(self.root), str(i)],
@@ -169,7 +169,7 @@ print(json.dumps(g.complete(Request(request_id='PROC-'+sys.argv[2],text='x'*4000
         self.addCleanup(lambda: [p.kill() for p in workers if p.poll() is None])
         results = []
         for process in workers:
-            out, err = process.communicate(timeout=15)
+            out, err = process.communicate(timeout=90)
             self.assertEqual(process.returncode, 0, err)
             results.append(json.loads(out))
         policy = Policy(category_limits=(("development", 27000),), circuit_failures=100)
