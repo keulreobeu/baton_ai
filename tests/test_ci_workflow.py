@@ -190,6 +190,9 @@ class PrMainWorkflowTests(unittest.TestCase):
         plan, remaining = text.split("  offline:\n", 1)
         offline, gate = remaining.split("  gate:\n", 1)
         self.assertNotIn("timeout-minutes", offline)
+        from scripts.suite_groups import CI_GROUPS
+        self.assertIn(f"        group: {[str(n) for n in range(1, CI_GROUPS + 1)]}\n", offline)
+        self.assertIn("      BATON_MATRIX_GROUP: ${{ matrix.group }}\n", offline)
         for job in (plan, gate):
             self.assertEqual(job.count("timeout-minutes"), 1)
             self.assertIn("    timeout-minutes: 25\n", job)

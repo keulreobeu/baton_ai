@@ -108,6 +108,9 @@
     "docs/plans/verify-lite.md",
     "docs/adr/ADR-VERIFY-LITE-001.md",
     "docs/tasks/TASK-VERIFY-LITE-001.md",
+    "docs/plans/v1-minute.md",
+    "docs/adr/ADR-V1-MINUTE-001.md",
+    "docs/tasks/TASK-V1-MINUTE-001.md",
     "docs/specs/VAULT-001.md",
     "docs/plans/vault-unify.md",
     "docs/adr/ADR-VAULT-001.md",
@@ -140,7 +143,11 @@
     "docs/tasks/task-lounge-web-g0-shortcut-test-001.md",
     "docs/tasks/task-lounge-web-port-001.md",
     "docs/specs/LOUNGE-WORK-001.md",
-    "docs/tasks/TASK-REALWORK-003.md"
+    "docs/tasks/TASK-REALWORK-003.md",
+    "docs/specs/V3-SPLIT-001.md",
+    "docs/plans/v3-split.md",
+    "docs/adr/ADR-V3-SPLIT-001.md",
+    "docs/tasks/TASK-V3-SPLIT-001.md"
   ],
   "features": [
     {
@@ -3678,6 +3685,13 @@
           "acs": [
             "VERIFY-LITE-001-AC-05"
           ]
+        },
+        {
+          "id": "VERIFY-LITE-001-REQ-04",
+          "acs": [
+            "VERIFY-LITE-001-AC-07",
+            "VERIFY-LITE-001-AC-08"
+          ]
         }
       ],
       "acs": [
@@ -3796,6 +3810,56 @@
             {
               "file": "tests/test_ladder.py",
               "symbol": "LadderTests.test_validate_says_how_many_tests_it_left_out"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_every_answer_is_gits_own"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_every_answer_is_gits_own_where_line_endings_are_converted"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_other_questions_settings_and_places_go_to_git"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_a_commit_only_in_packed_refs_and_a_broken_index_go_to_git"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "QuickGitTests.test_only_a_v1_uses_it"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_v1_batches_run_together_and_v2_does_not"
+            }
+          ]
+        },
+        {
+          "id": "VERIFY-LITE-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "PreparationTests.test_test_databases_do_not_wait_for_the_disk"
+            },
+            {
+              "file": "tests/test_quick_git.py",
+              "symbol": "PreparationTests.test_a_copied_repository_is_the_one_git_would_make"
+            },
+            {
+              "file": "tests/test_sdd.py",
+              "symbol": "SddTests.test_the_same_test_file_is_parsed_once"
+            },
+            {
+              "file": "tests/test_managed_harness.py",
+              "symbol": "ValidationPlannerIntegrationTests.test_fast_batches_cover_every_test_once"
             }
           ]
         }
@@ -4546,6 +4610,101 @@
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_dead_run_is_settled_by_the_worker_or_a_resume"}
         ]}
+      ]
+    },
+    {
+      "id": "V3-SPLIT-001",
+      "spec": "docs/specs/V3-SPLIT-001.md",
+      "requirements": [
+        {
+          "id": "V3-SPLIT-001-REQ-01",
+          "acs": [
+            "V3-SPLIT-001-AC-01",
+            "V3-SPLIT-001-AC-02"
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-REQ-02",
+          "acs": [
+            "V3-SPLIT-001-AC-03"
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-REQ-03",
+          "acs": [
+            "V3-SPLIT-001-AC-04"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "V3-SPLIT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_each_part_is_taken_by_one_process"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_a_lost_repeated_or_failed_test_or_process_fails_the_whole"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"
+            },
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_module_fixtures_hold_for_every_part_of_a_module"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_git_places_are_compared_over_all_processes"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_verify_environment.py",
+              "symbol": "SplitTests.test_machine_groups_hold_every_test_once_and_keep_the_git_place_modules_together"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteResultTests.test_a_machine_group_counts_only_as_its_own_part_of_the_planned_suite"
+            },
+            {
+              "file": "tests/test_ci_plan.py",
+              "symbol": "RemoteTests.test_remote_cli_runs_exact_plan_never_reuses_and_propagates_failure"
+            },
+            {
+              "file": "tests/test_ci_workflow.py",
+              "symbol": "PrMainWorkflowTests.test_fixed_matrix_timeout_and_verification_steps_unchanged"
+            }
+          ]
+        },
+        {
+          "id": "V3-SPLIT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_shadow_snapshot_carries_the_allowed_settings_exactly"
+            },
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_shadow_snapshot_uses_private_git_configuration_and_index"
+            },
+            {
+              "file": "tests/test_verification_shadow.py",
+              "symbol": "ShadowTests.test_snapshot_matches_private_original_index_for_real_changes"
+            }
+          ]
+        }
       ]
     }
   ]

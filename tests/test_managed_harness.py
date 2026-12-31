@@ -20,6 +20,7 @@ from baton.isolation import git, pack_context, snapshot
 from baton.managed import ManagedStore
 from baton.managed_cli import main
 from baton.orchestrator import Orchestrator
+from tests.repository import commit_fixture
 
 
 class Provider:
@@ -276,6 +277,8 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
             runs = [c.args[0] for c in process.call_args_list if c.args[0][3:4] == ["-c"]]
             self.assertEqual(sorted(i for argv in runs for i in argv[6:]), ids)
             self.assertEqual(len({argv[5] for argv in runs}), 3)
+            quick = lambda process: {(c.args[0][3:4] == ["-c"], c.kwargs["env_overrides"]["BATON_V1_QUICK_GIT"]) for c in process.call_args_list}
+            self.assertEqual(quick(process), {(True, "1"), (False, "0")})  # AC-07: the V1 batches only, not the Task's own check
             # A V2 selection over the argv bound splits, but its batches never overlap.
             modules = ["tests.test_%03d_%s" % (i, "x" * 200) for i in range(130)]
             self.plan.update(effective_tier="V2", selected_modules=modules, selected_ids=modules)
@@ -287,7 +290,7 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 with lock: running[0] -= 1
             _, process = self.run_validation(self.batched_runner(meet=overlap), stage="checkpoint", target_base="b" * 40)
         self.assertEqual(sum(1 for c in process.call_args_list if c.args[0][3:4] == ["-c"]), 2)
-        self.assertEqual(most[0], 1)
+        self.assertEqual(most[0], 1); self.assertEqual(quick(process), {(True, "0"), (False, "0")})
 
     def test_one_failed_or_unrecorded_batch_fails_v1(self):
         """VERIFY-LITE-001: one bad batch fails the V1 and the other batches are still reported."""
@@ -975,13 +978,10 @@ class ManagedHarnessTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        git(self.root, "init")
-        git(self.root, "config", "user.email", "offline@example.invalid")
-        git(self.root, "config", "user.name", "Offline test")
         (self.root / "tests").mkdir()
         (self.root / "tests/test_value.py").write_text("import unittest\nclass ValueTest(unittest.TestCase):\n def test_value(self): self.assertTrue(True)\n", encoding="utf-8")
         (self.root / ".gitignore").write_text(".local_runtime/\n__pycache__/\nignored/\n", encoding="utf-8")
-        git(self.root, "add", "."); git(self.root, "commit", "-m", "offline fixture")
+        commit_fixture(self.root, ("user.email", "offline@example.invalid"), ("user.name", "Offline test"))
         self.store = ManagedStore(self.root / ".local_runtime/harness-managed", self.root)
         self.body = {"task_id": "TASK-ONE", "objective": "Offline acceptance fixture", "scope": {"allowed_paths": ["tests"], "forbidden_paths": []},
                      "acceptance_criteria": ["AC1"], "validation": [{"argv": ["python", "-m", "unittest", "discover", "-s", "tests"], "acs": ["AC1"]}],

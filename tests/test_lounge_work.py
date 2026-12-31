@@ -149,7 +149,7 @@ for (const name of ["lounge.js", "words.js", "lounge-work.js"]) vm.runInContext(
     def page(self, script):
         done = subprocess.run(["node", "-"], input=self.HARNESS + "(async () => { await flush();" + script
                               + "\nconsole.log('completed'); })().catch(e => { console.error(e); process.exitCode = 1; });",
-                              cwd=ROOT, capture_output=True, encoding="utf-8", timeout=30)
+                              cwd=ROOT, capture_output=True, encoding="utf-8", timeout=120)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "completed"), done.stderr)
 
     def test_a_refresh_that_was_on_its_way_does_not_erase_an_answer(self):

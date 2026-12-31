@@ -1,7 +1,11 @@
 """Offline acceptance at the real Git/CLI boundaries, never model calls."""
+import atexit
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
+import shutil
+import stat
 import tempfile
 import unittest
 
@@ -31,15 +35,66 @@ def attest(store, root, task_id):
                                    "integration_sha": result["head"]})
 
 
+# Every test of a process uses the same folder, one after the other. A Git worktree and the task store hold absolute
+# paths, so a copy of a prepared repository is only good at the place where it was made.
+_place = Path(tempfile.mkdtemp(prefix="flow-fixture-")).resolve()
+_kept = {}
+
+
+def _clear(folder):
+    def writable(function, name, _): os.chmod(name, 0o700); function(name)  # Git's objects are read-only
+    if folder.exists(): shutil.rmtree(folder, onerror=writable)
+
+
+def _look(root):
+    return sorted((path.relative_to(root).as_posix(), found.st_size, found.st_mtime_ns)
+                  for path in root.rglob("*") if not stat.S_ISDIR((found := path.lstat()).st_mode))
+
+
+@atexit.register
+def _leave():
+    try: _clear(_place)
+    except OSError: pass  # still open in another program
+
+
 class FlowFixture:
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        self.root = _place / "repository"
+        self.addCleanup(_clear, self.root)
+        _clear(self.root)
+        self._shared = [], ()
+        self.once("fresh", self._fresh)
+
+    def once(self, name, prepare):
+        """Run `prepare` for the first test that asks. The next ones get a copy of the folder and the attributes it left.
+
+        A test that has changed anything since its last `once` runs `prepare` itself, so what it changed counts."""
+        before, steps = self._shared
+        steps += (name,)
+        if (_look(self.root) if self.root.exists() else []) != before: return prepare()
+        kept = _place / "-".join(steps)
+        if steps in _kept:
+            _clear(self.root); shutil.copytree(kept, self.root, symlinks=True)
+            vars(self).update(deepcopy(_kept[steps]))
+            self.store = ManagedStore(self.root / ".local_runtime/state", self.root)
+        else:
+            prepare()
+            shutil.copytree(self.root, kept, symlinks=True)
+            _kept[steps] = deepcopy({key: value for key, value in vars(self).items() if key in ("base", "body", "candidate_root", "candidate_sha")})
+        self._shared = _look(self.root), steps
+
+    def ready(self):
+        """The Task has run and has a candidate."""
+        self.once("ready", lambda: (self.author(), self.candidate()))
+
+    def _fresh(self):
+        self.root.mkdir()
         git(self.root, "init", "-b", "main")
         git(self.root, "config", "user.name", "Offline fixture")
         git(self.root, "config", "user.email", "fixture@example.invalid")
         git(self.root, "config", "core.autocrlf", "false")
+        # A copy keeps the time and size of a file. Without this Git also compares its number on the disk, which no copy keeps.
+        git(self.root, "config", "core.checkStat", "minimal")
         (self.root / "src").mkdir(); (self.root / "tests").mkdir()
         (self.root / "src/value.py").write_text("value = 1\n", encoding="utf-8")
         (self.root / "src/legacy.py").write_text("retired = True\n", encoding="utf-8")
@@ -143,7 +198,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         self.assertEqual(ManagedStore(self.store.directory, self.root).get("FLOW")["state"], "COMPLETED")
 
     def test_author_cannot_self_review_and_raw_pass_is_not_evidence(self):
-        self.author(); self.candidate()
+        self.ready()
         worker = self.store.get("FLOW")["result"]["author_worker"]
         for change, reason in (({"reviewer_worker": worker}, "author_cannot_review"),
                                ({"findings": ["unresolved"]}, "independent_review_not_passed"),
@@ -155,7 +210,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         self.assertEqual(row["result"]["review_evidence"]["model_diversity"], "unknown")
 
     def test_changed_source_candidate_and_contract_invalidate_proof(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review")); record(self.store, "FLOW", self.proof("integration"))
         path = Path(self.store.get("FLOW")["worktree"]) / "src/value.py"
         path.write_text("value = 3\n", encoding="utf-8")
@@ -169,7 +224,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "candidate_evidence_stale"): self.store.approve("FLOW", "operator")
 
     def test_changed_base_and_profile_require_revalidation(self):
-        self.author(); self.candidate()
+        self.ready()
         (self.root / "tooling").mkdir()
         (self.root / "tooling/baton-project.json").write_text(json.dumps({"source_roots": ["src", "tests"]}), encoding="utf-8")
         with self.assertRaisesRegex(HarnessError, "evidence_validation_changed"):
@@ -181,7 +236,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
             record(self.store, "FLOW", self.proof("review"))
 
     def test_unreviewed_integration_content_is_rejected(self):
-        self.author(); self.candidate()
+        self.ready()
         tree = Path(self.candidate_root)
         (tree / "extra.py").write_text("unreviewed = True\n", encoding="utf-8")
         git(tree, "add", "extra.py"); git(tree, "commit", "-m", "unreviewed")
@@ -190,7 +245,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
             record(self.store, "FLOW", self.proof("integration", integration_sha=head))
 
     def test_failed_skipped_zero_and_semantic_tests_cannot_complete(self):
-        self.author(); self.candidate()
+        self.ready()
         from unittest.mock import patch
         for bad in ({"test_count": 0, "exit_code": 0}, {"test_count": 1, "skipped": 1, "exit_code": 0},
                     {"test_count": 1, "expected_failures": 1, "exit_code": 0}, {"test_count": 1, "exit_code": 1}):
@@ -203,7 +258,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         self.assertFalse(row["result"]["validation_passed"])
 
     def test_validator_that_changes_candidate_cannot_record_evidence(self):
-        self.author(); self.candidate()
+        self.ready()
         from unittest.mock import patch
         def mutating(*args):
             (Path(self.candidate_root) / "src/value.py").write_text("value = 8\n", encoding="utf-8")
@@ -212,7 +267,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
             record(self.store, "FLOW", self.proof("review"))
 
     def test_two_reviewed_candidates_integrate_and_complete_sequentially(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         self.second_candidate()
         tree, sha = self.integration_tree()
@@ -238,7 +293,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         self.assertEqual(git(self.root, "rev-parse", "HEAD").strip(), self.base)
 
     def test_semantic_conflict_passes_individually_but_fails_combined(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         self.second_candidate(semantic_failure=True)
         self.assertTrue(self.store.get("FLOW")["result"]["review_evidence"])
@@ -251,7 +306,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
         self.assertEqual(self.store.get("FLOW")["state"], "REVIEW_REQUIRED")
 
     def test_group_rejects_extra_unreviewed_content_with_correct_ancestry(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         self.second_candidate()
         tree, _ = self.integration_tree()
@@ -263,7 +318,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
                                                   members=["FLOW", "FLOW-TWO"]))
 
     def test_group_requires_each_independent_review_and_rechecks_member_hashes(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         self.second_candidate(review=False)
         tree, sha = self.integration_tree()
@@ -287,7 +342,7 @@ class FlowEvidenceTests(FlowFixture, unittest.TestCase):
             self.store.approve("FLOW", "operator")
 
     def test_text_conflict_requires_owner_resolution_without_real_index_change(self):
-        self.author(); self.candidate()
+        self.ready()
         record(self.store, "FLOW", self.proof("review"))
         self.second_candidate(same_file=True)
         tree, sha = self.integration_tree(same_file=True)
