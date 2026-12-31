@@ -23,6 +23,7 @@ from .lounge_notify import EXIT_CODES
 from .lounge_projects import ProjectError, Registry, browse
 from .lounge_setup import LoungeSetup, SetupError
 from .lounge_open import SessionOpener
+from .lounge_chats import LoungeChats
 from .lounge_summary import Summary
 from .lounge_tasks import TaskDesk
 from .lounge_work import LoungeWork
@@ -49,6 +50,7 @@ STATIC = {"/": ("lounge.html", "text/html; charset=utf-8"),
           "/static/lounge-home.js": ("lounge-home.js", "text/javascript; charset=utf-8"),
           "/static/lounge-session.js": ("lounge-session.js", "text/javascript; charset=utf-8"),
           "/static/lounge-tasks.js": ("lounge-tasks.js", "text/javascript; charset=utf-8"),
+          "/static/lounge-chats.js": ("lounge-chats.js", "text/javascript; charset=utf-8"),
           "/static/lounge-summary.js": ("lounge-summary.js", "text/javascript; charset=utf-8"),
           "/static/credentials.css": ("credentials.css", "text/css; charset=utf-8"),
           "/static/lounge.css": ("lounge.css", "text/css; charset=utf-8")}
@@ -70,6 +72,13 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
              ("GET", "/api/browse"): (READ, "browse"),
              ("GET", "/api/providers"): (READ, "providers"),
              ("GET", "/api/overview"): (READ, "overview"),
+             ("GET", "/api/chats"): (READ, "chats"),
+             ("POST", "/api/chats/collect"): (WRITE, "chats_collect"),
+             ("POST", "/api/chats/import"): (WRITE, "chats_import"),
+             ("POST", "/api/chats/plan"): (WRITE, "chats_plan"),
+             ("POST", "/api/chats/analyse"): (WRITE, "chats_analyse"),
+             ("POST", "/api/chats/daily"): (WRITE, "chats_daily"),
+             ("POST", "/api/chats/problem"): (WRITE, "chats_problem"),
              ("POST", "/api/answer-name"): (WRITE, "answer_name"),
              ("POST", "/api/keys"): (WRITE, "open_keys"),
              ("POST", "/api/folder"): (WRITE, "choose_folder"),
@@ -81,6 +90,8 @@ def classify(method: str, path: str) -> tuple[str, str] | None:
     if (method, path) in fixed:
         return fixed[(method, path)]
     parts = path.split("/")
+    if method == "GET" and parts[1:4] == ["api", "chats", "day"] and len(parts) in (5, 6) and all(parts[4:]):
+        return READ, "chats_day" if len(parts) == 5 else "chats_talk"
     if len(parts) == 5 and parts[1:3] == ["api", "providers"] and parts[3] and (method, parts[4]) == ("POST", "refresh"):
         return WRITE, "provider_refresh"
     if len(parts) == 5 and parts[1:3] == ["api", "projects"] and parts[3]:
@@ -118,7 +129,8 @@ class LoungeHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, *, nonce: str, launch_key: str, registry: Registry, clock=time.time,
-                 on_stopping=None, setup: LoungeSetup | None = None, work: LoungeWork | None = None):
+                 on_stopping=None, setup: LoungeSetup | None = None, work: LoungeWork | None = None,
+                 chats: LoungeChats | None = None):
         self.nonce = nonce
         self.launch_key = launch_key
         self.registry = registry
@@ -130,6 +142,7 @@ class LoungeHTTPServer(ThreadingHTTPServer):
                                   start_worker=self.desk.worker_target)
         self.summary = Summary(self.work, self.setup)
         self.setup.targets["summary"] = self.summary.target
+        self.chats = chats if chats is not None else LoungeChats(registry, delivery=self.setup.delivery, clock=clock)
         self.clock = clock
         self.on_stopping = on_stopping
         self.stopping = False
@@ -435,7 +448,11 @@ class LoungeHandler(BaseHTTPRequestHandler):
             return self.server.sessions.issue_confirmation(session_id, action, target, revision)
 
         if name == "overview":
-            self._json(200, work.overview())
+            due = self.server.chats.due()
+            shown = work.overview()
+            if due is not None:
+                shown["schedule"] = sorted([*shown["schedule"], {"kind": "chats", "at": due}], key=lambda item: item["at"])
+            self._json(200, shown)
         elif name == "report":
             self._json(200, work.report(project_id))
         elif name == "answer":
@@ -470,9 +487,23 @@ class LoungeHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _chats(self, name: str, path: str, body: dict) -> bool:
+        """LOUNGE-CHATS-001: the kept chats of this computer and what an analysis found in them."""
+        chats, parts = self.server.chats, path.split("/")
+        actions = {"chats": chats.view, "chats_collect": chats.start_collect, "chats_import": lambda: chats.import_old(body),
+                   "chats_plan": lambda: chats.plan(body), "chats_analyse": lambda: chats.analyse(body),
+                   "chats_daily": lambda: chats.set_daily(body), "chats_problem": lambda: chats.mark(body),
+                   "chats_day": lambda: chats.day(parts[4]), "chats_talk": lambda: chats.talk(parts[5], parts[4])}
+        if name not in actions:
+            return False
+        self._json(200, actions[name]())
+        return True
+
     def _protected(self, name: str, path: str, query: str, body: dict, session_id: str, confirmation=None) -> None:
         registry = self.server.registry
         project_id = path.split("/")[3] if path.startswith("/api/projects/") else None
+        if self._chats(name, path, body):
+            return
         if self._setup(name, project_id, body, session_id, confirmation) or self._work(
                 name, project_id, body, session_id, confirmation):
             return
@@ -611,6 +642,7 @@ def serve(home: Path, *, port: int = 0, clock=time.time, identity=self_identity,
             return EXIT_CODE_UNAVAILABLE
         worker = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)
         worker.start()
+        httpd.chats.watch()
         if ready is not None:
             ready(httpd)
         httpd.stop_requested.wait()
@@ -623,6 +655,7 @@ def serve(home: Path, *, port: int = 0, clock=time.time, identity=self_identity,
         return 0
     finally:
         if httpd is not None:
+            httpd.chats.close()
             httpd.work.keys.close()
             httpd.server_close()
         lock.close()

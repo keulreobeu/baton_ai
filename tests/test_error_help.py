@@ -24,6 +24,8 @@ CODES = {
     "plan_field_not_allowed", "plan_paths_overlap", "plan_criterion_without_task",
     "context_outside_scope", "context_too_large", "review_requires_assurance", "git_settings_changed",
     "checks_confinement_unavailable", "checks_write_limit_changed",
+    "model_notes_invalid", "model_notes_sensitive", "model_notes_repeated", "model_notes_too_large", "model_notes_draft_missing",
+    "model_notes_draft_changed", "model_notes_draft_has_ratings", "model_notes_rating_model",
 }
 
 

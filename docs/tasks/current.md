@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 공개 리뷰를 조사해 배정에 반영하기
+
+[TASK-NOTES-001](TASK-NOTES-001.md) in_progress. AI가 조사한 모델 카드를 사람이 받아들이면 배정표에 넣을 줄을 제안하고, 총괄 AI에게 모델의 단점을 알려 준다. Windows CI와 병합 결정이 남았다.
+
 ## 변경 검사 강화
 
 [TASK-CHANGE-CHECK-001](TASK-CHANGE-CHECK-001.md) verified. AI가 시작하기 전의 파일을 적어 두고 직접 비교하며, 테스트는 허용한 변경만 담은 새 폴더에서 돌린다.
@@ -13,6 +17,10 @@
 ## 로컬 웹 라운지
 
 [TASK-LOUNGE-WEB-PORT-001](task-lounge-web-port-001.md) in_progress. 12월 초에 만든 라운지 단위 1·2(실행 아이콘, 프로젝트 연결, AI 연결과 정책 설정)를 현재 main 위로 옮겼다. 단위 3은 사용자가 승인한 LOUNGE-WORK-001(보고함, 작업 맡기기, 새 세션, AI 요약)로 바꿔 구현했고 2026-12-31 main에 병합했다. PC 확인이 남았다.
+
+## 라운지의 채팅 기록
+
+[TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) in_progress. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 2026-12-31 사용자가 설계와 병합을 승인했다. Windows 전체 시험이 남았다.
 
 ## V1을 1분 안으로 줄이기
 

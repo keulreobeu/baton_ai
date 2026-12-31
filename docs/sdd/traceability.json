@@ -152,7 +152,13 @@
     "docs/plans/change-check.md",
     "docs/adr/ADR-CHANGE-CHECK-001.md",
     "docs/tasks/TASK-CHANGE-CHECK-001.md",
-    "docs/tasks/TASK-CHANGE-CHECK-002.md"
+    "docs/tasks/TASK-CHANGE-CHECK-002.md",
+    "docs/specs/LOUNGE-CHATS-001.md",
+    "docs/plans/lounge-chats.md",
+    "docs/adr/ADR-LOUNGE-CHATS-001.md",
+    "docs/tasks/TASK-LOUNGE-CHATS-001.md",
+    "docs/specs/NOTES-001.md",
+    "docs/tasks/TASK-NOTES-001.md"
   ],
   "features": [
     {
@@ -4762,6 +4768,216 @@
           {"file": "tests/test_managed_harness.py", "symbol": "ValidationPlannerIntegrationTests.test_tests_that_cannot_run_inside_are_left_to_the_ci"},
           {"file": "tests/test_verify_environment.py", "symbol": "SplitTests.test_real_processes_run_all_and_report_a_failure"}
         ]}
+      ]
+    },
+    {
+      "id": "LOUNGE-CHATS-001",
+      "spec": "docs/specs/LOUNGE-CHATS-001.md",
+      "requirements": [
+        {"id": "LOUNGE-CHATS-001-REQ-01", "acs": ["LOUNGE-CHATS-001-AC-01", "LOUNGE-CHATS-001-AC-02", "LOUNGE-CHATS-001-AC-03"]},
+        {"id": "LOUNGE-CHATS-001-REQ-02", "acs": ["LOUNGE-CHATS-001-AC-04"]},
+        {"id": "LOUNGE-CHATS-001-REQ-03", "acs": ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-06", "LOUNGE-CHATS-001-AC-07"]}
+      ],
+      "acs": [
+        {"id": "LOUNGE-CHATS-001-AC-01", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-02", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-03", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-04", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_connected_project_names_its_chats"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-05", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-06", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
+          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
+        ]}
+      ]
+    },
+    {
+      "id": "NOTES-001",
+      "spec": "docs/specs/NOTES-001.md",
+      "requirements": [
+        {
+          "id": "NOTES-001-REQ-01",
+          "acs": [
+            "NOTES-001-AC-01",
+            "NOTES-001-AC-02",
+            "NOTES-001-AC-03"
+          ]
+        },
+        {
+          "id": "NOTES-001-REQ-02",
+          "acs": [
+            "NOTES-001-AC-04",
+            "NOTES-001-AC-05",
+            "NOTES-001-AC-06",
+            "NOTES-001-AC-07",
+            "NOTES-001-AC-08"
+          ]
+        },
+        {
+          "id": "NOTES-001-REQ-03",
+          "acs": [
+            "NOTES-001-AC-09",
+            "NOTES-001-AC-10"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "NOTES-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_card_that_does_not_fit_is_refused_with_its_place"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_the_example_in_the_guide_passes_the_check"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_draft_counts_only_after_the_person_takes_over_what_was_shown"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_new_card_replaces_the_same_model_and_role_and_keeps_the_rest"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_a_rating_is_the_persons_own_and_the_newest_counts"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_two_independent_origins_and_one_test_make_a_proposal"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "CardTests.test_the_commands_show_take_over_and_suggest"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_weak_or_repeated_sources_do_not"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_an_old_card_or_an_older_version_does_not"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_only_a_model_the_subscription_can_run_is_proposed"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_the_persons_word_then_own_runs_then_reviews"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_a_good_word_for_the_present_model_holds_reviews_back"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-08",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "SuggestTests.test_a_role_with_steps_gets_a_whole_new_list_or_none"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-09",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_a_model_survey_gets_the_format_and_needs_to_know_what_to_look_at"
+            },
+            {
+              "file": "tests/test_lounge_work.py",
+              "symbol": "PageTests.test_a_session_offers_a_survey_only_without_a_task"
+            }
+          ]
+        },
+        {
+          "id": "NOTES-001-AC-10",
+          "tests": [
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_the_lead_hears_only_of_cards_in_use_for_the_model_a_role_gets"
+            },
+            {
+              "file": "tests/test_model_notes.py",
+              "symbol": "HandoverTests.test_what_the_lead_hears_has_a_limit"
+            },
+            {
+              "file": "tests/test_group.py",
+              "symbol": "GroupTests.test_the_lead_hears_the_weak_points_of_the_ai_a_role_gets"
+            }
+          ]
+        }
       ]
     }
   ]
