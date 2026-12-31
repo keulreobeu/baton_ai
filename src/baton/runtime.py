@@ -488,6 +488,8 @@ def _observe_route(binding, projection):
 
 def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     client = client or OrcaCLI()
+    from .untouched import check_repository
+    check_repository(store)
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)

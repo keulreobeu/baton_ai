@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
 plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
-scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/evidence.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/rd.py", "src/baton/managed_cli.py", "README.md", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/evidence.py", "src/baton/group.py", "src/baton/managed.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/rd.py", "src/baton/managed_cli.py", "README.md", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
 acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [[verification]]
@@ -52,6 +52,15 @@ Route A, L3. AI의 변경을 받아들이는 안전 검사와 테스트를 돌�
 | P2 그래프 색인이 맞지 않음 | 위 "달라지는 것"에 적음 |
 | P3 설정이 가리키는 훅·속성 파일을 안 봄, 없어진 기록, 캐시 비교, 이유 표시, 잠긴 파일과 긴 경로, 남은 이유 | 고침 |
 | P3 기록 파일을 지우지 않음 | 작업 폴더도 남기므로 그대로 둠 |
+
+두 번째 검토(`309aa06`)도 FAIL이었다. 첫 P1은 막혔고 새 길 하나를 찾았다.
+
+| 지적 | 조치 |
+|---|---|
+| P1 테스트가 BATON의 브랜치에 가짜 커밋을 만들어 두면 두 번째 승인이 그것을 받아들임 | 이미 있는 커밋을 다시 쓸 때도 바뀐 이름과 파일 내용을 비교하고, 다르면 다른 이름의 브랜치를 쓴다 |
+| P2 설정이 막힌 동안 묶음이 AI 실행 횟수를 헛되이 씀 | 묶음의 각 단계 전에 먼저 확인 |
+| P2 이름을 읽을 수 없는 훅 파일로 worker가 멈춤, 빈 `core.hooksPath` | 고침 |
+| P3 Orca 시작과 모든 승인에도 적용, 대체 객체의 대상, 값 없는 설정, 동시에 적는 기록, 잠깐 못 읽는 파일, 네트워크 경로와 HOME, 사라진 폴더 | 고침 |
 
 ## 남은 일
 

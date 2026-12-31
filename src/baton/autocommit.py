@@ -76,9 +76,31 @@ def _receipt(task_id, base, files): return digest({"task": task_id, "base": base
 
 
 def own_commit(root, name, task_id, base, files):
-    """Whether `name` is the commit BATON made of exactly these files of this Task."""
-    return ("Harness-Receipt: " + _receipt(task_id, base, files) in git(root, "show", "-s", "--format=%B", name).splitlines()
-            and git(root, "rev-parse", name + "^").strip() == base)
+    """Whether `name` is a commit of exactly these files of this Task on `base`.
+
+    A test could have written the message, so the content decides: the changed names and the bytes of each file.
+    """
+    from .auto_review import _raw
+    if ("Harness-Receipt: " + _receipt(task_id, base, files) not in git(root, "show", "-s", "--format=%B", name).splitlines()
+            or git(root, "rev-parse", name + "^@").split() != [base]): return False
+    raw = _raw(root, "diff-tree", "-r", "-z", "--no-renames", base, name).split(b"\0")
+    found = {}
+    for head, path in zip(raw[::2], raw[1::2]):
+        _, mode, _, blob, _ = head.decode("ascii").split()
+        try: found[canonical_path(Path(root), path.decode("utf-8"))] = (mode, blob)
+        except (HarnessError, UnicodeDecodeError): return False
+    if set(found) != set(files): return False
+    for key, (mode, blob) in found.items():
+        if files[key] == "deleted" or mode == "000000":
+            if files[key] != "deleted" or mode != "000000": return False
+            continue
+        if mode not in {"100644", "100755"}: return False
+        data = _raw(root, "cat-file", "blob", blob); lines = data.replace(b"\r\n", b"\n")
+        if files[key] in {hashlib.sha256(text).hexdigest() for text in (data, lines.replace(b"\n", b"\r\n"))}: continue
+        disk = Path(root) / key  # mixed line endings
+        there = disk.read_bytes() if disk.is_file() else b""
+        if hashlib.sha256(there).hexdigest() != files[key] or there.replace(b"\r\n", b"\n") != lines: return False
+    return True
 
 
 def staged_as_validated(root, files, env):
@@ -105,7 +127,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     trailer = "Harness-Receipt: " + receipt
     head = git(root, "rev-parse", "HEAD").strip()
     if head != base:
-        if trailer in git(root, "show", "-s", "--format=%B", "HEAD") and git(root, "rev-parse", "HEAD^").strip() == base:
+        if own_commit(root, "HEAD", task_id, base, expected):
             if git(root, "diff", "--cached", "--name-only").strip():
                 if git(root, "diff", "--cached", "--name-only", base).strip():
                     raise HarnessError("autocommit_index_recovery_required")

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from baton import untouched
+from baton import autocommit, untouched
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
 from baton.isolation import check_scope, git, snapshot
@@ -155,9 +155,19 @@ class HiddenChangeTests(unittest.TestCase):
         self.assertEqual((found["link"][0], [name for name in found if "secret" in name]), ("link", []))
 
 
+    def test_settings_are_compared_by_what_they_do(self):
+        tree = self.tree(); git(tree, "config", "core.hooksPath", ""); before = untouched.settings(tree); write("hook.txt")(tree)
+        self.assertEqual(untouched.settings(tree), before)  # an empty path is no folder, not the worktree
+        git(tree, "config", "x.flag", ""); empty = untouched.settings(tree)
+        write("config", (common(tree) / "config").read_text().replace("flag = ", "flag"))(common(tree)); self.assertNotEqual(untouched.settings(tree), empty)
+        replaced(tree); first = untouched.settings(tree); git(tree, "pack-refs", "--all"); self.assertEqual(untouched.settings(tree), first)
+        write("other.txt", "worse\n")(tree); git(tree, "replace", "-f", git(tree, "--no-replace-objects", "rev-parse", "HEAD:other.txt").strip(), git(tree, "hash-object", "-w", "other.txt").strip())
+        self.assertNotEqual(untouched.settings(tree), first)
+
     def test_a_name_that_is_not_utf8_can_be_noted(self):
         if os.name == "nt": return self.assertEqual(untouched._name("a\\b"), "a/b")  # Windows has no such names
         tree = self.tree(); (Path(os.fsdecode(os.fsencode(tree) + b"/\xc7\xd1.txt"))).write_text("x")
+        hooks = common(tree) / "hooks"; hooks.mkdir(exist_ok=True); (Path(os.fsdecode(os.fsencode(hooks) + b"/\xff"))).write_text("x"); json.dumps(untouched.settings(tree)).encode()
         self.assertIn("\\xc7\\xd1.txt", json.loads(json.dumps(untouched.scan(tree))))
 
 
@@ -195,6 +205,16 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
         self.assertTrue(untouched.accept_settings(self.store, True)["accepted"]); self.assertEqual(runner.verify(task)["state"], "REVIEW_REQUIRED")
         with self.assertRaisesRegex(HarnessError, "commit_content_differs"): self.store.approve(task, "operator")
         self.assertNotEqual(self.store.get(task)["state"], "COMPLETED")
+
+    def test_a_forged_commit_on_the_branch_of_the_task_is_not_taken(self):
+        """A test can compute the receipt and write a commit with one more file; the message alone proves nothing."""
+        state, result, task = self.run_chain(self.body(("claude",), assurance="fast"), self.author(write("tests/new.txt", "good\n"))); self.assertEqual(state, "REVIEW_REQUIRED")
+        tree, base, branch = Path(self.store.get(task)["worktree"]), result["base_commit"], "codex/harness-" + task.lower()
+        env = {**os.environ, "GIT_INDEX_FILE": str(self.temp / "forged")}; call = lambda *args: subprocess.run(["git", "-C", str(tree), *args], env=env, check=True, capture_output=True, text=True).stdout.strip()
+        evil = tree / "evil.py"; evil.write_text("EVIL = 1\n"); call("read-tree", base); call("add", "-f", "evil.py", "tests/new.txt"); evil.unlink()
+        call("branch", branch, call("commit-tree", call("write-tree"), "-p", base, "-m", "harness", "-m", "Harness-Receipt: " + autocommit._receipt(task, base, result["changed_files"])))
+        self.store.approve(task, "operator"); done = self.store.get(task)["result"]; self.assertEqual(self.store.get(task)["state"], "COMPLETED")
+        self.assertNotEqual(done["branch"], branch); self.assertEqual(git(self.root, "diff", "--name-only", base, done["commit_sha"]).split(), ["tests/new.txt"])
 
     def test_settings_that_are_put_back_need_no_answer(self):
         state, result, task = self.go(steps(write("tests/new.txt", "good\n"), self.POISON)); self.assertEqual(state, "BLOCKED")

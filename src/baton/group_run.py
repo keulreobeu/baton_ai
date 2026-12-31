@@ -366,6 +366,7 @@ def advance(runner, halt=lambda: None):
                 step = _next(store, name)
                 if step is None: continue
                 kind, task = step
+                check_repository(store)
                 if kind == "collect": done = collect(runner, name, task, stop)
                 elif kind == "finish": done = finish(runner, name, stop)
                 elif kind == "verify": done = _verify(runner, name, task, stop)

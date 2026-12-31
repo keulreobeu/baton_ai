@@ -55,13 +55,25 @@ def _read(path):
             time.sleep(delay)
 
 
+def _long(path):
+    """Windows opens a path of more than 260 characters only in this spelling."""
+    path = os.path.abspath(path)
+    if os.name != "nt" or path.startswith("\\\\?\\"): return path
+    return "\\\\?\\UNC" + path[1:] if path.startswith("\\\\") else "\\\\?\\" + path
+
+
 def scan(root):
     """{path: entry} of everything in a worktree except its own `.git` file. Links are never followed."""
-    top = ("\\\\?\\" if os.name == "nt" else "") + os.path.abspath(root)  # Windows: also paths longer than 260
+    top = _long(root)
     found, folders = {}, [top]
     try:
         while folders:
-            with os.scandir(folders.pop()) as entries: paths = [entry.path for entry in entries]
+            folder = folders.pop()
+            try:
+                with os.scandir(folder) as entries: paths = [entry.path for entry in entries]
+            except FileNotFoundError:
+                if folder == top: raise
+                continue
             for path in paths:
                 name = _name(path[len(top) + 1:])
                 if name.lower() == ".git": continue  # `settings` compares it
@@ -86,6 +98,22 @@ def _git_folders(tree):
 
 
 def settings(tree):
+    """`_settings`, once more when a file could not be read for a moment."""
+    try: return _settings(tree)
+    except HarnessError: time.sleep(0.3); return _settings(tree)
+
+
+def _replaced(common):
+    """{object: its replacement}"""
+    found, packed, loose = {}, common / "packed-refs", common / "refs/replace"
+    if packed.is_file():
+        for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+            if " refs/replace/" in line: found[line.split("/")[-1]] = line.split()[0]
+    if loose.is_dir(): found.update({_name(path.name): path.read_text(encoding="utf-8", errors="replace").strip() for path in loose.rglob("*") if path.is_file()})
+    return found
+
+
+def _settings(tree):
     """{what: hash} of everything that decides how Git reads this worktree. Contents are hashed only: a setting can hold a password."""
     tree, found = Path(tree), {}
     try:
@@ -93,26 +121,30 @@ def settings(tree):
         if (tree / ".git").is_file(): found[".git"] = _hash(tree / ".git")
         values = {}
         for item in git(tree, "config", "--list", "-z").split("\0"):
-            key, _, value = item.partition("\n")
+            key, line, value = item.partition("\n")
+            if not line: value = None  # `key` alone means true, `key =` is empty
             # Not what a person's push, `gh` or an editor notes at any time; it hides nothing.
             if key and not key.startswith(("branch.", "safe.")) and not key.endswith(".gh-resolved"): values.setdefault(key, []).append(value)
         for key, value in values.items():
             label = "config " + key.split(".", 1)[0] + "." + key.rsplit(".", 1)[-1]  # the middle can be an address with a password
             found[label] = digest([found.get(label), key, value])
-        config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "git"
-        def named(key, default): return tree / os.path.expanduser(values[key][-1]) if values.get(key) else default
+        home = Path(os.environ.get("HOME") or Path.home())  # Git looks at HOME first, also on Windows
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "git"
+        def named(key, default):
+            """The path a setting names, or None: no such file, or one in the worktree, which `check_files` compares."""
+            if not values.get(key): return default
+            value = values[key][-1]
+            if not value: return None
+            path = home / value[2:] if value.startswith(("~/", "~\\")) else tree / os.path.expanduser(value)
+            return None if Path(os.path.abspath(path)).is_relative_to(os.path.abspath(tree)) else path
         files = {"attributes file": named("core.attributesfile", config / "attributes"), "ignore file": named("core.excludesfile", config / "ignore")}
         for place in {own, common}:
             for name in ("commondir", "gitdir", "shallow", "objects/info/alternates", "info/attributes", "info/exclude", "info/grafts", "info/sparse-checkout"):
                 files[("" if place == common else "worktree ") + name] = place / name
         for folder in {common / "hooks", named("core.hookspath", common / "hooks")}:
-            if folder.is_dir(): files.update({"hooks/" + path.name + ("" if folder == common / "hooks" else " of core.hooksPath"): path for path in folder.iterdir()})
-        found.update({name: _hash(path) for name, path in files.items() if path.is_file()})
-        if (common / "reftable").is_dir(): replaced = git(tree, "for-each-ref", "refs/replace/")
-        else:
-            packed, loose = common / "packed-refs", common / "refs/replace"
-            replaced = [line for line in packed.read_text(encoding="utf-8", errors="replace").splitlines() if " refs/replace/" in line] if packed.is_file() else []
-            if loose.is_dir(): replaced += sorted(path.name for path in loose.rglob("*"))
+            if folder and folder.is_dir(): files.update({"hooks/" + _name(path.name) + ("" if folder == common / "hooks" else " of core.hooksPath"): path for path in folder.iterdir()})
+        found.update({name: _hash(path) for name, path in files.items() if path and path.is_file()})
+        replaced = git(tree, "for-each-ref", "refs/replace/") if (common / "reftable").is_dir() else _replaced(common)
         if replaced: found["replaced objects"] = digest(replaced)
     except (OSError, ValueError):
         raise HarnessError("git_settings_unreadable") from None
@@ -122,23 +154,33 @@ def settings(tree):
 HELD = "git_settings_held"
 
 
-def held(store):
-    """{folder: {"trusted", "changed"}}: settings that changed while an AI or a test ran, until a person looks."""
-    with store.tx() as c: row = c.execute("SELECT value FROM managed_settings WHERE key=?", (HELD,)).fetchone()
+def _held(c):
+    row = c.execute("SELECT value FROM managed_settings WHERE key=?", (HELD,)).fetchone()
     return json.loads(row[0]) if row else {}
 
 
-def _keep(store, places):
+def held(store):
+    """{folder: {"trusted", "changed"}}: settings that changed while an AI or a test ran, until a person looks."""
+    with store.tx() as c: return _held(c)
+
+
+def _edit(store, change):
+    """Another run may add its own note at the same time, so read and write in one transaction."""
     with store.tx() as c:
+        places = _held(c); change(places)
         if places: c.execute("INSERT OR REPLACE INTO managed_settings VALUES(?,?)", (HELD, json.dumps(places)))
         else: c.execute("DELETE FROM managed_settings WHERE key=?", (HELD,))
 
 
 def accept_settings(store, accept=False):
     """For a person: what changed, by name only, and with `accept` the end of the refusal."""
-    names = sorted({name for place in held(store).values() for name in place["changed"]})
+    seen = {}
+    def clear(places):
+        seen.update(places); places.clear()
+    if accept: _edit(store, clear)
+    else: seen = held(store)
+    names = sorted({name for place in seen.values() for name in place["changed"]})
     if accept:
-        _keep(store, {})
         with store.tx() as c: store.event(c, "MANAGEMENT", "git_settings_accepted", {"changed": names[:50]})
     return {"changed": names, "accepted": bool(accept and names)}
 
@@ -147,14 +189,16 @@ def check_repository(store):
     """Refuse while the settings that an AI or a test changed are still there. Nobody else may work on them either."""
     places = held(store)
     if not places: return
-    left = {}
+    over = []
     for place, note in places.items():
-        if not Path(place).is_dir(): continue
-        try: same = digest(settings(place)) == note["trusted"]
+        try: same = not Path(place).is_dir() or digest(settings(place)) == note["trusted"]
         except HarnessError: same = False
-        if not same: left[place] = note
-    if left != places: _keep(store, left)  # put back as they were
-    if left: raise HarnessError("git_settings_changed")
+        if same: over.append(place)  # put back as they were
+    def drop(now):
+        for place in over:
+            if now.get(place) == places[place]: del now[place]
+    if over: _edit(store, drop)
+    if len(over) < len(places): raise HarnessError("git_settings_changed")
 
 
 @contextmanager
@@ -171,11 +215,11 @@ def guarded(store, *trees):
         if not changed: return
         try: changed[str(store.root)] = settings(store.root)
         except HarnessError: changed[str(store.root)] = {}
-        places = held(store)
-        for place, now in changed.items():
-            old = before[place]
-            if now != old: places.setdefault(place, {"trusted": digest(old), "changed": sorted(k for k in old.keys() | now.keys() if old.get(k) != now.get(k))[:50]})
-        _keep(store, places)
+        def add(places):
+            for place, now in changed.items():
+                old = before[place]
+                if now != old: places.setdefault(place, {"trusted": digest(old), "changed": sorted(k for k in old.keys() | now.keys() if old.get(k) != now.get(k))[:50]})
+        _edit(store, add)
         raise HarnessError("git_settings_changed")
     try: yield
     except Exception: check(); raise
