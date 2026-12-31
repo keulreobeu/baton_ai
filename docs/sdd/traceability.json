@@ -161,6 +161,7 @@
     "docs/tasks/TASK-NOTES-001.md",
     "docs/specs/RESEARCH-001.md",
     "docs/tasks/TASK-RESEARCH-001.md",
+    "docs/tasks/TASK-RESEARCH-002.md",
     "docs/specs/SKILL-GUARD-001.md",
     "docs/plans/skill-guard.md",
     "docs/adr/ADR-SKILL-GUARD-001.md",
@@ -5006,6 +5007,12 @@
           "acs": [
             "RESEARCH-001-AC-03"
           ]
+        },
+        {
+          "id": "RESEARCH-001-REQ-03",
+          "acs": [
+            "RESEARCH-001-AC-04"
+          ]
         }
       ],
       "acs": [
@@ -5041,6 +5048,15 @@
             {
               "file": "tests/test_lounge_open.py",
               "symbol": "SessionTests.test_the_readme_names_every_skill"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_the_skill_installs_through_the_skill_gate_without_an_exception"
             }
           ]
         }

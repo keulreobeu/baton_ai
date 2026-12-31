@@ -12,6 +12,10 @@
 
 [TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
 
+## 라운지 없이 쓰는 리서치 스킬
+
+[TASK-RESEARCH-002](TASK-RESEARCH-002.md) in_progress. 조사 방법과 규칙을 스킬 하나(`baton-research`)로 묶어 Claude Code, Codex, Antigravity에서 바로 쓴다. Windows CI와 병합 결정이 남았다.
+
 ## 라운지의 리서치 모드
 
 [TASK-RESEARCH-001](TASK-RESEARCH-001.md) verified. 새 세션에서 `리서치`를 고르면 AI가 demolab의 조사 스킬을 읽고 출처가 달린 보고서를 쓴다. PR 60으로 병합했다.

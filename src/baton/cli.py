@@ -53,7 +53,7 @@ ERROR_HELP = {
     "model_notes_sensitive": "모델 조사 카드에 비밀값이나 개인 정보로 보이는 글이 있습니다. `where`에 나온 곳에서 빼 주세요.",
     "model_notes_repeated": "같은 모델과 역할의 카드가 두 장 있습니다. 한 장으로 합쳐 주세요.",
     "model_notes_too_large": "모델 조사 카드가 너무 많거나 큽니다. 오래된 카드를 지우고 다시 실행해 주세요.",
-    "model_notes_draft_missing": "모델 조사 초안이 없습니다. 라운지의 새 세션에서 모델 조사를 고르거나 `--draft`로 파일을 알려 주세요.",
+    "model_notes_draft_missing": "모델 조사 초안이 없습니다. `--draft`로 초안 파일을 알려 주세요.",
     "model_notes_draft_changed": "확인한 뒤 초안이 바뀌었습니다. `baton routing notes`로 다시 확인해 주세요.",
     "model_notes_draft_has_ratings": "초안에는 사용자 평가를 넣을 수 없습니다. 평가는 `baton routing rate`로 남겨 주세요.",
     "model_notes_rating_model": "`--model`은 \"공급자 모델ID 사고수준\"으로 적어 주세요. 예: \"claude claude-opus-5-6 high\".",
