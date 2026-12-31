@@ -157,6 +157,7 @@
     "docs/plans/lounge-chats.md",
     "docs/adr/ADR-LOUNGE-CHATS-001.md",
     "docs/tasks/TASK-LOUNGE-CHATS-001.md",
+    "docs/tasks/TASK-LOUNGE-CHATS-002.md",
     "docs/specs/NOTES-001.md",
     "docs/tasks/TASK-NOTES-001.md",
     "docs/specs/RESEARCH-001.md",
@@ -4787,52 +4788,63 @@
       "requirements": [
         {"id": "LOUNGE-CHATS-001-REQ-01", "acs": ["LOUNGE-CHATS-001-AC-01", "LOUNGE-CHATS-001-AC-02", "LOUNGE-CHATS-001-AC-03"]},
         {"id": "LOUNGE-CHATS-001-REQ-02", "acs": ["LOUNGE-CHATS-001-AC-04"]},
-        {"id": "LOUNGE-CHATS-001-REQ-03", "acs": ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-06", "LOUNGE-CHATS-001-AC-07"]}
+        {"id": "LOUNGE-CHATS-001-REQ-03", "acs": ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-06", "LOUNGE-CHATS-001-AC-07"]},
+        {"id": "LOUNGE-CHATS-001-REQ-04", "acs": ["LOUNGE-CHATS-001-AC-08"]}
       ],
       "acs": [
         {"id": "LOUNGE-CHATS-001-AC-01", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"}
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_codex_chats_are_counted_without_the_helpers"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_an_orca_chat_replaces_its_own_transcript"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-02", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"}
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_secrets_beside_korean_words_are_replaced_and_ordinary_words_are_not"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_secrets_are_replaced_before_they_are_kept"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-03", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"}
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_an_older_collection_is_added_without_doubling"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-04", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_connected_project_names_its_chats"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_connected_project_names_its_chats"},
+          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_folder_is_the_same_whatever_the_case_of_its_path"},
+          {"file": "tests/test_chats.py", "symbol": "PageAndRouteTests.test_the_original_words_can_be_opened"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-05", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"}
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_a_folder_that_switched_claude_off_is_not_sent_without_a_connected_project"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_an_old_preview_and_a_running_job_send_nothing"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_a_project_that_moved_before_it_was_ever_asked_is_not_sent"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_the_final_reply_is_waited_for_and_found_behind_a_notice"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_a_message_that_still_waits_for_its_reply_and_a_reply_after_midnight"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_only_what_was_shown_is_sent_once_and_the_answer_is_kept_by_day"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_the_size_of_one_run_is_limited_and_old_days_wait_for_the_button"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_a_project_that_switched_claude_off_is_not_sent"},
+          {"file": "tests/test_chats.py", "symbol": "PageAndRouteTests.test_the_page_plans_after_collecting_and_sends_only_when_told"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-06", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_the_request_goes_through_the_checked_delivery_on_the_cheaper_model"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_an_unusable_answer_leaves_the_messages_waiting_and_an_error_ends_the_run"},
+          {"file": "tests/test_chats.py", "symbol": "AnalysisTests.test_a_later_chat_solves_an_earlier_problem_and_the_owner_can_correct_it"}
         ]},
         {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
-          {"file": "tests/test_lounge_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
+          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
+          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
+          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
+          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
+          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
+        ]},
+        {"id": "LOUNGE-CHATS-001-AC-08", "tests": [
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_nothing_of_the_lounge_is_loaded"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_two_pages_show_the_same_view"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_page_and_its_requests_need_the_address_and_the_token"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_only_one_page_of_this_computer_works_at_a_time"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_a_name_the_lounge_gave_stays"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_page_starts_and_asks_inside_its_address"},
+          {"file": "tests/test_chats.py", "symbol": "AloneTests.test_the_command_opens_the_page"}
         ]}
       ]
     },

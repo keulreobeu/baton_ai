@@ -342,6 +342,16 @@ base를 옮기거나 파일을 고쳐 교차 검토가 무효가 됐으면 `vali
 안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
 [계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
 
+## 채팅 기록 대시보드
+
+```powershell
+baton chats
+```
+
+이 PC의 Claude Code, Codex, Antigravity, Orca 대화를 모아 날짜별로 나눈 이야기, 찾은 문제, 해결한 것, 정한 것을 보여 준다. 화면은 이 PC에서만 열린다.
+모으기는 AI를 부르지 않는다. `지금 모으고 분석`은 보낼 글을 먼저 보여 주고, 시작을 누르면 Claude 대화의 내 글과 마지막 답변만 Claude 구독으로 보낸다. 비밀값처럼 보이는 글은 가리지만 완전하지 않다.
+매일 자동 실행은 기본이 꺼짐이고, 켜면 묻지 않고 분석하며 이 명령이 켜져 있는 동안만 된다. claude.ai 웹에서 한 대화는 이 PC에 기록이 없어 모이지 않는다. [계약](docs/specs/LOUNGE-CHATS-001.md)
+
 ## 공유 메모리 (MEMORY-001)
 
 Codex·Claude가 같은 프로젝트 기억을 읽고 쓴다. 사용자별 `BATON_HOME/memory/`에 저장소마다 SQLite 하나를 두며
