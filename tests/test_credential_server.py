@@ -105,6 +105,11 @@ class CredentialServerTests(unittest.TestCase):
         for path in ("check", "balance", "enabled", "policy", "quote", "execute", "estimate"):
             self.assertEqual(self._mutating_request("POST", "/api/gms/" + path, {"enabled": True})[0], 404, path)
 
+    def test_the_lounge_menu_is_shown_only_when_the_lounge_opened_the_page(self) -> None:
+        self.assertIn(b'name="baton-lounge" content=""', self._request("GET", "/")[1])
+        self.server.lounge = "http://127.0.0.1:1"
+        self.assertIn(b'name="baton-lounge" content="http://127.0.0.1:1"', self._request("GET", "/")[1])
+
     def test_alias_only_http_registration_and_folder_move(self) -> None:
         source = self.vault.create_folder("기존 폴더")["id"]
         target = self.vault.create_folder("공공데이터 API")["id"]

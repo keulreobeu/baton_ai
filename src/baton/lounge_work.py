@@ -13,6 +13,8 @@ from pathlib import Path
 from . import dashboard, group, inbox, rd
 from .contracts import HarnessError, identifier
 from .isolation import process_alive
+from .lounge_folder import pick_folder
+from .lounge_keys import KeyPage
 from .lounge_projects import ACTIVE, ARCHIVED, ProjectError
 from .lounge_setup import SetupError, _safe_code, child_python
 from .managed import ManagedStore
@@ -54,8 +56,9 @@ def is_running(row) -> bool:
 
 
 class LoungeWork:
-    def __init__(self, registry, *, console=open_console):
-        self.registry, self.console = registry, console
+    def __init__(self, registry, *, console=open_console, picker=pick_folder, keys=None):
+        self.registry, self.console, self.picker = registry, console, picker
+        self.keys = keys or KeyPage()
 
     # --- records ----------------------------------------------------------------------
     def store(self, root: Path) -> ManagedStore | None:
@@ -146,7 +149,12 @@ class LoungeWork:
             raise refused(error) from None
 
     # --- AC-01 --------------------------------------------------------------------------
-    def open_keys(self) -> dict:
+    def choose_folder(self, stopping=lambda: False) -> dict:
+        """The folder the user picked in the Windows window; nothing is registered by it."""
+        folder = self.registry.lounge_settings()["default_folder"]
+        start = folder if folder and os.path.isdir(folder) else str(Path.home())
+        return {"path": self.picker(start, stopping)}
+
+    def open_keys(self, lounge: str) -> dict:
         """The key page is a program of its own; the lounge never reads a key."""
-        self.console(baton_command("credentials"), str(Path.home()))
-        return {"state": "opened"}
+        return {"url": self.keys.open(lounge)}

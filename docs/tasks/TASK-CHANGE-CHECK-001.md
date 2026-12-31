@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-CHANGE-CHECK-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
@@ -13,8 +13,13 @@ scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runti
 acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [[verification]]
-command = "GitHub Actions verify.yml (pull_request): offline windows-latest 3.11/3.12 official V3"
-result = "not_run"
+command = "GitHub Actions verify.yml run 52900022710 (pull_request, headSha 402ed83): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1571
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-CHANGE-CHECK-001.md"
 acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
@@ -88,6 +93,8 @@ PR의 Codex 자동 검토(`309aa06`)는 네 가지를 지적했다. 모든 승�
 | P3 설정을 읽다가 예상하지 못한 오류가 나면 Task는 멈추지만 기록이 남지 않음 | 읽지 못한 것은 바뀐 것으로 보고 사람이 답할 때까지 막는다. 동시에 읽을 수 없으면 차례로 읽는다 |
 | P3 설정 목록을 묻는 사이에 설정이 바뀌면 이전 이름으로 저장됨 | 물은 뒤에 다시 확인 |
 
+여섯 번째 검토(`402ed83`, 다섯 번째 뒤의 수정과 속도 개선)는 지적 없이 PASS였다.
+
 테스트가 도는 동안 파일을 고쳤다가 끝나기 전에 되돌리는 것은 비교로 알 수 없다. 테스트 코드 자체를 사람과 다른 AI가 검토하는 것이 이를 막는 방법이다.
 
 ## Windows에서 잰 시간
@@ -112,7 +119,7 @@ PR의 Codex 자동 검토(`309aa06`)는 네 가지를 지적했다. 모든 승�
 | V1, 고정한 273개 목록 | 67.2초, 65.6초 | 71.3초, 71.0초 |
 | 작은 변경의 V1 | 18.5초 | 22.7초 |
 
-오른쪽은 파일을 동시에 읽기 전의 값이다. 273개 목록의 첫 실행 한 번은 시계를 옮기는 시험 하나(`test_parallel`)가 실패해 뺐다. 시험 코드의 경합이었고 고쳤다.
+오른쪽은 파일을 동시에 읽기 전의 값이다. 그 뒤 `402ed83`은 작은 변경의 V1 18.3초에서 20.4초, V2 36.5초에서 51.8초(각 두 번 평균), 273개 목록 73.8초와 71.3초였다. 273개 목록의 첫 실행 한 번은 시계를 옮기는 시험 하나(`test_parallel`)가 실패해 뺐다. 시험 코드의 경합이었고 고쳤다.
 
 첫 Windows 전체 테스트(`c83ae43`, Actions run 52885500587, Python 3.11)는 1,532개 중 오류 2개였다. 하나는 Windows가 숨긴 `.git` 파일을 시험 코드가
 열지 못한 것이고, 하나는 V1의 대표 테스트가 지나지 않는 git 호출이 생긴 것이다. 둘 다 테스트를 고쳤다.
@@ -129,6 +136,7 @@ PR의 Codex 자동 검토(`309aa06`)는 네 가지를 지적했다. 모든 승�
 
 `mxc`가 후보다. 폴더 밖 읽기는 막지 않는다.
 
-## 남은 일
+## 결과
 
-고친 코드의 Windows 전체 테스트, 1분 V1과 합친 상태의 시간 확인.
+`402ed83`이 Windows 전체 테스트를 통과했다(Actions run 52900022710, Python 3.11과 3.12에서 각각 1,571개, 건너뜀 0개, 약 10분). PR 52까지의 전체 테스트는 약 8분이었다.
+사용자가 2026-12-31 13:47 KST에 카드에서 "지금 병합"을 골랐다. 쓰기 제한 실행은 다음 Task에서 한다.

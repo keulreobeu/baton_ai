@@ -18,6 +18,8 @@
     answer_name_invalid: "이름은 영문, 숫자, -, _만 100자까지 쓸 수 있습니다.",
     console_unsupported: "새 창 열기는 Windows에서만 됩니다.",
     console_failed: "새 창을 열지 못했습니다.",
+    keys_unavailable: "키 관리를 열지 못했습니다. 콘솔에서 baton credentials를 실행하면 이유가 보입니다.",
+    credentials_extra_required: "키 관리에 필요한 암호화 패키지가 없습니다. SETUP.md의 라운지 준비 1단계대로 credentials를 넣어 다시 설치하세요.",
     storage_unavailable: "작업 기록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.",
     record_unavailable: "작업 기록을 읽지 못했습니다.",
   });
@@ -236,7 +238,9 @@
   opened.report = loadReport;
   for (const name of VIEWS) $("menu-" + name).addEventListener("click", () => show(name));
   $("menu-keys").addEventListener("click", async () => {
-    if (await lounge.api("POST", "/api/keys", {})) say("키 관리 화면을 새 창으로 열었습니다. 끝나면 그 창을 닫으세요.");
+    say("키 관리를 여는 중입니다.");
+    const page = await lounge.api("POST", "/api/keys", {});
+    if (page) window.location.assign(page.url);
   });
   $("home-refresh").addEventListener("click", loadHome);
   $("home-connect").addEventListener("click", () => show("settings"));
@@ -251,7 +255,11 @@
   lounge.onProjects(async (data) => {
     projects = data.projects;
     current = projects.find((p) => p.project_id === data.settings.last_selected && p.state === "active") || null;
-    if (shown === null) { $("menu").hidden = false; await show(projects.length ? "home" : "settings"); }
+    if (shown === null) { $("menu").hidden = false;
+      const asked = (window.location.hash || "").slice(1);  // the menu of the key page leads to one view
+      if (asked) window.history.replaceState(null, "", "/");
+      await show(VIEWS.includes(asked) ? asked : projects.length ? "home" : "settings");
+    }
   });
   lounge.onStop(() => {
     projects = [];
