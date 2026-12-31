@@ -596,6 +596,8 @@ class _Run:
         elif not changes["previous"]: self.drop(best["workspace"])
 
     def go(self, once):
+        from .confine import available
+        available(self.store)  # before an AI starts
         self.x.sweep(self.x.get(self.name))
         if self.result["best"] is None:
             workspace, _ = self.workspace(None)

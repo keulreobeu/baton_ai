@@ -4753,7 +4753,8 @@
           {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_a_missing_program_is_refused"},
           {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_it_is_on_until_a_person_turns_it_off"},
           {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_every_check_of_a_task_runs_inside"},
-          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_a_pc_without_it_stops_before_an_ai_starts"}
+          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used"},
+          {"file": "tests/test_confine.py", "symbol": "ConfinedTaskTests.test_an_ai_cannot_turn_it_off_for_its_own_checks"}
         ]},
         {"id": "CHANGE-CHECK-001-AC-07", "tests": [
           {"file": "tests/test_confine.py", "symbol": "ConfineTests.test_the_list_comes_from_the_commit_the_task_started_from"},

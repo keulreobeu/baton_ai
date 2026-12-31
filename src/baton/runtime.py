@@ -490,6 +490,9 @@ def dispatch(store, task_id, client=None, *, review=False, review_request=None):
     client = client or OrcaCLI()
     from .untouched import check_repository
     check_repository(store)
+    if not review:
+        from .confine import available
+        available(store)  # before an AI starts
     key = "review_runtime" if review else "runtime"
     with execution_lock(store.root, "task", task_id):
         row = store.get(task_id)

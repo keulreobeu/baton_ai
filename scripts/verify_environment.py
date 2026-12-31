@@ -189,7 +189,7 @@ def main(argv=None):
     from scripts import suite_groups
     result, extra = _run_split(args.group, args.workers or suite_groups.default_workers(), args.left_to_ci)
     if FOUND:
-        extra.update(left_to_ci=len(FOUND), verified_evidence_eligible=False)
+        extra.update(left_to_ci=sorted(FOUND), verified_evidence_eligible=False)
     print(json.dumps(_summary(result, **disabled_suite_fields(result), **extra), sort_keys=True))
     return 0 if result.wasSuccessful() and result.testsRun > 0 else 1
 

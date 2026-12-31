@@ -388,10 +388,11 @@ class ValidationPlannerIntegrationTests(unittest.TestCase):
                 self.assertEqual(sorted(i for argv in commands if argv[3:4] == ["-c"] for i in argv[6:]), ["tests.test_a.T.t1", "tests.test_c" if tier == "V2" else "tests.test_c.T.t1"])
                 self.assertEqual((first["exit_code"], first["planner"]["actual_status"], first["planner"]["left_to_ci"]), (0, "passed", {"tests": 2, "modules": ["tests.test_a", "tests.test_b"]}))
         told = []; self.plan["direct_checks"] = []
-        for changes, passes in (({"left_to_ci": 3}, True), ({"left_to_ci": 2}, True), ({"left_to_ci": 4}, False), ({"left_to_ci": 0}, False), ({}, False), ({"left_to_ci": 3, "skipped": 1}, False)):
+        for changes, passes in (({"left_to_ci": sorted(unable)}, True), ({"left_to_ci": ids[1:3]}, True), ({"left_to_ci": ids[:1]}, False), ({"left_to_ci": []}, False), ({"left_to_ci": 3}, False), ({}, False), ({"left_to_ci": ids[1:3], "skipped": 1}, False)):
             def official(argv, *args, **options):
                 if "--base" not in argv: return 0, "", "Ran 2 tests in 0.1s\nOK", None
-                told.append(Path(argv[argv.index("--left-to-ci") + 1]).read_text(encoding="utf-8").split())
+                names = Path(argv[argv.index("--left-to-ci") + 1]); told.append(names.read_text(encoding="utf-8").split())
+                self.assertFalse(names.is_relative_to(self.root / "temp"))  # a check can write there
                 return 0, self.official_output(verified_evidence_eligible=False, **changes), "", None
             with self.subTest(changes): first = validate("task_complete", "V3", official)[0]; self.assertEqual(first["exit_code"] == 0, passes, first)
         self.assertEqual(told[0], sorted(unable))

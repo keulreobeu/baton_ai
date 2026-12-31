@@ -4,13 +4,15 @@ from pathlib import Path
 import sys
 import json
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
-from baton import confine
+from baton import confine, inbox
 from baton.contracts import HarnessError
 from baton.isolation import git
 from baton.managed import ManagedStore
+from baton.orchestrator import Orchestrator
 from scripts import ci_plan
 from tests import test_untouched, write_limit_is_on
 
@@ -37,33 +39,52 @@ class ConfineTests(unittest.TestCase):
     def place(self, code):
         """A `Confinement` whose Codex is the small program `code`."""
         fake = self.top / "fake.py"; fake.write_text(code, encoding="utf-8"); scratch = self.top / "scratch"; scratch.mkdir(exist_ok=True)
-        place = confine.Confinement(self.work, scratch, "codex.exe"); place.argv = lambda argv: [sys.executable, str(fake), *confine.OPTIONS, *argv]; return place
+        place = confine.Confinement(self.work, scratch, "codex.exe"); place.argv = lambda argv: [sys.executable, str(fake), "--", *argv]; return place
 
     def test_a_restriction_that_works_is_accepted(self):
         self.assertIsNone(self.place(STRICT).verify()); self.assertEqual(sorted(p.name for p in self.top.iterdir()), ["fake.py", "scratch", "work"])
 
     def test_anything_else_is_refused(self):
-        for name, code in {"no restriction": LOOSE, "a failure": "import sys; sys.exit(1)", "only its own words": "print('MXC_OK')", "nothing": ""}.items():
+        for name, code in {"no restriction": LOOSE, "another temporary folder": STRICT.replace("argv = sys", "import os; os.environ['TMP'] = os.getcwd(); argv = sys", 1), "one folder too many": STRICT.replace('os.environ["TEMP"])]', 'os.environ["TEMP"], sys.argv[-1] + "/..")]'), "a failure": "import sys; sys.exit(1)", "only its own words": "print('MXC_OK')", "nothing": ""}.items():
             with self.subTest(name), self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): self.place(code).verify()
         self.assertEqual(sorted(p.name for p in self.top.iterdir()), ["fake.py", "scratch", "work"])
 
     def test_a_missing_program_is_refused(self):
         with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): confine.Confinement(self.work, self.top, str(self.top / "none.exe")).verify()
-        with patch.object(confine.shutil, "which", return_value=None), patch.dict(os.environ, {"APPDATA": str(self.top)}):
+        with patch.dict(os.environ, {"APPDATA": str(self.top), "PATH": ""}):
             with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE), confine.confined(self.work): self.fail("started")
 
-    def test_a_stop_is_not_a_refusal(self): self.assertEqual(self.place(STRICT).verify(lambda: "cancel"), "cancel")
+    def test_a_stop_is_not_a_refusal(self): 
+        for reason in ("cancel", "timeout"): self.assertEqual(self.place(STRICT).verify(lambda: reason), reason)
+
+    def test_a_folder_that_baton_cannot_write_either_shows_nothing(self):
+        """The folder next to the checks can be closed for everyone, for example directly under C:."""
+        real = Path.touch
+        def touch(path, *more, **named):
+            if path.parent == self.top: raise PermissionError(13, "closed")
+            return real(path, *more, **named)
+        with patch.object(Path, "touch", touch):
+            self.assertIsNone(self.place(STRICT).verify())
+            with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): self.place(LOOSE).verify()
 
     def test_the_command_and_its_temporary_folder(self):
         with patch.object(confine, "program", return_value="C:/x/codex.exe"), confine.confined(self.work) as place:
-            self.assertEqual(place.argv(["python", "-V"]), ["C:/x/codex.exe", "-c", "windows.sandbox=mxc", "sandbox", "--include-managed-config", "--permission-profile", ":workspace", "--", "python", "-V"])
+            self.assertEqual(place.argv(["python", "-V"]), ["C:/x/codex.exe", "-c", "windows.sandbox=mxc", *(part for name in ("TEMP", "TMP") for part in ("-c", f"shell_environment_policy.set.{name}={json.dumps(str(place.scratch))}")), "sandbox", "--include-managed-config", "--permission-profile", ":workspace", "--", "python", "-V"])
             env = place.env({"PYTHONPATH": "src"}); self.assertEqual((env["PYTHONPATH"], env["TEMP"], env["TMP"]), ("src", str(place.scratch), str(place.scratch)))
-            self.assertTrue(place.scratch.is_dir()); self.assertNotEqual(place.scratch.parent, self.work)
-        self.assertFalse(place.scratch.exists())
+            self.assertTrue(place.scratch.is_dir()); self.assertNotEqual(place.notes.parent, self.work); (place.scratch / "x").touch(); (place.scratch / "x").chmod(0o400)
+        self.assertFalse(place.notes.exists())
 
     def test_the_native_program_is_found_in_the_npm_folder(self):
         exe = self.top / "npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x/codex/codex.exe"; exe.parent.mkdir(parents=True); exe.touch()
-        with patch.object(confine.shutil, "which", return_value=None), patch.dict(os.environ, {"APPDATA": str(self.top)}): self.assertEqual(confine.program(), str(exe))
+        ours, other = self.work / "codex.exe", self.top / "bin/codex.exe"; other.parent.mkdir(); ours.touch(); other.touch(); old = os.getcwd(); os.chdir(self.work); self.addCleanup(os.chdir, old)
+        with patch.dict(os.environ, {"APPDATA": str(self.top), "PATH": os.pathsep.join([".", str(self.work), str(other.parent)])}):
+            self.assertEqual(confine.program(), str(exe)); exe.unlink(); self.assertEqual(confine.program(), str(other))  # never the project's own
+
+    def test_what_a_killed_run_left_is_removed_later(self):
+        with patch.object(confine.tempfile, "tempdir", str(self.top)):
+            for name, age in (("old", 3), ("new", 0)): (self.top / (confine.PREFIX + name)).mkdir(); os.utime(self.top / (confine.PREFIX + name), (time.time() - age * 86400,) * 2)
+            with confine.confined(self.work, False): pass
+        self.assertEqual(sorted(p.name for p in self.top.iterdir()), [confine.PREFIX + "new", "work"])
 
     def test_it_is_on_until_a_person_turns_it_off(self):
         store = ManagedStore(self.top / "state", self.work)
@@ -102,7 +123,7 @@ class ConfinedTaskTests(test_untouched.CleanChecksTests):
         """BATON with a Codex that is the small program `code`."""
         fake = self.root.parent / "fake-codex.py"; fake.write_text(code, encoding="utf-8")
         for change in (patch.object(confine, "is_on", write_limit_is_on), patch.object(confine, "program", return_value=str(fake)),
-                       patch.object(confine.Confinement, "argv", lambda place, argv: [sys.executable, place.command, *confine.OPTIONS, *argv])):
+                       patch.object(confine.Confinement, "argv", lambda place, argv: [sys.executable, place.command, "--", *argv] if place.command else list(argv))):
             change.start(); self.addCleanup(change.stop)
 
     def test_every_check_of_a_task_runs_inside(self):
@@ -110,12 +131,23 @@ class ConfinedTaskTests(test_untouched.CleanChecksTests):
         source = "import os, unittest\nclass T(unittest.TestCase):\n def test_1(self): self.assertTrue(os.environ['INSIDE'])\n"
         body["validation"][0]["argv"] = ["python", "-m", "unittest", "tests.test_new"]; body["scope"]["allowed_paths"] = ["tests/"]
         state, result, _ = self.run_chain(body, self.author(test_untouched.write("tests/test_new.py", source)))
-        self.assertEqual((state, result["validation_passed"]), ("REVIEW_REQUIRED", True), result)
+        self.assertEqual((state, result["validation_passed"]), ("REVIEW_REQUIRED", True), result); self.assertNotIn("write_limit", result["validation"][0])
 
-    def test_a_pc_without_it_stops_before_an_ai_starts(self):
-        self.through(LOOSE); started = []
-        state, result, _ = self.go(started.append)
-        self.assertEqual((state, result["reason"], started), ("BLOCKED", confine.UNAVAILABLE, []))
+    def go_directly(self, act):
+        body = self.body(("claude",)); self.store.create(body); task = body["task_id"]; runner = Orchestrator(self.store, self.author(act)); return runner, task
+
+    def test_a_pc_without_it_stops_before_an_ai_starts_or_a_try_is_used(self):
+        self.through(LOOSE); started = []; runner, task = self.go_directly(started.append)
+        for begin in (lambda: runner.run(task), lambda: runner.worker(once=True)):
+            with self.assertRaisesRegex(HarnessError, confine.UNAVAILABLE): begin()
+        row = self.store.get(task); self.assertEqual((row["state"], row["attempt"], started), ("READY", 0, []))
+
+    def test_an_ai_cannot_turn_it_off_for_its_own_checks(self):
+        self.through(MARKED)
+        state, result, task = self.go(test_untouched.steps(test_untouched.write("tests/new.txt", "x"), lambda tree: confine.switch(self.store, False)))
+        self.assertEqual((state, result["reason"], confine.switch(self.store)), ("BLOCKED", confine.CHANGED, {"write_limit": "on"}))
+        confine.switch(self.store, False); done = Orchestrator(self.store, {}).verify(task)["result"]
+        self.assertEqual((done["validation_passed"], done["validation"][0]["write_limit"]), (True, "off")); self.assertTrue(inbox.pending(self.store)[0]["write_limit_off"])
 
 
 for _name in dir(test_untouched.CleanChecksTests):

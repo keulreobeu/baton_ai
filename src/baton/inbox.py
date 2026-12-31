@@ -115,6 +115,7 @@ def _reason(store, row, group=None):
 
 
 def _describe(store, row):
+    from .orchestrator import left_to_ci_tests
     result, group = row["result"], _group(store, row)
     try:
         files = snapshot(Path(row["worktree"]), base=result.get("base_commit") or "HEAD") if row["worktree"] else {}
@@ -136,6 +137,8 @@ def _describe(store, row):
             # A stopped or changed run keeps older checks; the flag above says whether they count.
             "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")}
                        for check in result.get("validation") or [] if isinstance(check, dict)],
+            "write_limit_off": any(isinstance(check, dict) and check.get("write_limit") == "off" for check in result.get("validation") or []),
+            "left_to_ci": left_to_ci_tests(result.get("validation")),
             "auto_review": {key: review.get(key) for key in ("status", "reason", "reviewer_provider", "fixes", "findings")}
             if isinstance(review, dict) else None,
             "question": open_question(result) and open_question(result)["text"],

@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
 plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
-scope = ["src/baton/confine.py", "src/baton/orchestrator.py", "src/baton/rd.py", "src/baton/git_lifecycle.py", "src/baton/untouched.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/static", "scripts/verify_environment.py", "scripts/suite_groups.py", "tests", "README.md", "docs/guides/how-baton-checks.md", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/confine.py", "src/baton/orchestrator.py", "src/baton/rd.py", "src/baton/git_lifecycle.py", "src/baton/untouched.py", "src/baton/runtime.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/managed_cli.py", "src/baton/cli.py", "src/baton/static", "scripts/verify_environment.py", "scripts/suite_groups.py", "tests", "README.md", "docs/guides/how-baton-checks.md", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
 acs = ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]
 ```
 
@@ -19,6 +19,25 @@ acs = ["CHANGE-CHECK-001-AC-06", "CHANGE-CHECK-001-AC-07"]
 ## Route
 
 Route A, L3. 테스트를 돌리는 자리를 바꾸므로 독립 검토를 받는다.
+
+## PC 시험에서 뜬 창
+
+2026-12-31 15:25(KST)쯤 제한 안에서 `test_lounge_launcher`를 돌리다 사용자 화면에 "파일 열기 - 보안 경고"가 떴다. 시험용 바로가기를 여는 테스트였다. 시험을 멈추고
+이 모듈을 목록에 넣었다. 두 번은 취소되어 실행된 것이 없고, 두 번은 임시 폴더의 시험용 프로그램이 잠깐 돌고 끝났다. 실제 라운지와 바탕 화면은 바뀌지 않았다.
+
+## 독립 검토
+
+`baa416d`를 작성에 참여하지 않은 하위 에이전트(작성자와 같은 Claude 계열)가 검토했다. 첫 판정은 FAIL이었다.
+
+| 지적 | 조치 |
+|---|---|
+| High: 테스트가 V3에 넘기는 목록 파일을 고쳐 실패한 테스트를 뺄 수 있음 | 테스트가 쓸 수 없는 곳에 두고, 실제로 뺀 이름이 목록 안에 있는지 비교 |
+| Medium: 옆 폴더가 원래 쓰기 금지면 제한이 없어도 통과 | BATON이 쓸 수 있는 곳에서만 확인 |
+| Medium: Codex 설정으로 다른 폴더를 임시 폴더로 만들 수 있음 | 임시 폴더를 명령에 직접 적고 안에서 확인 |
+| Medium: 쓸 수 없는 PC에서 실행 횟수를 씀 | 맡기 전에 확인하고, worker는 시작할 때 알림 |
+| Medium: AI가 실행 중에 제한을 끌 수 있음 | 다시 켜고 멈춤. 끈 채로 한 테스트는 승인함에 표시 |
+| Medium: Orca와 이어서 하는 R&D는 AI를 부른 뒤에야 확인 | 부르기 전에 확인 |
+| Low: 시간 초과를 제한 문제로 알림, 현재 폴더의 `codex.exe`, 남는 임시 폴더 | 고침 |
 
 ## 남은 일
 

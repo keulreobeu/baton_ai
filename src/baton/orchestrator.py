@@ -380,6 +380,7 @@ class Orchestrator:
         self.store = store
         self.queue_checks, self.queued = queue_checks, 0.0  # PARALLEL-001: test in turn; the wait is not the Task's time
         self._maintained = 0
+        self.limited = False  # the restriction of the checks was on when an AI started
         if providers is None:
             from .providers import create_providers
             providers = create_providers()
@@ -474,7 +475,9 @@ class Orchestrator:
 
     def _run(self, task_id):
         from . import untouched
+        from .confine import available
         untouched.check_repository(self.store)
+        self.limited = available(self.store)  # a PC that cannot run the checks says so before an AI starts or a try is used
         row = self.store.claim(task_id)
         lease, task = row["lease"], row["task"]
         limit = steps.attempt_limit(task["execution"], row["result"])
@@ -512,8 +515,6 @@ class Orchestrator:
             self.store.update(task_id, lease, "PLANNING", result={"file_record": record})
             before = snapshot(tree); check_scope(task, before)
             untouched.check_files(task, tree, files, before)
-            from .confine import checks as confined_checks
-            with confined_checks(self.store, tree, stop): pass  # a PC that cannot run the checks says so before an AI starts
             packed = pack_context(task, tree, row["result"].get("validation"), keys=True) + earlier_note(self.store, task)
             from . import author_report, knowledge_use
             plain, used, given = packed, None, False
@@ -1011,10 +1012,14 @@ class Orchestrator:
 
     def validate(self, task, tree, stop, *, stage="task_complete", target_base=None):
         """The checks of one Task. A run of a parallel worker waits for its turn; stopped while waiting, it has no result."""
-        from .confine import checks as confined_checks
+        from . import confine
         def run():
-            with confined_checks(self.store, tree, stop) as place:
-                return self._validate(task, tree, stop, place, stage=stage, target_base=target_base)
+            with confine.checks(self.store, tree, stop) as place:
+                if self.limited and not place.command:
+                    confine.switch(self.store, True)  # an AI can start a command too; a person says it again after the run
+                    raise HarnessError(confine.CHANGED)
+                results = self._validate(task, tree, stop, place, stage=stage, target_base=target_base)
+                return results if place.command else [{**check, "write_limit": "off"} for check in results]
         if not self.queue_checks: return run()
         from .parallel import RECORD_SECONDS, checks_turn
         recorded = self.queued
@@ -1100,7 +1105,7 @@ class Orchestrator:
                 internal.append({"argv": [sys.executable, "-X", "utf8", str(tree / "scripts/verify_environment.py"), "--base", target_base],
                                  "acs": [], "official": True})
                 if left:
-                    names = place.scratch / "left-to-ci.txt"; names.write_text("\n".join(sorted(left)), encoding="utf-8")
+                    names = place.notes / "left-to-ci.txt"; names.write_text("\n".join(sorted(left)), encoding="utf-8")
                     internal[-1]["argv"] += ["--left-to-ci", str(names)]
             else:
                 here = [i for i in local_plan["selected_ids"] if i not in left]
@@ -1248,7 +1253,7 @@ class Orchestrator:
                 suite = official_suite(summary)
                 valid = (summary is not None and summary.get("status") == "PASS"
                          # Tests left to the CI make the run no evidence for the whole suite, which the CI then gives.
-                         and (summary.get("verified_evidence_eligible") is True or type(summary.get("left_to_ci")) is int and 0 < summary["left_to_ci"] <= len(left))
+                         and (summary.get("verified_evidence_eligible") is True or bool(summary.get("left_to_ci")) and isinstance(summary["left_to_ci"], list) and all(isinstance(i, str) and i in left for i in summary["left_to_ci"]))
                          and type(summary.get("tests_run")) is int and summary["tests_run"] > 0
                          and all(type(summary.get(k)) is int and summary[k] == 0
                                  for k in ("failures", "errors", "skipped", "expected_failures"))
@@ -1576,12 +1581,14 @@ class Orchestrator:
         try:
             self.run(task_id)
         except HarnessError as exc:
-            if str(exc) not in NOT_NOW | {"git_settings_changed", "dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
+            if str(exc) not in NOT_NOW | {"git_settings_changed", "checks_confinement_unavailable", "dependency_not_merged", "task_not_ready", "external_assignment_active", "external_assignment_owned_elsewhere"}: raise
 
     def worker(self, *, once=False, poll_seconds=2):
         from .group_run import advance, due
         from .quota_wait import postponed, resume_due, still_valid
         from .rd import Experiments, run_ready
+        from .confine import available
+        available(self.store)  # a worker that can check nothing says so at once
         experiments = Experiments(self.store)
         while True:
             self.maintain()
