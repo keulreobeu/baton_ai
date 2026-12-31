@@ -66,7 +66,11 @@ class ReleaseTests(unittest.TestCase):
         def run(*arguments):
             return subprocess.run([sys.executable, "-B", *arguments], cwd=self.root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
         names = [f"baton.{path.stem}" for path in sorted((self.root / "baton").glob("*.py")) if not path.stem.startswith("__")]
-        loaded = run("-c", f"import importlib\nfor name in {names!r}: importlib.import_module(name)")
+        loaded = run("-c", f"""import importlib
+for name in {names!r}:
+    try: importlib.import_module(name)
+    except ModuleNotFoundError as error:
+        if error.name.split(".")[0] != "cryptography": raise  # the optional credentials extra""")
         self.assertEqual(loaded.returncode, 0, loaded.stderr)
         shown = run("-m", "baton", "--help")
         self.assertEqual(shown.returncode, 0, shown.stderr)
