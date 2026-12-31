@@ -32,7 +32,7 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 0 4px 0 0; accent-c
 .roles li { padding: 4px 0; border-top: 1px solid #edf1ee; }
 .projects li:first-child, .browse li:first-child, .requests li:first-child, .roles li:first-child { border-top: 0; }
 .projects .name { font-weight: 700; }
-.projects .path { flex: 1; color: var(--muted); font-size: 13px; }
+.projects .path { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
 .project-id { color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
 .state { display: inline-block; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .host .state.logged_in { border-color: #c5ddce; background: var(--green-pale); color: var(--green-dark); }
@@ -40,6 +40,8 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 0 4px 0 0; accent-c
 .outcome.installed, .outcome.unchanged { color: var(--green-dark); }
 .outcome.failed, .outcome.conflict, .readonly { color: var(--red); }
 .muted { color: var(--muted); font-size: 13px; }
+.notice-line { margin: 0 0 8px; color: var(--green-dark); font-size: 14px; font-weight: 700; }
+.notice-line:empty { display: none; }
 .confirm { margin-top: 12px; padding: 13px 16px; border: 1px solid #f0c9c3; border-radius: 10px; }
 .settings { margin: 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); font-size: 13px; white-space: pre-wrap; }
 .settings:empty { display: none; }

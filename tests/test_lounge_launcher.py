@@ -2389,6 +2389,33 @@ class PrivateHomeTests(unittest.TestCase):
         self.assertNotEqual(os.path.normcase(captured["cwd"]), os.path.normcase(str(work)))
 
 
+class HiddenConsoleTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "console windows exist only on Windows")
+    def test_commands_of_the_server_open_no_window(self):
+        """A program the server starts without any flag must not show a console window."""
+        captured = {}
+
+        class Popen:
+            def __init__(self, argv, **options):
+                captured.update(options, argv=argv)
+
+            def wait(self):
+                return 0
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch("subprocess.Popen", Popen):
+                launcher.ProcessStarter(BASE_PYTHON).start(LoungePaths(Path(folder)))
+            command = ("import ctypes; w = ctypes.WinDLL('kernel32').GetConsoleWindow; w.restype = ctypes.c_void_p; "
+                       "print(int(bool(ctypes.WinDLL('user32').IsWindowVisible(ctypes.c_void_p(w())))))")
+            server = ("import subprocess, sys; out = subprocess.run([sys.argv[1], '-c', sys.argv[2]], capture_output=True).stdout; "
+                      "open(sys.argv[3], 'wb').write(out)")
+            answer = Path(folder) / "answer"
+            subprocess.run([captured["argv"][0], "-c", server, BASE_PYTHON, command, str(answer)], timeout=60, check=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=captured["creationflags"] & ~0x01000000)
+            self.assertEqual(answer.read_text().strip(), "0")
+        self.assertEqual(Path(captured["argv"][0]).name.lower(), "python.exe")
+
+
 class RelativeHomeProcessTests(RealProcessCase):
     def test_relative_home_real_launcher_and_server_share_one_home(self):
         self.env["BATON_HOME"] = self.home.name  # relative to the launcher's working directory (tmp)

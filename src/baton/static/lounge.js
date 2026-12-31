@@ -95,7 +95,7 @@
   };
   const PROTECTED_TEXT = ["current-name", "current-path", "browse-path", "message", "detail-title", "detail-meta",
     "detail-settings", "reconnect-confirm-text", "setup-title", "setup-meta", "policy-source", "routing-source",
-    "routing-next", "routing-preview-result", "conflict-text", "ai-preview-text", "ai-result"];
+    "routing-next", "routing-preview-result", "register-result", "conflict-text", "ai-preview-text", "ai-result"];
   const PROTECTED_LISTS = ["projects", "browse-list", "detail-requests", "providers", "policy-fields", "routing-roles",
     "routing-provider", "routing-preset", "preview-author", "conflict-list", "install-plans", "ai-host", "ai-purpose",
     "policy-candidates"];
@@ -222,6 +222,8 @@
     const list = $("projects");
     list.replaceChildren();
     $("empty").hidden = data.projects.length !== 0;
+    const total = data.projects.filter((p) => p.state !== "archived").length;
+    $("projects-title").textContent = "등록한 프로젝트" + (total ? " " + total + "개" : "");
     for (const project of data.projects) {
       const row = item("li");
       row.dataset.projectId = project.project_id;
@@ -786,7 +788,7 @@
   function beginReconnect(project) {
     cancelReconnect();
     const path = $("register-path").value.trim();
-    if (!path) { say("새 경로를 등록 칸에 입력한 뒤 다시 연결을 누르세요."); return; }
+    if (!path) { say("새 경로를 작업 폴더 경로에 입력한 뒤 다시 연결을 누르세요."); return; }
     pendingReconnect = { project, path };
     return reconnectProject(pendingReconnect, false);
   }
@@ -826,19 +828,22 @@
     }
   }
 
+  // Said beside the box, because the page message is out of sight there.
+  function registered(text) { $("register-result").textContent = text; }
+
   // The Windows folder window; the list in the page is only for a computer that cannot show it.
   async function chooseFolder() {
     $("browse-open").disabled = true;
-    say("폴더 선택 창을 열었습니다. 보이지 않으면 작업 표시줄을 확인하세요.");
+    registered("폴더 선택 창을 열었습니다. 보이지 않으면 작업 표시줄을 확인하세요.");
     const result = await call("POST", "/api/folder", {});
     $("browse-open").disabled = false;
     if (stopped || result.code === "network") return;
-    if (result.code === "folder_window_unavailable") { say("폴더 선택 창을 열 수 없어 목록으로 보여 줍니다."); return browseTo(""); }
-    if (!result.ok) { say(MESSAGES[result.code] || "폴더를 고르지 못했습니다."); return; }
-    if (!result.data.path) { say("폴더를 고르지 않았습니다."); return; }
+    if (result.code === "folder_window_unavailable") { registered("폴더 선택 창을 열 수 없어 목록으로 보여 줍니다."); return browseTo(""); }
+    if (!result.ok) { registered(MESSAGES[result.code] || "폴더를 고르지 못했습니다."); return; }
+    if (!result.data.path) { registered("폴더를 고르지 않았습니다."); return; }
     cancelReconnect();
     $("register-path").value = result.data.path;
-    say("폴더를 골랐습니다. 등록을 누르면 프로젝트로 등록합니다.");
+    registered("폴더를 골랐습니다. 추가를 누르면 프로젝트로 등록합니다.");
   }
 
   async function browseTo(path) {
@@ -870,16 +875,25 @@
     $("register-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       cancelReconnect();
-      const result = await api("POST", "/api/projects", { path: $("register-path").value.trim() });
-      if (!result) return;
-      if (result.status === "reconnect_suggested") say("이미 등록된 프로젝트가 옮겨진 것 같습니다. 목록에서 다시 연결하세요.");
-      else if (result.status === "identity_unknown") say("폴더 식별 정보를 읽을 수 없어 기존 항목과 합치지 않았습니다.");
-      else say("등록했습니다.");
+      registered("");
+      const path = $("register-path").value.trim();
+      if (!path) { registered("추가할 폴더를 고르거나 경로를 입력하세요."); return; }
+      const answer = await call("POST", "/api/projects", { path });
+      if (stopped) return;
+      if (!answer.ok) { if (answer.code !== "network") registered(MESSAGES[answer.code] || "프로젝트를 추가하지 못했습니다."); return; }
+      const status = answer.data.status;
+      if (status === "reconnect_suggested") registered("이미 등록된 프로젝트가 옮겨진 것 같습니다. 목록에서 다시 연결하세요.");
+      else if (status === "identity_unknown") registered("폴더 식별 정보를 읽을 수 없어 기존 항목과 합치지 않았습니다.");
+      else {
+        // An added folder leaves the box empty for the next one; the cases above still need the path.
+        if ($("register-path").value.trim() === path) $("register-path").value = "";
+        registered(status === "existing" ? "이미 등록된 프로젝트입니다." : "추가했습니다. 다른 폴더도 이어서 추가할 수 있습니다.");
+      }
       await refresh();
     });
     $("default-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (await api("POST", "/api/settings", { default_folder: $("default-folder").value.trim() })) say("기본 작업 폴더를 저장했습니다.");
+      if (await api("POST", "/api/settings", { default_folder: $("default-folder").value.trim() })) registered("폴더 찾아보기를 시작할 위치를 저장했습니다.");
     });
     $("browse-open").addEventListener("click", chooseFolder);
     $("reconnect-confirm-yes").addEventListener("click", () => {
