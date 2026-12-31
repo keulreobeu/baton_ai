@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import dashboard, group, inbox, rd
+from . import dashboard, group, inbox, lounge_home, rd
 from .contracts import HarnessError, identifier
 from .isolation import process_alive
 from .lounge_folder import pick_folder
@@ -95,8 +95,10 @@ class LoungeWork:
             tasks = store.tasks()
             experiments = rd.Experiments(store)
             trials = [experiments.get(name) for name in experiments.names()]
-            return {**row, "record": "ok", "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)) + len(group.pending(store)),
-                    "running": sum(is_running(row) for row in [store.get(item["id"]) for item in tasks] + trials),
+            rows = [store.get(item["id"]) for item in tasks]
+            return {**row, "record": "ok", "notices": lounge_home.notices(store), "waits": lounge_home.waits(rows, trials),
+                    "decisions": len(inbox.waiting(store)) + len(rd.pending(experiments)) + len(group.pending(store)),
+                    "running": sum(is_running(row) for row in rows + trials),
                     "queued": sum(item["state"] == "READY" for item in tasks),
                     "worker": lock_held(root, "worker", "parallel")}
         except Exception:  # one unreadable project must not hide the others
@@ -105,7 +107,11 @@ class LoungeWork:
     def overview(self) -> dict:
         rows = [self._summary(project) for project in self.registry.list() if project["state"] != ARCHIVED]
         rows.sort(key=lambda row: -(row["decisions"] or 0))  # stable: the rest keeps its order
-        return {"projects": rows, "by": self.registry.answer_name()}
+        named = [({"project_id": row["project_id"], "project": row["name"]}, row.pop("notices", []), row.pop("waits", [])) for row in rows]
+        quota = lounge_home.quota(self.registry.path.parent.parent)
+        due = [{**name, **item} for name, _, waits in named for item in waits] + quota["items"]
+        return {"projects": rows, "by": self.registry.answer_name(), "quota": quota["state"], "schedule": sorted(due, key=lambda item: item["at"]),
+                "notices": lounge_home.latest([{**name, **item} for item in notices] for name, notices, _ in named)}
 
     # --- AC-03 --------------------------------------------------------------------------
     def report(self, project_id) -> dict:

@@ -23,7 +23,7 @@
     <button type="button" id="menu-home">홈</button>
     <button type="button" id="menu-report">보고함</button>
     <button type="button" id="menu-tasks">작업 맡기기</button>
-    <button type="button" id="menu-session">새 세션</button>
+    <button type="button" id="menu-session">새 대화</button>
     <button type="button" id="menu-settings">설정</button>
     <button type="button" id="menu-keys">키 관리</button>
   </nav>
@@ -36,11 +36,45 @@
   <section id="app" hidden>
     <p id="message" class="message" role="status"></p>
     <div id="view-home" hidden>
-      <p class="eyebrow">BATON · PROJECTS</p>
+      <p class="eyebrow">BATON · HOME</p>
       <h1 id="home-title">홈</h1>
-      <div id="home-projects" class="cards"></div>
-      <p id="home-empty" class="muted" hidden>연결한 프로젝트가 없습니다. 설정에서 기존 Git 작업 폴더를 등록하세요.</p>
-      <div class="row"><button type="button" id="home-refresh">새로 고침</button><button type="button" id="home-connect">프로젝트 연결</button></div>
+      <div class="tiles" aria-label="바로 하기">
+        <button type="button" id="go-session"><b>새 대화</b><span>프로젝트 폴더에서 AI와 대화를 엽니다</span></button>
+        <button type="button" id="go-tasks"><b>작업 맡기기</b><span>목표를 적어 대기열에 올립니다</span></button>
+        <button type="button" id="go-report"><b>보고함</b><span>멈춘 작업과 승인할 일을 봅니다</span></button>
+        <button type="button" id="go-settings"><b>프로젝트 설정</b><span>정책, 모델, AI 연결을 바꿉니다</span></button>
+        <button type="button" id="go-connect"><b>프로젝트 연결</b><span>작업 폴더를 새로 등록합니다</span></button>
+        <button type="button" id="go-keys"><b>키 관리</b><span>API 키를 저장하고 정리합니다</span></button>
+      </div>
+      <div class="glance">
+        <div>
+        <section class="panel" aria-labelledby="notices-heading">
+          <p class="eyebrow">NOTICES</p>
+          <h2 id="notices-heading">최신 알림</h2>
+          <ul id="home-notices" class="feed"></ul>
+          <p id="home-notices-empty" class="muted" hidden>아직 알림이 없습니다. 맡긴 작업이 끝나거나 멈추면 여기에 나옵니다.</p>
+        </section>
+        <h2>프로젝트</h2>
+        <div id="home-projects" class="cards"></div>
+        <p id="home-empty" class="muted" hidden>연결한 프로젝트가 없습니다. 위의 프로젝트 연결에서 기존 Git 작업 폴더를 등록하세요.</p>
+        </div>
+        <div>
+          <section class="panel" aria-labelledby="schedule-heading">
+            <p class="eyebrow">SCHEDULE</p>
+            <h2 id="schedule-heading">스케줄</h2>
+            <ul id="home-schedule" class="feed"></ul>
+            <p id="home-schedule-empty" class="muted" hidden>예정된 일이 없습니다.</p>
+            <p id="home-quota" class="muted"></p>
+          </section>
+          <section class="panel" aria-labelledby="ai-heading">
+            <p class="eyebrow">AI</p>
+            <h2 id="ai-heading">AI 연결</h2>
+            <ul id="home-ai" class="feed"></ul>
+            <div class="row"><button type="button" id="home-ai-settings">설정에서 확인</button></div>
+          </section>
+        </div>
+      </div>
+      <div class="row"><button type="button" id="home-refresh">새로 고침</button></div>
     </div>
     <div id="view-report" hidden>
       <p class="eyebrow">BATON · REPORTS</p>
@@ -100,8 +134,8 @@
       </div>
     </div>
     <div id="view-session" hidden>
-      <p class="eyebrow">BATON · NEW SESSION</p>
-      <h1>새 세션</h1>
+      <p class="eyebrow">BATON · NEW CHAT</p>
+      <h1>새 대화</h1>
       <div class="panel">
         <p id="session-about"></p>
         <div class="fields">
@@ -237,6 +271,7 @@
 <script src="/static/lounge.js"></script>
 <script src="/static/words.js"></script>
 <script src="/static/lounge-work.js"></script>
+<script src="/static/lounge-home.js"></script>
 <script src="/static/lounge-session.js"></script>
 <script src="/static/lounge-tasks.js"></script>
 <script src="/static/lounge-summary.js"></script>

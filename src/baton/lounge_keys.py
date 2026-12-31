@@ -1,7 +1,7 @@
 """The key page beside the lounge: a server process of its own, shown in the same browser tab.
 
-The lounge only starts the process and learns its address. It never imports the vault, serves a key
-path or sees a key (ADR D1). The process ends with the lounge, or after a while without a request.
+The lounge page asks for it as soon as it opens, so that the two start and end together. The lounge
+only learns its address: it never imports the vault, serves a key path or sees a key (ADR D1).
 ``main`` is that process.
 """
 import json
@@ -9,11 +9,9 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 START_SECONDS = 20
-IDLE_SECONDS = 30 * 60
 _RUN = "import sys; sys.path.insert(0, sys.argv.pop(1)); from baton.lounge_keys import main; sys.exit(main(sys.argv[1:]))"
 
 
@@ -70,25 +68,9 @@ class KeyPage:
         process.stdout.close()
 
 
-def serve(server, lifeline, idle=IDLE_SECONDS, step=1.0) -> None:
-    """Serve until ``lifeline`` returns or no request came for ``idle`` seconds."""
-    last = [time.monotonic()]
-    accept = server.process_request
-
-    def process_request(request, address):
-        last[0] = time.monotonic()
-        accept(request, address)
-
-    server.process_request = process_request
-    ended = threading.Event()
-    threading.Thread(target=lambda: (lifeline(), ended.set()), daemon=True).start()
-
-    def watch():
-        while not ended.wait(step) and time.monotonic() - last[0] < idle:
-            pass
-        server.shutdown()
-
-    threading.Thread(target=watch, daemon=True).start()
+def serve(server, lifeline) -> None:
+    """Serve until ``lifeline`` returns."""
+    threading.Thread(target=lambda: (lifeline(), server.shutdown()), daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.2)
     finally:

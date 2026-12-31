@@ -1,5 +1,5 @@
 "use strict";
-// The menu, the home page and the report box (LOUNGE-WORK-001 AC-01 to AC-03).
+// The menu and the report box (LOUNGE-WORK-001 AC-01, AC-03). The home page is in lounge-home.js.
 // Every value comes from the server and goes in as text; an unread value is shown as unknown, never as 0.
 (function () {
   const lounge = window.batonLounge;
@@ -26,7 +26,6 @@
 
   const word = (kind, value) => (value === null || value === undefined ? "알 수 없음" : words[kind][value] || String(value));
   const reason = (code) => lounge.MESSAGES[code] || words.reason[code] || "요청을 처리하지 못했습니다. (" + code + ")";
-  const count = (value) => (typeof value === "number" ? value + "건" : "알 수 없음");
   const when = (seconds) => (seconds ? ", " + new Date(seconds * 1000).toLocaleString("ko-KR") + " 재개 예정" : "");
   const base = (project) => "/api/projects/" + encodeURIComponent(project.project_id);
 
@@ -46,51 +45,6 @@
     }
     say("");
     if (opened[view]) await opened[view]();
-  }
-
-  // --- AC-02 home ---------------------------------------------------------------------------
-  function counts(pairs) {
-    const list = item("dl", "counts");
-    for (const [name, value] of pairs) {
-      const pair = item("div");
-      pair.append(item("dt", "", name), item("dd", "", value));
-      list.append(pair);
-    }
-    return list;
-  }
-
-  function homeCard(row) {
-    const card = item("article", "card" + (row.decisions ? " waiting" : ""));
-    card.append(item("h2", "", row.name), item("p", "muted", row.path));
-    if (row.record === "none") card.append(item("p", "", "기록 없음: BATON으로 맡긴 작업이 아직 없습니다."));
-    else if (row.record === "unreadable") card.append(item("p", "readonly", "작업 기록을 읽지 못해 상태를 알 수 없습니다."));
-    else if (row.record === "inactive") card.append(item("p", "readonly", (lounge.STATE_LABELS[row.state] || row.state) + ": 설정에서 다시 연결하세요."));
-    else {
-      card.append(counts([["결정할 일", count(row.decisions)], ["실행 중", count(row.running)], ["실행 대기", count(row.queued)],
-        ["동시 실행 창", row.worker ? "켜짐" : "꺼짐"]]));
-    }
-    if (row.record !== "inactive") {
-      const go = button(row.decisions ? "보고 " + row.decisions + "건 보기" : "열기", async () => {
-        const picked = await lounge.select(row.project_id);
-        // Never the box of the project that was open before.
-        if (picked && current && current.project_id === row.project_id) await show("report");
-      }, row.decisions ? "primary" : "");
-      card.append(go);
-    }
-    return card;
-  }
-
-  async function loadHome() {
-    const result = await call("GET", "/api/overview");
-    if (lounge.stopped() || !result.ok) { if (!result.ok && result.code !== "network") say(reason(result.code)); return; }
-    const rows = result.data.projects;
-    const known = rows.filter((row) => typeof row.decisions === "number");
-    const total = known.reduce((sum, row) => sum + row.decisions, 0);
-    const unread = rows.filter((row) => row.record === "unreadable").length;
-    $("home-title").textContent = (total ? "결정할 일이 " + total + "건 있습니다" : "결정할 일이 없습니다")
-      + (unread ? " (읽지 못한 프로젝트 " + unread + "개 제외)" : "");
-    $("home-projects").replaceChildren(...rows.map(homeCard));
-    $("home-empty").hidden = rows.length !== 0;
   }
 
   // --- AC-03 report box ---------------------------------------------------------------------
@@ -234,16 +188,15 @@
   }
 
   // --- start --------------------------------------------------------------------------------
-  opened.home = loadHome;
   opened.report = loadReport;
   for (const name of VIEWS) $("menu-" + name).addEventListener("click", () => show(name));
-  $("menu-keys").addEventListener("click", async () => {
+  // The key page starts with the lounge; asking again gives the same page or a new one when it ended.
+  async function openKeys() {
     say("키 관리를 여는 중입니다.");
     const page = await lounge.api("POST", "/api/keys", {});
     if (page) window.location.assign(page.url);
-  });
-  $("home-refresh").addEventListener("click", loadHome);
-  $("home-connect").addEventListener("click", () => show("settings"));
+  }
+  $("menu-keys").addEventListener("click", openKeys);
   $("report-refresh").addEventListener("click", () => { armed = null; return loadReport(); });
   $("name-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -256,6 +209,7 @@
     projects = data.projects;
     current = projects.find((p) => p.project_id === data.settings.last_selected && p.state === "active") || null;
     if (shown === null) { $("menu").hidden = false;
+      call("POST", "/api/keys", {});  // a failure is told when the page is opened
       const asked = (window.location.hash || "").slice(1);  // the menu of the key page leads to one view
       if (asked) window.history.replaceState(null, "", "/");
       await show(VIEWS.includes(asked) ? asked : projects.length ? "home" : "settings");
@@ -267,8 +221,6 @@
     armed = null;
     $("menu").hidden = true;
     clearReport("");
-    $("home-title").textContent = "";
-    $("home-projects").replaceChildren();
     $("answer-name").value = "";
   });
   // An unattended page stops asking, so that the session still ends after its idle time.
@@ -276,8 +228,8 @@
   for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, () => { touched = Date.now(); });
   setInterval(() => {
     if (lounge.stopped() || document.hidden || armed || Date.now() - touched > 10 * 60000) return;
-    if (shown === "home") loadHome(); else if (shown === "report") loadReport(true);
+    if (shown === "home") opened.home(); else if (shown === "report") loadReport(true);
   }, 15000);
 
-  Object.assign(lounge, { VIEWS, opened, show, facts, reason, base, extras, current: () => current, reload: () => (shown ? opened[shown]?.() : null) });
+  Object.assign(lounge, { VIEWS, opened, show, openKeys, facts, reason, base, extras, current: () => current, reload: () => (shown ? opened[shown]?.() : null) });
 })();

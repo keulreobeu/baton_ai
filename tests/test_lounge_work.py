@@ -11,17 +11,19 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from baton import inbox, lounge_folder, lounge_keys
+from baton import inbox, lounge_folder, lounge_home, lounge_keys
 from baton.lounge_projects import ProjectError, Registry
 from baton.lounge_server import classify
 from baton.lounge_session import READ, WRITE
 from baton.lounge_setup import SetupError
 from baton.lounge_work import STATE_DIR, LoungeWork, is_running
 from baton.managed import ManagedStore
+from baton.quota_window import QuotaWindow
 from baton.runtime import execution_lock, lock_held
 from tests import test_group
 
@@ -81,6 +83,40 @@ class OverviewTests(WorkCase):
                          [("바쁜 프로젝트", "ok", 1, 0, 1, False), ("빈 프로젝트", "none", None, None, None, None)])
         self.assertFalse((empty / ".local_runtime").exists())
 
+    def test_the_home_page_reads_notices_and_due_times_from_the_records(self):
+        first, first_id = self.project("first")
+        second, _ = self.project("second")
+        store = self.task(first, "T1", "BLOCKED", reason="validation_failed")
+        self.task(first, "T2", "WAITING_FOR_PROVIDER", quota_wait={"status": "waiting", "resume_at": 2e9, "first_stopped_at": 2e9})
+        other = self.task(second, "T3", "COMPLETED")
+        with store.tx() as c:
+            store.event(c, "T1", "PAUSED", {"reason": "checkpoint"})
+            store.event(c, "T1", "BLOCKED", {"reason": "validation_failed"})
+            store.event(c, "T1", "PLANNING")
+        with other.tx() as c:
+            other.event(c, "T3", "COMPLETED", {"reviewer": "me"})
+        seen = self.work.overview()
+        self.assertEqual([(n["project"], n["name"], n["state"], n["reason"], n["open"]) for n in seen["notices"]],
+                         [("first", "T1", None, "validation_failed", True), ("second", "T3", "COMPLETED", None, False),
+                          ("first", "T1", "PAUSED", "checkpoint", False)])
+        self.assertTrue(all(n["at"] for n in seen["notices"]))
+        self.assertEqual(seen["schedule"], [{"project_id": first_id, "project": "first", "kind": "resume", "name": "T2", "at": 2e9}])
+        self.assertEqual(seen["quota"], "off")
+        self.assertFalse((self.tmp / "quota_window.sqlite3").exists())
+        self.assertNotIn("notices", seen["projects"][0])
+
+    def test_the_daily_quota_times_are_the_next_ones(self):
+        now = datetime(2026, 12, 31, 0, 0, tzinfo=timezone.utc)  # 09:00 in Korea, between the two times
+        window = QuotaWindow(self.tmp / "home", clock=lambda: now, env={})
+        self.assertEqual(lounge_home.quota(self.tmp, window), {"state": "off", "items": []})
+        window.configure(enabled=True)
+        found = lounge_home.quota(self.tmp, window)
+        self.assertEqual(found["state"], "trial")
+        self.assertEqual([(datetime.fromtimestamp(i["at"], timezone.utc).isoformat(), i["today"]) for i in found["items"]],
+                         [("2026-12-31T22:00:00+00:00", {"claude": "MISSING", "codex": "MISSING"}), ("2026-12-31T03:05:00+00:00", {})])
+        window.config_path.write_text("[]", encoding="utf-8")
+        self.assertEqual(lounge_home.quota(self.tmp, window)["state"], "unreadable")
+
     def test_one_unreadable_record_does_not_hide_the_others(self):
         broken, _ = self.project("broken")
         good, _ = self.project("good")
@@ -134,7 +170,11 @@ const reply = (status, data) => ({ok: status === 200, status, json: async () => 
 const entry = {task: "T1", state: "BLOCKED", reason: "author_question", objective: "o", question: "q", attempt: 1, max_attempts: 2, changed_files: null,
   answers: {answer: "글로 답"}, unavailable: {}, token: "t"};
 const report = {record: "ok", by: "me", pending: [entry], pending_experiments: [], tasks: [], groups: [], tasks_hidden: 0};
-let respond = async (path, opts) => path === "/api/projects" ? reply(200, {projects: rows, settings}) : path === "/api/overview" ? reply(200, {projects: rows})
+const now = Date.now() / 1000, home = {projects: rows, quota: "off",
+  notices: [{project_id: "B", project: "B", kind: "task", name: "T9", state: null, reason: "author_question", at: now - 300, open: true},
+    {project_id: "A", project: "A", kind: "group", name: "G1", state: "COMPLETED", reason: null, at: now - 7200, open: false}],
+  schedule: [{project_id: "A", project: "A", kind: "resume", name: "T3", at: now + 60}, {kind: "quota", at: now + 90000, providers: ["codex"], today: {codex: "SENT"}}]};
+let respond = async (path, opts) => path === "/api/projects" ? reply(200, {projects: rows, settings}) : path === "/api/overview" ? reply(200, home)
   : path.endsWith("/report") ? reply(200, report) : reply(404, {error: "x"});
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
 const all = node => [node, ...(node.children || []).flatMap(all)];
@@ -143,7 +183,7 @@ const context = vm.createContext({window: {location: {search: ""}}, URLSearchPar
   document: {getElementById: id => nodes[id], createElement: () => new Element(), addEventListener() {}},
   sessionStorage: {getItem: () => "proof", removeItem() {}},
   fetch: async (path, opts) => { requests.push(path); return respond(path, opts); }});
-for (const name of ["lounge.js", "words.js", "lounge-work.js"]) vm.runInContext(read(name), context);
+for (const name of ["lounge.js", "words.js", "lounge-work.js", "lounge-home.js"]) vm.runInContext(read(name), context);
 """
 
     def page(self, script):
@@ -164,6 +204,28 @@ const field = all(nodes["report-items"]).find(e => e.maxLength === 2000);
 field.value = "쓰던 답";
 release(); await flush();
 assert.ok(all(nodes["report-items"]).includes(field));
+""")
+
+    def test_the_home_page_shows_notices_and_what_is_due_and_leads_to_them(self):
+        self.page(r"""
+rows[1].queued = 2;
+const said = id => all(nodes[id]).map(e => e.textContent).filter(Boolean).join(" | ");
+await nodes["menu-home"].fire("click"); await flush();
+assert.ok(said("home-notices").includes("B | T9: 작성 AI가 질문했습니다 | 5분 전 | 결정하기"));
+assert.ok(said("home-notices").includes("G1 (묶음): 완료 | 2시간 전 | 보기"));
+assert.ok(said("home-schedule").includes("A의 T3: 한도가 풀리면 이어서 실행"));
+assert.ok(said("home-schedule").includes("구독 한도 시간 맞추기 (Codex), 오늘 결과: Codex 보냄"));
+assert.ok(said("home-schedule").includes("B: 기다리는 작업 2건, 동시 실행 창이 꺼져 있음"));
+assert.ok(nodes["home-quota"].textContent.includes("꺼져 있습니다"));
+const before = respond;
+respond = (path, opts) => path === "/api/select" ? (settings.last_selected = "B", reply(200, {})) : before(path, opts);
+await find("home-notices", "결정하기").fire("click"); await flush();
+assert.equal(nodes["view-report"].hidden, false);
+assert.ok(requests.some(p => p.includes("/B/report")));
+assert.ok(!requests.some(p => p.includes("/A/report")));
+await nodes["go-session"].fire("click"); await flush();
+assert.equal(nodes["view-session"].hidden, false);
+assert.equal(requests.filter(p => p === "/api/keys").length, 1);  // started once, with the page
 """)
 
     def test_a_project_that_cannot_be_selected_does_not_open_another_ones_report(self):
@@ -286,15 +348,13 @@ class ReportTests(WorkCase):
             self.assertEqual(lounge_keys.main(["http://x"]), 2)
         self.assertEqual(json.loads(output.getvalue()), {"error": "credentials_extra_required"})
 
-    def test_the_key_page_stops_by_its_lifeline_or_when_unused(self):
+    def test_the_key_page_stops_by_its_lifeline(self):
         class Handler(BaseHTTPRequestHandler):
             pass
-        for lifeline, idle in ((lambda: None, 60), (threading.Event().wait, 0.05)):
-            server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            thread = threading.Thread(target=lounge_keys.serve, args=(server, lifeline, idle, 0.01), daemon=True)
-            thread.start()
-            thread.join(10)
-            self.assertFalse(thread.is_alive())
+        thread = threading.Thread(target=lounge_keys.serve, args=(ThreadingHTTPServer(("127.0.0.1", 0), Handler), lambda: None), daemon=True)
+        thread.start()
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
 
     def test_the_folder_window_starts_at_the_default_folder(self):
         starts = []

@@ -1,6 +1,6 @@
 /* The look comes from credentials.css, as on the key page; this file adds what only the lounge has. */
 body, .panel, .card { overflow-wrap: anywhere; word-break: keep-all; }
-.top + .shell { padding-top: 12px; }
+.top:not([hidden]) + .shell { padding-top: 16px; }
 .current { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .current-name { font-weight: 700; }
 .current-path { color: var(--muted); font-size: 12px; }
@@ -57,4 +57,21 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 0 4px 0 0; accent-c
 .counts dt { color: var(--muted); font-size: 12px; }
 .counts dd { margin: 0; font-weight: 700; }
 .facts { margin: 6px 0 10px; padding-left: 20px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; margin-bottom: 18px; }
+.tiles button { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; border-radius: 12px; text-align: left; }
+.tiles b { color: var(--green); font-size: 15px; }
+.tiles span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.glance > div { min-width: 0; }
+.glance { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 18px; }
+.feed { margin: 0; padding: 0; list-style: none; }
+.feed li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #edf1ee; font-size: 14px; }
+.feed li:first-child { border-top: 0; }
+.feed .what { flex: 1; min-width: 0; }
+.feed .project { display: block; color: var(--muted); font-size: 12px; font-weight: 700; }
+.feed .open .project { color: var(--green); }
+.feed .at { flex: none; width: 84px; font-size: 13px; font-weight: 700; }
+.feed .muted { flex: none; }
+.feed button { flex: none; min-height: 34px; padding: 5px 11px; font-size: 13px; }
+.card h3 { margin: 0 0 4px; }
+@media (max-width: 760px) { .glance { grid-template-columns: minmax(0, 1fr); gap: 0; } .feed li { flex-wrap: wrap; } .feed .what { flex-basis: 60%; } }
 [hidden] { display: none !important; }
