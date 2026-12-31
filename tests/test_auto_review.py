@@ -187,7 +187,8 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                 if not request.review and self.writes == 2: bad.write_text("raise SystemExit(1)\n", encoding="utf-8")
                 elif not request.review: bad.unlink(missing_ok=True)
                 return result
-        _, result, _ = self.go(claude=BreaksOnce("claude", self.log), codex=self.scripted("codex", *[CHANGES] * 5))
+        # With a level: this sample test (tests/git_sites.py) also reaches what a retry with a level asks Git.
+        _, result, _ = self.go(self.body(("claude", "codex"), assurance="standard"), claude=BreaksOnce("claude", self.log), codex=self.scripted("codex", *[CHANGES] * 5))
         self.assertIn("empty input is not handled", self.log[3]["context"])
         self.assertEqual((result["auto_review"]["status"], result["auto_review"]["fixes"]), ("unresolved", 2))
         self.assertEqual(sum(role == "review" for _, role in self.roles()), 3)
