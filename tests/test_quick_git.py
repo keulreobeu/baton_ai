@@ -270,6 +270,14 @@ class QuickGitTests(unittest.TestCase):
         with patch.object(quick_git, "restat", side_effect=OSError), self.assertRaises(OSError): quick_git.write(root, (*words, str(here), "HEAD"))
         self.assertFalse(here.exists() or (root / ".git/worktrees/n").exists())
 
+    def test_an_ignored_secret_is_neither_opened_nor_copied(self):
+        root = self.repository("r", write(".gitignore", b".env\n")); write(".env", b"S=1")(root); edit(root); opened, real = [], open
+        look = lambda name, *a, **k: opened.append(Path(name).name) or real(name, *a, **k)
+        with patch("builtins.open", look), patch("io.open", look):  # `Path.read_bytes` uses the second one
+            for words in (QUESTIONS[0], ("ls-files", "--others", "-z")): quick_git.answer(root, words)
+            for name in ("one", "two"): quick_git.write(root, ("worktree", "add", "--detach", str(self.temp / name), "HEAD")); self.assertFalse((self.temp / name / ".env").exists())
+        self.assertTrue({"a.txt", "index"} <= set(opened)); self.assertNotIn(".env", opened)
+
     def test_settings_of_the_checkout_itself_do_not_count(self):
         root = self.repository("r", nothing, "true"); git(root, "config", "extensions.worktreeConfig", "true"); git(root, "config", "--worktree", "core.autocrlf", "true"); home = self.temp / "home"; home.mkdir(); before = os.getcwd()
         with patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home), quick_git.FLAG: "1"}), patch.dict(quick_git._outside, clear=True), patch.object(subprocess, "run", quick_git.real_run):
