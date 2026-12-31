@@ -916,7 +916,7 @@
   }
 
   // What the other pages of the lounge share: one session, one way to call, one way to stop.
-  window.batonLounge = { call, api, say, item, button, select, shortId, MESSAGES, STATE_LABELS, AI_ERRORS,
+  window.batonLounge = { call, api, say, item, button, select, shortId, MESSAGES, STATE_LABELS, PROVIDER_STATES, AI_ERRORS,
     stopped: () => stopped, onStop: (hook) => stopHooks.push(hook), onProjects: (hook) => projectHooks.push(hook) };
 
   start();
