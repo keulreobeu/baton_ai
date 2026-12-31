@@ -9,14 +9,14 @@ level = 3
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
 plan = "docs/plans/change-check.md"
 adr = "docs/adr/ADR-CHANGE-CHECK-001.md"
-scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
-acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04"]
+scope = ["src/baton/untouched.py", "src/baton/orchestrator.py", "src/baton/runtime.py", "src/baton/static", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/evidence.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/rd.py", "src/baton/managed_cli.py", "README.md", "tests", "docs/tasks", "docs/specs/CHANGE-CHECK-001.md", "docs/plans/change-check.md", "docs/adr/ADR-CHANGE-CHECK-001.md", "docs/sdd/traceability.json"]
+acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [[verification]]
 command = "GitHub Actions verify.yml (pull_request): offline windows-latest 3.11/3.12 official V3"
 result = "not_run"
 evidence = "docs/tasks/TASK-CHANGE-CHECK-001.md"
-acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04"]
+acs = ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03", "CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]
 
 [independent_review]
 result = "not_run"
@@ -35,6 +35,24 @@ Route A, L3. AI의 변경을 받아들이는 안전 검사와 테스트를 돌�
 - 작성자 폴더에서만 통과하는 테스트(예: 남긴 Python 캐시 덕분에 통과)는 이제 모든 강도에서 첫 검증부터 실패한다. 전에는 `strict`의 새 폴더 확인에서야 드러났다.
 - 테스트 결과에 나오는 새 폴더의 경로는 작성자 폴더의 경로로 바꿔 적는다.
 
+- 저장소의 그래프 색인(CBM)은 새 폴더와 짝이 맞지 않아 V1의 테스트 선택에 쓰이지 않는다. 작성자 폴더도 색인되지 않아 전과 같다.
+
+## 독립 검토
+
+`aecea90`을 작성에 참여하지 않은 하위 에이전트(작성자와 같은 Claude 계열)가 가짜 AI로 실행해 보며 검토했다. 첫 판정은 FAIL이었다.
+
+| 지적 | 조치 |
+|---|---|
+| P1 설정 변경으로 막힌 Task를 다시 검증하면 통과하고, 필터가 바꾼 내용이 커밋됨 | 사람이 답할 때까지 저장소 전체에서 거부하고, 커밋할 내용을 검증한 파일과 비교 |
+| P2 테스트가 작성자 폴더에 숨긴 변경을 남겨도 통과 | 테스트 뒤에 다시 비교 |
+| P2 사용자의 브랜치를 다른 커밋으로 옮겨도 모름 | 사람의 커밋과 구별할 수 없어 Spec의 "막지 못하는 것"에 적음. 셋째 겹에서 막는다 |
+| P2 파일 기록을 못 쓰면 Orca Task가 실행 중으로 남음 | 정해진 오류로 바꿔 정리 |
+| P2 UTF-8이 아닌 파일 이름이 있는 저장소에서 실행 불가 | 이름을 바꿔 적음 |
+| P2 `gh`가 적는 설정으로도 막힘 | 제외 |
+| P2 그래프 색인이 맞지 않음 | 위 "달라지는 것"에 적음 |
+| P3 설정이 가리키는 훅·속성 파일을 안 봄, 없어진 기록, 캐시 비교, 이유 표시, 잠긴 파일과 긴 경로, 남은 이유 | 고침 |
+| P3 기록 파일을 지우지 않음 | 작업 폴더도 남기므로 그대로 둠 |
+
 ## 남은 일
 
-독립 검토, Windows 전체 테스트, 사용자 PC의 V1·V2·V3 시간 전후 비교.
+고친 부분의 재검토, Windows 전체 테스트, 사용자 PC의 V1·V2·V3 시간 전후 비교.

@@ -364,10 +364,12 @@ class _Run:
         self.check()
         if checked.refused: raise _Stop("paused", REFUSED[checked.refused])
         from .observability import count_usage
+        from .untouched import guarded
         seen = []
-        outcome = checked.run(RunRequest(objective, context, cwd, "workspace-write" if write else "read-only",
-                                         self.seconds(self.charter["limits"]["timeout_seconds"]), entry.get("model"), entry.get("effort"),
-                                         review=not write, listed=True, usage_sink=seen.append))
+        with guarded(self.store, cwd):
+            outcome = checked.run(RunRequest(objective, context, cwd, "workspace-write" if write else "read-only",
+                                             self.seconds(self.charter["limits"]["timeout_seconds"]), entry.get("model"), entry.get("effort"),
+                                             review=not write, listed=True, usage_sink=seen.append))
         flags = set((outcome.measurement or {}).get("flags", [])) - {"unsupported_version"}
         self.save(usage=count_usage(self.result.get("usage") or {}, entry["provider"], seen, not flags))
         self.check()
@@ -433,9 +435,11 @@ class _Run:
                     and all(_plain((workspace / path).read_bytes()) == content for path, content in self.result["fixed"].items()))
         if not intact(): raise _Stop("paused", "evaluation_changed")
         sources = os.pathsep.join(str(workspace / part) for part in project_paths(workspace)["source_roots"])
-        code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
-                                              self.seconds(settings["timeout_seconds"]), self.stop,
-                                              env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
+        from .untouched import guarded
+        with guarded(self.store, workspace):
+            code, out, err, stopped = run_process([sys.executable, "-X", "utf8", *settings["argv"][1:]], workspace, "",
+                                                  self.seconds(settings["timeout_seconds"]), self.stop,
+                                                  env_overrides={"PYTHONPATH": sources, "PYTHONDONTWRITEBYTECODE": "1"}, env_remove=strip_env(*PROVIDERS))
         self.check()
         log = (out + "\n" + err).strip()
         for path in (str(workspace), json.dumps(str(workspace))[1:-1], workspace.as_posix()): log = log.replace(path, "<workspace>")  # its name is random

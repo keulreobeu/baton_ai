@@ -22,7 +22,7 @@ CODES = {
     "state_directory_must_be_local_runtime", "invalid_input_or_storage",
     "group_not_for_baton", "group_branch_exists", "group_task_approved_with_group", "group_task_collected",
     "plan_field_not_allowed", "plan_paths_overlap", "plan_criterion_without_task",
-    "context_outside_scope", "context_too_large", "review_requires_assurance",
+    "context_outside_scope", "context_too_large", "review_requires_assurance", "git_settings_changed",
 }
 
 

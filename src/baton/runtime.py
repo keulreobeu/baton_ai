@@ -761,9 +761,10 @@ def ingest(store, task_id, receipt, client=None):
                 _save_binding(store, task_id, key, binding, previous, final_state=binding["verdict"] if row["control"] else None)
                 _reserve_slot(store, task_id, "reviewer", row["task"]["execution"]["orca"].get("max_active_tasks", 2), release=True)
             else:
+                from . import untouched
                 try:
+                    untouched.check_repository(store)
                     check_scope(row["task"], changes)
-                    from . import untouched
                     files, record = untouched.starting_files(store, row, path, binding["base_sha"])  # Orca made the worktree
                     untouched.check_files(row["task"], path, files, changes)
                 except HarnessError as exc:

@@ -81,6 +81,13 @@ def own_commit(root, name, task_id, base, files):
             and git(root, "rev-parse", name + "^").strip() == base)
 
 
+def staged_as_validated(root, files, env):
+    """CHANGE-CHECK-001: a Git filter may stage something else than the file that was tested and shown."""
+    from .auto_review import check_staged
+    try: check_staged(root, files, env)
+    except HarnessError as exc: raise HarnessError("commit_content_differs" if str(exc) == "review_material_incomplete" else str(exc)) from None
+
+
 def commit_verified(root, task_id, task, result, *, scratch, direct=False):
     """Commit an exact validated manifest on a codex branch with a clean user index.
 
@@ -144,6 +151,7 @@ def commit_verified(root, task_id, task, result, *, scratch, direct=False):
         _command(root, ["add", *(["--force"] if direct else []), "--pathspec-from-file=" + str(paths), "--pathspec-file-nul"], env)
         staged = _command(root, ["diff", "--cached", "--name-only", "--no-renames", "-z"], env).split("\0")
         if {canonical_path(root, name) for name in staged if name} != set(keys): raise HarnessError("autocommit_manifest_mismatch")
+        staged_as_validated(root, expected, env)
         # Recheck after staging to detect edits during Git add/hook preparation.
         if snapshot(root, base=base) != expected: raise HarnessError("changes_since_validation")
         if not direct: _command(root, ["diff", "--cached", "--check"], env)
@@ -163,7 +171,9 @@ def auto_commit_task(store, task_id, *, force=False):
     row = store.get(task_id)
     if row["state"] != "COMPLETED" or row["lease"]: raise HarnessError("autocommit_requires_completed")
     if row["result"].get("commit_status") == "committed": return store.export(task_id)
+    from .untouched import check_repository
     try:
+        check_repository(store)
         result = commit_verified(Path(row["worktree"]), task_id, row["task"], row["result"], scratch=store.directory / "commits")
         return store.record_commit(task_id, {"commit_status": "committed" if result.get("commit_sha") else "no_changes", "commit_error": None, **result})
     except HarnessError as exc:

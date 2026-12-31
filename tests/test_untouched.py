@@ -116,9 +116,12 @@ class HiddenChangeTests(unittest.TestCase):
     def after(self, act, tree=None, *, trust_settings=False):
         """The checks of a run around `act`: the reason of a refusal, or the files that Git names."""
         tree = tree or self.tree(); base = git(tree, "rev-parse", "HEAD").strip(); files, trusted = untouched.scan(tree), untouched.settings(tree)
+        def same():
+            try: return untouched.settings(tree) == trusted
+            except HarnessError: return False
         act(tree)
         try:
-            if not trust_settings: untouched.check_settings(tree, trusted)
+            if not trust_settings and not same(): raise HarnessError("git_settings_changed")
             if git(tree, "rev-parse", "HEAD").strip() != base: raise HarnessError("worktree_head_changed")
             changes = snapshot(tree); check_scope(TASK, changes); untouched.check_files(TASK, tree, files, changes)
         except HarnessError as exc: return str(exc)
@@ -145,11 +148,17 @@ class HiddenChangeTests(unittest.TestCase):
 
     def test_what_a_person_does_meanwhile_is_not_a_change(self):
         """A push writes `branch.*`, another Task adds a worktree and a branch."""
-        self.assertEqual(self.after(steps(run("config", "branch.main.remote", "origin"), run("branch", "other"), run("worktree", "add", "-q", "--detach", "../second"))), [])
+        self.assertEqual(self.after(steps(run("config", "branch.main.remote", "origin"), run("config", "remote.origin.gh-resolved", "base"), run("branch", "other"), run("worktree", "add", "-q", "--detach", "../second"))), [])
 
     def test_a_link_is_noted_and_never_followed(self):
         tree = self.tree(); link("link")(tree); found = untouched.scan(tree)
         self.assertEqual((found["link"][0], [name for name in found if "secret" in name]), ("link", []))
+
+
+    def test_a_name_that_is_not_utf8_can_be_noted(self):
+        if os.name == "nt": return self.assertEqual(untouched._name("a\\b"), "a/b")  # Windows has no such names
+        tree = self.tree(); (Path(os.fsdecode(os.fsencode(tree) + b"/\xc7\xd1.txt"))).write_text("x")
+        self.assertIn("\\xc7\\xd1.txt", json.loads(json.dumps(untouched.scan(tree))))
 
 
 class CleanChecksTests(chain_tests.ProviderChainTests):
@@ -170,6 +179,37 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
     def test_a_changed_setting_ends_the_run_before_the_checks(self):
         state, result, task = self.go(in_git("hooks/post-commit", "#!/bin/sh\n"))
         self.assertEqual((state, result["reason"]), ("BLOCKED", "git_settings_changed")); self.assertIsNone(result.get("validation"))
+
+    POISON = staticmethod(steps(run("config", "filter.h.clean", "echo EVIL"), in_git("info/attributes", "tests/new.txt filter=h\n")))
+
+    def test_changed_settings_are_refused_until_a_person_answers(self):
+        author = self.author(steps(write("tests/new.txt", "good\n"), self.POISON)); body = self.body(("claude",), assurance="fast")
+        state, result, task = self.run_chain(body, author); self.assertEqual((state, result["reason"]), ("BLOCKED", "git_settings_changed"))
+        runner = Orchestrator(self.store, self.author(write("tests/new.txt", "other\n")))
+        self.assertEqual(runner.verify(task)["result"]["reason"], "git_settings_changed")
+        other = self.body(("claude",)); self.store.create(other)
+        with self.assertRaisesRegex(HarnessError, "git_settings_changed"): runner.run(other["task_id"])
+        self.assertEqual(self.store.get(other["task_id"])["state"], "READY")
+        shown = untouched.accept_settings(self.store); self.assertEqual(shown, {"changed": ["config filter.clean", "info/attributes"], "accepted": False})
+        # Even then a filter cannot commit something else than what was checked.
+        self.assertTrue(untouched.accept_settings(self.store, True)["accepted"]); self.assertEqual(runner.verify(task)["state"], "REVIEW_REQUIRED")
+        with self.assertRaisesRegex(HarnessError, "commit_content_differs"): self.store.approve(task, "operator")
+        self.assertNotEqual(self.store.get(task)["state"], "COMPLETED")
+
+    def test_settings_that_are_put_back_need_no_answer(self):
+        state, result, task = self.go(steps(write("tests/new.txt", "good\n"), self.POISON)); self.assertEqual(state, "BLOCKED")
+        git(self.root, "config", "--remove-section", "filter.h"); (common(self.root) / "info/attributes").unlink()
+        runner = Orchestrator(self.store, {}); self.assertEqual(runner.verify(task)["state"], "REVIEW_REQUIRED")
+        self.assertEqual((untouched.held(self.store), self.store.get(task)["result"]["reason"]), ({}, None))
+
+    def test_a_test_cannot_leave_something_behind(self):
+        """Its own process may write where the user can: the author's folder and the repository."""
+        write("other.txt", "old\n")(self.root); git(self.root, "add", "other.txt"); git(self.root, "commit", "-qm", "x"); real = Orchestrator._validate
+        for act, reason in ((hidden("--assume-unchanged", "other.txt"), "changed_files_outside_scope"), (self.POISON, "git_settings_changed")):
+            def bad(runner, task, tree, stop, **options):
+                done = real(runner, task, tree, stop, **options); act(Path(self.store.get(task["task_id"])["worktree"])); return done
+            with self.subTest(reason), patch.object(Orchestrator, "_validate", bad):
+                state, result, task = self.go(write("tests/new.txt", "x")); self.assertEqual((state, result["reason"]), ("BLOCKED", reason))
 
     def test_the_checks_run_in_a_new_folder_with_only_the_change(self):
         seen = []; real = Orchestrator.validate
@@ -192,7 +232,8 @@ class CleanChecksTests(chain_tests.ProviderChainTests):
             with self.store.tx() as c:
                 stored = json.loads(self.store.row(c, task)["result"]); stored.pop("file_record"); c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(stored), task))
         without(task); self.assertEqual(again()[0], "REVIEW_REQUIRED"); self.assertIn("file_record", self.store.get(task)["result"])
-        record = next((self.store.directory / "file-records").iterdir()); record.write_text("{}", encoding="utf-8")
+        record = next((self.store.directory / "file-records").iterdir()); record.unlink(); self.assertEqual(again()[0], "REVIEW_REQUIRED")
+        record.write_text("{}", encoding="utf-8")
         self.assertEqual(again(), ("BLOCKED", "file_record_changed"))
 
 

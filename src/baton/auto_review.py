@@ -46,10 +46,10 @@ def _remove(store, target):
         shutil.rmtree(target, ignore_errors=True)
 
 
-def _raw(target, *args):
+def _raw(target, *args, env=None):
     """Git output as bytes: `git()` replaces undecodable bytes, which would hide them."""
     try:
-        done = subprocess.run(["git", "-C", str(target), *args], capture_output=True, timeout=60)
+        done = subprocess.run(["git", "-C", str(target), *args], capture_output=True, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired):
         raise HarnessError("git_unavailable") from None
     if done.returncode:
@@ -57,22 +57,22 @@ def _raw(target, *args):
     return done.stdout
 
 
-def _check_staged(target, manifest):
-    """The diff shows staged content, which a Git filter (LFS, ident, encoding) may have replaced."""
+def check_staged(target, manifest, env=None):
+    """What Git shows and commits is the staged content, which a Git filter (LFS, ident, encoding) may have replaced."""
     staged = {}
-    for entry in _raw(target, "ls-files", "--stage", "-z").split(b"\0"):
+    for entry in _raw(target, "ls-files", "--stage", "-z", env=env).split(b"\0"):
         if entry:
             meta, name = entry.split(b"\t", 1)
             staged[os.path.normcase(name.decode("utf-8", errors="replace")).replace("\\", "/")] = meta.split()[1].decode("ascii")
     for name, value in manifest.items():
         if value == "deleted": continue
         data, blob = (target / name).read_bytes(), staged.get(name)
-        if blob is None:
+        if blob is None or hashlib.sha256(data).hexdigest() != value:
             raise HarnessError("review_material_incomplete")
         method = hashlib.sha1 if len(blob) == 40 else hashlib.sha256
         if method(b"blob %d\0" % len(data) + data).hexdigest() == blob: continue
         # Only a line ending conversion may differ.
-        if _raw(target, "cat-file", "blob", blob).replace(b"\r\n", b"\n") != data.replace(b"\r\n", b"\n"):
+        if _raw(target, "cat-file", "blob", blob, env=env).replace(b"\r\n", b"\n") != data.replace(b"\r\n", b"\n"):
             raise HarnessError("review_material_incomplete")
 
 
@@ -126,7 +126,7 @@ def review_copy(store, task_id, source, base, manifest, against=None, *, patch=F
     """
     with disposable(store, task_id, base) as target:
         fill(target, source, base, manifest)
-        _check_staged(target, manifest)
+        check_staged(target, manifest)
         # Fixed options: neither user configuration nor .gitattributes may hide or restyle content.
         diff = _raw(target, "-c", "core.quotePath=false", "diff", "--cached", "--binary" if patch else "--text", "--no-color", "--no-ext-diff",
                     "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U10", against or base)

@@ -18,6 +18,7 @@ import tempfile
 from .contracts import HarnessError, digest, encode, identifier, safe
 from .isolation import check_scope, git, repository_lock, snapshot
 from .runtime import execution_lock, repository_key, project_paths
+from .untouched import guarded
 
 
 def _sha(value):
@@ -374,7 +375,7 @@ def _record_integration(store, row, request, value):
                 raise HarnessError("integration_tree_requires_review")
             checks = {}
             for member in rows:
-                checks[member["id"]] = _checks(store, member, tree, note_row=row)
+                with guarded(store, tree): checks[member["id"]] = _checks(store, member, tree, note_row=row)
                 _tree(store, str(tree), integration_sha)
             _, current = _member_proofs(store, names, row["id"])
             if bindings != current:
@@ -444,7 +445,7 @@ def record(store, task_id, request):
             else:
                 return _record_integration(store, row, request, value)
             before = git(tree, "rev-parse", "HEAD").strip()
-            value["checks"] = _checks(store, row, tree)
+            with guarded(store, tree): value["checks"] = _checks(store, row, tree)
             _tree(store, str(tree), before)
             current = store.get(task_id)
             _current_candidate(store, current)
@@ -488,7 +489,8 @@ def direct_commit(store, row):
     Refused files leave the Task as it was. Repeated after an interruption it finds its own commit.
     """
     from .autocommit import commit_verified
-    _documented(store, row)
+    from .untouched import check_repository
+    check_repository(store); _documented(store, row)
     try: done = commit_verified(Path(row["worktree"]), row["id"], row["task"], row["result"], scratch=store.directory / "commits", direct=True)
     except OSError: raise HarnessError("autocommit_git_failed") from None
     return {"direct_approval": True, "commit_status": "committed" if done["commit_sha"] else "no_changes", "commit_error": None, **done}

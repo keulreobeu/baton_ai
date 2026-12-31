@@ -4557,7 +4557,7 @@
       "spec": "docs/specs/CHANGE-CHECK-001.md",
       "requirements": [
         {"id": "CHANGE-CHECK-001-REQ-01", "acs": ["CHANGE-CHECK-001-AC-01", "CHANGE-CHECK-001-AC-02", "CHANGE-CHECK-001-AC-03"]},
-        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04"]}
+        {"id": "CHANGE-CHECK-001-REQ-02", "acs": ["CHANGE-CHECK-001-AC-04", "CHANGE-CHECK-001-AC-05"]}
       ],
       "acs": [
         {"id": "CHANGE-CHECK-001-AC-01", "tests": [
@@ -4569,6 +4569,8 @@
         ]},
         {"id": "CHANGE-CHECK-001-AC-02", "tests": [
           {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_changed_setting_ends_the_run_before_the_checks"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_settings_that_are_put_back_need_no_answer"},
           {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_what_a_person_does_meanwhile_is_not_a_change"}
         ]},
         {"id": "CHANGE-CHECK-001-AC-03", "tests": [
@@ -4576,7 +4578,11 @@
           {"file": "tests/test_untouched.py", "symbol": "HiddenChangeTests.test_a_link_is_noted_and_never_followed"}
         ]},
         {"id": "CHANGE-CHECK-001-AC-04", "tests": [
-          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"}
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_the_checks_run_in_a_new_folder_with_only_the_change"},
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_a_test_cannot_leave_something_behind"}
+        ]},
+        {"id": "CHANGE-CHECK-001-AC-05", "tests": [
+          {"file": "tests/test_untouched.py", "symbol": "CleanChecksTests.test_changed_settings_are_refused_until_a_person_answers"}
         ]}
       ]
     }
