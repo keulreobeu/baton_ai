@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "id": "baton-split",
+  "name": "BATON 대화 나누기",
+  "version": "0.1.0",
+  "description": "AI가 대화를 나누자고 추천하면 알림을 띄우고, 넘길 내용을 고친 뒤 버튼으로 새 대화나 포크를 시작합니다.",
+  "repository": "https://github.com/keulreobeu/baton_ai",
+  "engines": { "orca": ">=1.4.260" },
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      { "id": "split", "title": "대화 나누기", "icon": "agent", "entry": "src/panel.tsx", "ui": "components" }
+    ],
+    "events": [{ "on": "agent.status.changed" }]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "agent:read" },
+    { "kind": "agent:launch" },
+    { "kind": "terminal:send" },
+    { "kind": "notifications:show" },
+    { "kind": "storage:own" }
+  ]
+}

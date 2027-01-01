@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 대화 나누기 추천
+
+[TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
+
 ## 라운지를 뺀 배포
 
 [TASK-RELEASE-001](TASK-RELEASE-001.md) in_progress. UI를 고치기 전까지 배포본에서 라운지를 빼고 나머지 기능만 넣는다. Windows CI와 0.2.0 배포가 남았다.

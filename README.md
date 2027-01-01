@@ -247,6 +247,38 @@ baton skills approve 보여준-id --host claude --host codex --by my-name
 
 [스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
 
+### 대화 나누기 추천 (SPLIT-001)
+
+채팅하다 주제가 바뀌면 AI가 대화를 나누자고 먼저 추천한다. Orca에서는 PC 알림이 뜨고, 오른쪽 패널에서 넘길 내용을 고치거나 보충한 뒤 버튼을 누르면 시작한다. 누르기 전에는 아무것도 시작하지 않는다.
+
+| 버튼 | 하는 일 | AI가 추천하는 때 |
+| --- | --- | --- |
+| 새 대화로 인계 | 고친 내용을 첫 메시지로 새 대화를 연다. 다른 AI를 골라도 된다 | 목표가 다른 일을 시작할 때 |
+| 포크 | 지금 대화를 복사해 새 탭에서 연다. 원래 대화는 그대로 남는다 | 같은 일을 다른 방법으로도 해 볼 때 |
+| 여기서 계속 | 추천을 닫고 하던 대화에서 이어 한다 | |
+
+**설치 1. 스킬** (AI가 언제, 무엇을 추천할지 정한다): 대화할 프로젝트 폴더에서 받아 내용을 확인하고 승인한다.
+
+```powershell
+baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-split
+baton skills approve 보여준-id --host claude --host codex --by my-name
+```
+
+**설치 2. Orca 플러그인** (알림과 패널): Orca의 Settings → Plugins에서 플러그인을 켜고, 이 저장소의 폴더에서 아래를 실행한다. Orca가 권한 목록과 승인할 명령을 보여 준다.
+
+```powershell
+orca plugin dev load integrations/orca-split
+```
+
+**사용**: 그 폴더에서 새로 연 AI와 평소처럼 대화한다. 직접 부르려면 "새 대화로 인계해줘"라고 하거나 Claude Code는 `/baton-split`, Codex는 `$baton-split`을 입력한다.
+
+- 같은 주제로는 한 번만 추천하고, 짧은 질문이나 하던 일의 다음 단계에는 추천하지 않는다.
+- AI가 스스로 판단하므로 놓칠 수 있다. 자주 놓치면 그 프로젝트의 `AGENTS.md`나 `CLAUDE.md`에 "주제가 바뀌면 baton-split 스킬을 쓴다"를 한 줄 적는다.
+- 새 대화와 포크는 같은 작업 폴더를 쓴다. 양쪽에서 파일을 고치려면 작업 폴더도 나눈다.
+- Orca 밖에서는 AI가 대화로 추천하고 넘길 글과 명령을 알려 준다.
+
+[플러그인의 동작과 제한](integrations/orca-split/README.md), [스킬](src/baton/bundled/baton-split/SKILL.md), [계약](docs/specs/SPLIT-001.md). 실제 AI로는 아직 확인하지 않았다.
+
 ### 악성 스킬 막기 (SKILL-GUARD-001)
 
 스킬은 AI에게 주는 지시와 프로그램이라, 설치하면 AI가 그대로 따르고 돌린다. BATON은 사람이 승인한 내용 그대로인 스킬만 있을 때 AI를 시작한다.
