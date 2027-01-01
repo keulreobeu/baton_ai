@@ -170,7 +170,9 @@
     "docs/tasks/TASK-SKILL-GUARD-002.md",
     "docs/tasks/TASK-SKILL-GUARD-003.md",
     "docs/specs/RELEASE-001.md",
-    "docs/tasks/TASK-RELEASE-001.md"
+    "docs/tasks/TASK-RELEASE-001.md",
+    "docs/specs/SPLIT-001.md",
+    "docs/tasks/TASK-SPLIT-001.md"
   ],
   "features": [
     {
@@ -4793,7 +4795,6 @@
       ],
       "acs": [
         {"id": "LOUNGE-CHATS-001-AC-01", "tests": [
-          {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_cut_emoji_or_a_broken_row_costs_only_itself"},
           {"file": "tests/test_chats.py", "symbol": "CollectTests.test_a_resumed_chat_that_copied_its_past_is_counted_once"},
           {"file": "tests/test_chats.py", "symbol": "CollectTests.test_chats_are_kept_once_with_who_wrote_them_and_survive_their_source"},
           {"file": "tests/test_chats.py", "symbol": "CollectTests.test_an_unreadable_source_does_not_stop_the_others"},
@@ -4832,7 +4833,6 @@
         ]},
         {"id": "LOUNGE-CHATS-001-AC-07", "tests": [
           {"file": "tests/test_chats.py", "symbol": "DailyTests.test_switching_it_off_stops_a_run_that_has_started"},
-          {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_look_that_is_not_due_keeps_the_preview"},
           {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_failure_while_starting_does_not_block_the_next_run"},
           {"file": "tests/test_chats.py", "symbol": "DailyTests.test_it_is_off_until_switched_on_and_runs_once_a_day"},
           {"file": "tests/test_chats.py", "symbol": "DailyTests.test_a_missed_time_is_made_up_for_once_after_a_restart"}
@@ -5295,6 +5295,68 @@
             {
               "file": "tests/test_release.py",
               "symbol": "ReleaseTests.test_the_guide_shipped_with_a_release_says_where_the_lounge_is"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SPLIT-001",
+      "spec": "docs/specs/SPLIT-001.md",
+      "requirements": [
+        {
+          "id": "SPLIT-001-REQ-01",
+          "acs": [
+            "SPLIT-001-AC-01",
+            "SPLIT-001-AC-02"
+          ]
+        },
+        {
+          "id": "SPLIT-001-REQ-02",
+          "acs": [
+            "SPLIT-001-AC-03",
+            "SPLIT-001-AC-04"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "SPLIT-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_split_skill.py",
+              "symbol": "SplitTests.test_skill_text"
+            }
+          ]
+        },
+        {
+          "id": "SPLIT-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_split_skill.py",
+              "symbol": "SplitTests.test_skill_install"
+            }
+          ]
+        },
+        {
+          "id": "SPLIT-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_split_skill.py",
+              "symbol": "SplitTests.test_offer_only_tells"
+            }
+          ]
+        },
+        {
+          "id": "SPLIT-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_split_skill.py",
+              "symbol": "SplitTests.test_handoff_press"
+            },
+            {
+              "file": "tests/test_split_skill.py",
+              "symbol": "SplitTests.test_fork_press"
             }
           ]
         }
