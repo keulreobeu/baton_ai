@@ -32,8 +32,8 @@ function parse(source) {
   }
   if (typeof value !== 'object' || value === null) return null
   const { kind, reason, text, terminal } = value
-  if ((kind !== 'handoff' && kind !== 'fork') || typeof reason !== 'string' || !reason.trim()) return null
-  return { kind, reason: reason.trim().slice(0, 500), text: typeof text === 'string' ? text.trim() : '', terminal: typeof terminal === 'string' ? terminal : null }
+  if ((kind !== 'handoff' && kind !== 'fork') || typeof reason !== 'string' || !reason.trim() || typeof terminal !== 'string') return null
+  return { kind, reason: reason.trim().slice(0, 500), text: typeof text === 'string' ? text.trim() : '', terminal }
 }
 
 /** @param {import('orca/worker').OrcaWorkerApi} orca */
@@ -68,21 +68,23 @@ export default function activate(orca) {
     if (!found?.isFile()) return
     const written = found.size <= MAX_BYTES ? parse(await readFile(file, 'utf8')) : null
     const { agents } = await orca.host.call('agents.list', { workspaceId })
-    // Another AI of this workspace left it: its own event picks it up.
-    if (written?.terminal && written.terminal !== event.terminalId && agents.some((row) => row.terminalId === written.terminal)) return
+    const mine = written !== null && written.terminal === event.terminalId
+    // Another AI of this workspace left it: its own event picks it up. An event can also come without its terminal.
+    if (written && !mine && (!event.terminalId || agents.some((row) => row.terminalId === written.terminal))) return
     await unlink(file)
     if (!written) return orca.log('offer.json was too long or not an offer, so it was dropped')
-    // A conversation in Orca's chat view has no terminal, so its session tells which one it is.
-    const from = agents.find((row) => (event.terminalId ? row.terminalId === event.terminalId : Boolean(event.sessionId) && row.sessionId === event.sessionId))
+    // Never given to the conversation that happened to stop next: its buttons would fork or write to the wrong one.
+    if (!mine) return orca.log('the conversation that made an offer is gone, so it was dropped')
+    const from = agents.find((row) => row.terminalId === event.terminalId)
     if (from?.task) return orca.log('an AI with a dispatched task made an offer, so it was dropped')
     /** @type {Offer} */
     const offer = {
       id: randomUUID(), kind: written.kind, reason: written.reason, text: written.text.slice(0, MAX_TEXT), cut: written.text.length > MAX_TEXT,
       agent: from?.agent ?? 'claude', title: from?.title ?? event.title ?? '', workspaceId, path,
-      terminalId: event.terminalId ?? null, sessionId: event.sessionId ?? from?.sessionId ?? null, at: Date.now()
+      terminalId: written.terminal, sessionId: event.sessionId ?? from?.sessionId ?? null, at: Date.now()
     }
     // A newer offer of the same conversation replaces the older one.
-    const others = (await offers()).filter((row) => row.terminalId === null || row.terminalId !== offer.terminalId)
+    const others = (await offers()).filter((row) => row.terminalId !== offer.terminalId)
     await save([offer, ...others].slice(0, MAX_OFFERS))
     await orca.host.call('notifications.show', {
       title: offer.kind === 'fork' ? '대화를 포크하는 게 좋겠어요' : '새 대화로 넘기는 게 좋겠어요',

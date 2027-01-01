@@ -86,6 +86,8 @@ class SplitTests(unittest.TestCase):
         for name, offer, steps, stays in (
                 ("still working", {}, {"events": [{"terminalId": "t1", "state": "working"}]}, True),
                 ("another conversation's", {"terminal": "t2"}, {"agents": [AGENT, other]}, True),
+                ("a closed conversation's", {"terminal": "gone"}, {}, False), ("nobody's", {"terminal": None}, {}, False),
+                ("of an event without its terminal", {}, {"events": [{}]}, True),
                 ("on another machine", {}, {"host": "ssh:a"}, True),
                 ("a worker's", {}, {"agents": [{**AGENT, "task": {"title": "T1"}}]}, False),
                 ("not an offer", "[1]", {}, False), ("broken", "{", {}, False), ("unknown kind", {"kind": "run"}, {}, False),
