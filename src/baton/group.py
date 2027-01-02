@@ -9,7 +9,7 @@ from contextlib import contextmanager
 import json
 import time
 
-from .assurance import LEVELS, gap, standing, touched
+from .assurance import LEVELS, gap, review_again as reviewable, standing, touched
 from .auto_review import manifest_hash
 from .contracts import HarnessError, digest, encode, identifier, overlaps, person, safe
 from .isolation import check_context, git, process_alive
@@ -400,6 +400,11 @@ def options(row, group):
     elif reason == "auto_review_not_passed":
         if row["task"]["execution"]["assurance"] == "standard": answers.append("collect")
         else: refused["collect"] = reason
+    if reason in {"auto_review_not_passed", "auto_review_missing"}:
+        again, late = reviewable(row)
+        if again and out_of_runs(group): again, late = False, "group_run_limit"
+        if again: answers.insert(0, "review")
+        elif late: refused["review"] = late
     if budget_left(row): answers.append("restart")
     else: refused["restart"] = "execution_budget_exhausted"
     return [*answers, "cancel"], refused
@@ -426,6 +431,16 @@ def collect_anyway(store, task, decision):
     return store.get(task)
 
 
+def review_again(store, task, decision):
+    """A worker repeats the checks and the review of the finished change. Its author is not asked."""
+    with store.tx() as c:
+        r = store.row(c, task); store._decide(c, r, decision)
+        row = _row(c, json.loads(r["body"])["execution"]["group"])
+        if task not in row["result"]["recheck"]: row["result"]["recheck"].append(task)
+        _save(c, row)
+    return store.get(task)
+
+
 def try_again(store, task, decision):
     """Put a Task together with the others once more after its stop."""
     with store.tx() as c:
@@ -442,6 +457,15 @@ def _needs_person(store, group, rows):
     """The Tasks a person has to decide about before the group can go on."""
     from .inbox import waits
     return [r["id"] for r in rows if r["id"] not in collected(group) and waits(store, r, group)]
+
+
+def outcome(final):
+    """How the last look at the whole ended, or None: `passed` only when the checks and the review that belongs to it passed.
+
+    The record keeps the two apart, because a person may approve open findings but never failed checks.
+    """
+    if not final or final["status"] != "passed" or not final["review"]: return final and final["status"]
+    return {"passed": "passed", "unresolved": "unresolved"}.get(final["review"]["status"], "not_reviewed")
 
 
 def standing_of(store, row, rows):
@@ -467,7 +491,8 @@ def standing_of(store, row, rows):
         limit = ["raise_limit"] if (final["review"] or {}).get("reason") == "group_run_limit" else []
         if row["body"]["assurance"] == "strict" and review != "passed":
             return "group_review_not_passed", [*limit, *again, *replan, "cancel"], {**refused, "approve": "auto_review_not_passed"}
-        return "group_review_required", ["approve", *limit, *again, *replan, "cancel"], refused
+        reason = {"passed": "group_review_required", "unresolved": "group_review_findings"}.get(outcome(final), "group_review_missing")
+        return reason, ["approve", *limit, *again, *replan, "cancel"], refused
     if not live: return "group_has_no_tasks", [*replan, "cancel"], refused
     if out_of_runs(row) and not any(r["lease"] for r in rows) and any(
             r["state"] == "READY" or "group_run_limit" in (r["result"].get("reason"), (r["result"].get("auto_review") or {}).get("reason")) for r in live if r["id"] not in collected(row)):
@@ -522,6 +547,9 @@ def describe(store, name):
     tip = _tip(store, row)
     files = sorted({file for item in result["collected"] for file in item["files"]})
     said = {**ANSWERS, "raise_limit": f"AI 실행 횟수의 상한을 {result['cap']}회에서 {raised(row, rows)}회로 올리고 계속"}
+    ended = outcome(final)
+    if ended == "unresolved": said["approve"] = "전체 검토의 지적이 남은 채로 모은 변경 전체를 완료로 승인. 병합은 직접 해야 함"
+    if ended == "not_reviewed": said["approve"] = "전체 검토 없이 모은 변경 전체를 완료로 승인. 병합은 직접 해야 함"
     shown = result["plan"]["tasks"] if result["plan"] and row["status"] == PLANNED else []
     level = row["body"]["assurance"]
     return {"group": name, "status": row["status"], "paused": row["control"] == "pause", "objective": row["body"]["objective"], "assurance": level, "reason": reason, "where": result.get("where") if row["status"] == STOPPED else None,
@@ -535,7 +563,7 @@ def describe(store, name):
             "runs": result["runs"], "run_limit": result["cap"], "run_limit_after": _next_cap(row, len(result["collected"]) + len(shown)) if shown else None, "replans": result["replans"], "branch": branch(name) if result["base"] else None, "base": result["base"], "commit": tip,
             "changed_files": files[:SHOWN_FILES], "changed_file_count": len(files), "changed_tests": [file for file in files if "tests" in touched(file)],
             "lost_tests": lost(store.root, result["base"], None, tip) if files and tip and row["status"] not in ENDED else None,
-            "final": final, "whole_review_impossible": result["too_large"] if level != "fast" else None,
+            "final": final and {**final, "status": ended, "checks_status": final["status"]}, "whole_review_impossible": result["too_large"] if level != "fast" else None,
             "answers": {answer: said[answer] for answer in answers}, "unavailable": refused,
             "token": _token(store, row, rows, old)}
 
@@ -712,6 +740,7 @@ def control(store, name, action):
             for r in rows:
                 # One that asked a question meanwhile waits for the answer, and one whose checks are repeated needs no author.
                 if r["id"] in row["result"]["paused"] and r["state"] == "PAUSED" and not open_question(r["result"]) and r["id"] not in row["result"]["recheck"]: _ready(store, c, r["id"], "group_resumed")
+                elif r["id"] in row["result"]["paused"] and r["id"] in row["result"]["recheck"] and r["control"] == "pause": c.execute("UPDATE managed_tasks SET control=NULL WHERE id=?", (r["id"],))
             row["control"], row["result"]["paused"] = None, []
         else: raise HarnessError("invalid_control")
         _event(store, c, name, action)

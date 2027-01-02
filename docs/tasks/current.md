@@ -4,6 +4,10 @@
 
 [TASK-RELEASE-002](TASK-RELEASE-002.md) in_progress. 라운지를 뺀 0.3.0의 버전과 안내를 맞추고 설치와 업데이트를 시험한다. Windows CI, 병합과 게시 결정이 남았다.
 
+## 검토 결과의 표시와 검토만 다시 하기
+
+[TASK-REVIEW-AGAIN-001](TASK-REVIEW-AGAIN-001.md) in_progress. 묶음의 전체 검토에 지적이 남으면 통과로 표시하지 않고, 작성이 끝난 작업의 검토만 다시 시킬 수 있게 한다. Windows CI와 병합 결정이 남았다.
+
 ## Windows 설치와 업데이트 확인
 
 [TASK-UPGRADE-001](TASK-UPGRADE-001.md) verified. 게시된 0.1.0과 0.2.0에서 새 버전으로 올려도 기록이 남고 작업이 이어지는지 확인하고, 막히던 곳을 고쳤다. PR 74로 병합했다.

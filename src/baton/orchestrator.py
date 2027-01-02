@@ -841,7 +841,7 @@ class Orchestrator:
         """
         task_id = key
         from .untouched import guarded
-        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, manifest_hash, prompt_problem, readable, review_copy, review_material
+        from .auto_review import COPY_ERRORS, MAX_FIX_ROUNDS, NEXT_REVIEWER, REVIEWERS, manifest_hash, prompt_problem, readable, rejects, review_copy, review_material
         previous = previous if isinstance(previous, dict) else {}
         history = list(previous.get("history", []))
         fixes = previous.get("fixes", 0) + (previous.get("status") == "changes_requested")
@@ -878,11 +878,11 @@ class Orchestrator:
                 except HarnessError as exc: return str(exc)
             if reason := unsupported():
                 note(reason); return settle("stopped", reason, entry)
-            ended, runs, touched, shown = None, 0, False, False
+            ended, runs, touched, shown, rejected = None, 0, False, False, False
 
             def ask(objective, context):
                 """The answer of one checked, read-only run in the copy. The first failure ends the review, whatever the reviewer returns."""
-                nonlocal ended, runs, touched, shown
+                nonlocal ended, runs, touched, shown, rejected
                 if ended: return None
                 if problem := prompt_problem(objective, context):
                     ended = (problem, problem, False); return None
@@ -907,6 +907,7 @@ class Orchestrator:
                 if touched: ended = ("changed_files", "reviewer_changed_files", False); return None
                 if outcome.status == "success":
                     shown = shown or material.shown_in(objective + "\n" + context)
+                    rejected = rejected or rejects(outcome.summary)
                     return outcome.summary
                 error = outcome.error or "unknown"
                 shown = error if re.fullmatch(r"[A-Za-z_]{1,40}", error) else "unknown"
@@ -933,8 +934,9 @@ class Orchestrator:
                 return settle("stopped", reason, entry)
             answer = readable(answer) if runs else None  # a verdict needs a run of the AI it is recorded for
             if answer is None:
-                note("unreadable_verdict")
-                return settle("stopped", "unreadable_verdict", entry)
+                reason = "unreadable_findings" if rejected else "unreadable_verdict"
+                note(reason)
+                return settle("stopped", reason, entry)
             verdict, findings = answer
             if verdict == "PASS" and not shown:
                 note("review_material_not_shown")  # an AI that never saw the whole change cannot pass it
@@ -1509,10 +1511,11 @@ class Orchestrator:
             from . import untouched
             untouched.check_repository(self.store)
             tree = prepare_worktree(self.store, row)
-            from .auto_review import outdated
+            from .auto_review import judged_again, outdated
             def mark(files):
                 # REVIEW-001: before any check that can stop here. Open findings stay for the unfinished fix, as in finish().
                 review = row["result"].get("auto_review")
+                if back := judged_again(review, files, row["result"].get("base_commit")): return {"auto_review": back}
                 stale = outdated(review, files, row["result"].get("base_commit"))
                 return {"auto_review": stale} if stale and review["status"] != "changes_requested" else {}
             base = row["result"].get("base_commit") or git(tree, "rev-parse", "HEAD").strip()
@@ -1551,6 +1554,8 @@ class Orchestrator:
                 done = self._assure(task_id, lease, task, tree, row["result"].get("base_commit"), changes, checks, stop, stage,
                                     lambda: int(task["execution"]["total_timeout_seconds"] - row["elapsed"] - (time.monotonic() - started)))
                 if done: return done
+                if self.control(task_id, lease) == "worker_stopped":  # what was missing may still be: it is no result yet
+                    return self.finish(task_id, lease, "INTERRUPTED", reason="worker_stopped", **settled_validation(checks, stopped=True))
             return self.finish(task_id, lease, "REVIEW_REQUIRED" if passed else "FAILED", validation=checks, validation_passed=passed,
                                changed_files=changes, **due, **settled_validation(checks))
         except HarnessError as exc:
