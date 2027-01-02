@@ -51,8 +51,14 @@ try {
     # 2. Install it in an environment of its own.
     $scripts = Join-Path $Destination $(if ($windows) { 'Scripts' } else { 'bin' })
     $own = Join-Path $scripts $(if ($windows) { 'python.exe' } else { 'python' })
+    # Only a folder that this script made is updated, never the environment of a project or a checkout.
+    $mark = Join-Path $Destination 'installed-by-baton.txt'
+    if (-not (Test-Path -LiteralPath $mark)) {
+        if ((Test-Path -LiteralPath $Destination) -and (Get-ChildItem -LiteralPath $Destination -Force | Select-Object -First 1)) { throw "$Destination 폴더가 비어 있지 않고 이 스크립트가 만든 폴더도 아닙니다. -Destination으로 다른 폴더를 정해 주세요." }
+        New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+        Set-Content -LiteralPath $mark -Value 'install-baton.ps1' -Encoding ascii
+    }
     if (-not (Test-Path -LiteralPath $own)) {
-        if ((Test-Path -LiteralPath $Destination) -and (Get-ChildItem -LiteralPath $Destination -Force | Select-Object -First 1)) { throw "$Destination 폴더가 비어 있지 않습니다. -Destination으로 다른 폴더를 정해 주세요." }
         & $python -m venv $Destination
         if ($LASTEXITCODE -ne 0) { throw 'Python 가상환경을 만들지 못했습니다.' }
     }

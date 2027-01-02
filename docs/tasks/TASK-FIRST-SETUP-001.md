@@ -36,3 +36,4 @@ Route B, L2. 새 명령이지만 로그인, 과금, 스킬 승인의 규칙은 �
 - 가짜 `claude`로 실제 터미널에서 `baton setup`을 끝까지 실행했다.
 - Windows의 PowerShell 5.1은 CI가 확인한다. 사용자 PATH를 바꾸는 부분과 실제 AI 로그인 확인은 아직 Windows PC에서 해 보지 않았다.
 - Linux 전체 테스트에서 실패한 것은 라운지 시험뿐이다. 그중 실행기(`test_lounge_launcher`)는 Windows 전용이라 비교하지 않았고, 나머지 16개는 base에서도 똑같이 실패했다. Windows 결과는 CI로 확인한다.
+- Codex 검토(PR 72)의 지적 세 가지를 고쳤다: 스크립트가 만들지 않은 가상환경은 건드리지 않고, 첫 작업 전에도 프로젝트의 `.codex/config.toml`을 확인하고, `--check`가 상태 DB를 만들지 않는다.

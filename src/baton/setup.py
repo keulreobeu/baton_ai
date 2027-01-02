@@ -6,10 +6,13 @@ Nothing here signs in, calls a model, or approves a skill without that person's 
 from __future__ import annotations
 
 from argparse import Namespace
+from contextlib import closing
 from datetime import date, timedelta
+import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -110,20 +113,32 @@ def _skill_item(root):
     return _item("skills", "todo", f"승인하지 않은 스킬이 {len(names)}개 있어 AI를 시작할 수 없습니다.", reason="skills_not_approved", names=names[:50])
 
 
-def _write_limit_item(root, directory):
-    from . import confine
+def _limit_on(directory):
+    """`confine.is_on` without opening the store, which would create or change it."""
+    from .confine import SETTING
+    from .memory import read_only_uri
+    path = directory / "state.sqlite3"
+    if not path.is_file(): return True
     try:
-        if directory.is_dir():
-            from .managed import ManagedStore
-            on = confine.available(ManagedStore(directory, root))
-        else:
+        with closing(sqlite3.connect(read_only_uri(path), uri=True, timeout=10)) as c:
+            row = c.execute("SELECT value FROM managed_settings WHERE key=?", (SETTING,)).fetchone()
+        return row is None or json.loads(row[0]) != "off"
+    except (sqlite3.Error, ValueError): return True  # a run would refuse it or ask the same
+
+
+def _write_limit_item(root, directory):
+    """What `confine.available` asks before an AI starts."""
+    from . import confine
+    on = _limit_on(directory)
+    try:
+        if on:
             with tempfile.TemporaryDirectory(prefix=confine.PREFIX, ignore_cleanup_errors=True) as folder:
                 work = Path(folder) / "work"; work.mkdir()
-                with confine.confined(work) as place: place.verify()
-            on = True
+                with confine.confined(work) as place:
+                    place.verify(); place.folder = root; place._refuse_other_folder()
     except HarnessError as error:
         return _item("write_limit", "todo", "테스트가 작업 폴더 밖에 쓰지 못하게 막을 수 없어 작업이 시작되지 않습니다. Windows 11에서 최신 Codex를 설치해 주세요. "
-                     "이 프로젝트에서 제한 없이 테스트하려면 직접 `baton write-limit --set off`를 실행해 주세요.", reason=str(error))
+                     "프로젝트의 `.codex/config.toml`에 `TEMP`나 `TMP`를 정해 두었다면 그 줄을 빼 주세요. 이 프로젝트에서 제한 없이 테스트하려면 직접 `baton write-limit --set off`를 실행해 주세요.", reason=str(error))
     return _item("write_limit", "ok", "테스트가 작업 폴더 밖에 쓰지 못하게 막을 수 있습니다." if on else "테스트의 쓰기 제한을 이 프로젝트에서 꺼 두었습니다.")
 
 

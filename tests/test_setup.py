@@ -16,6 +16,7 @@ import zipfile
 from baton import routing, setup, skills
 from baton.contracts import HarnessError
 from baton.managed_cli import main
+from tests import write_limit_is_on
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/install-baton.ps1"
@@ -38,6 +39,7 @@ class Base(unittest.TestCase):
         for name, value in (("user.name", "Tester"), ("user.email", "tester@example.invalid")): self.git("config", "--global", name, value)
         self.git("init", "-q"); self.git("commit", "-q", "--allow-empty", "-m", "first")
         self.ais = {"claude": FakeAI(None), "codex": FakeAI("not_installed"), "antigravity": FakeAI("not_installed")}
+        self.real_limit = setup._write_limit_item
         limit = patch.object(setup, "_write_limit_item", return_value=setup._item("write_limit", "ok", "")); limit.start(); self.addCleanup(limit.stop)
         self.support, self.directory = self.root / routing.SUPPORT, self.root / ".local_runtime/harness-managed"
 
@@ -73,6 +75,18 @@ class CheckTests(Base):
         self.ais["claude"] = FakeAI(None)
         (self.root / "sub").mkdir(); self.root = self.root / "sub"
         self.assertEqual([self.check()[0], self.check()[1]["project"]], [False, "todo"])
+
+    def test_the_write_limit_is_asked_as_a_run_asks_and_nothing_is_created(self):
+        from baton import confine
+        from baton.managed import ManagedStore
+        self.directory.mkdir(parents=True)
+        with patch.object(confine, "program", return_value="codex"), patch.object(confine.Confinement, "verify"), patch.object(confine, "is_on", write_limit_is_on):
+            self.assertEqual(self.real_limit(self.root, self.directory)["state"], "ok")
+            self.assertEqual(list(self.directory.iterdir()), [])
+            (self.root / ".codex").mkdir(); (self.root / ".codex/config.toml").write_text('[shell_environment_policy.set]\nTMP = "x"\n', encoding="utf-8")
+            self.assertEqual(self.real_limit(self.root, self.directory)["reason"], confine.UNAVAILABLE)
+            confine.switch(ManagedStore(self.directory, self.root), False)
+            self.assertEqual(self.real_limit(self.root, self.directory)["state"], "ok")
 
     def test_the_command_prints_json_and_needs_a_window_to_ask(self):
         for argv, code in ((["setup", "--check"], 3), (["setup"], 2)):
@@ -173,6 +187,12 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             program = self.target / "command" / ("baton.exe" if os.name == "nt" else "baton")
             self.assertEqual(subprocess.run([program, "hello"], env=self.env, capture_output=True, text=True, timeout=60).stdout.split(), [version, "hello"])
+
+    def test_an_environment_of_someone_else_is_not_touched(self):
+        self.publish("9.0.0")
+        own = self.target / ("Scripts/python.exe" if os.name == "nt" else "bin/python"); own.parent.mkdir(parents=True); own.write_text("mine")
+        self.assertNotEqual(self.install().returncode, 0)
+        self.assertEqual([path for path in self.target.rglob("*") if path.is_file()], [own])
 
     def test_another_file_than_the_released_one_is_not_installed(self):
         self.publish("9.0.0", sha="0" * 64)
