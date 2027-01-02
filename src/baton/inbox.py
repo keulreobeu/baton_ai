@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 
 from . import assurance, group as groups
-from .contracts import HarnessError, digest, identifier
+from .contracts import HarnessError, digest, person
 from .isolation import process_alive, snapshot
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question
 from .managed import TERMINAL
@@ -168,7 +168,7 @@ def waiting(store):
 
 def answer(store, task, choice, token, by, text=None):
     """Apply one answer to the state shown with `token`; a changed state is refused."""
-    identifier(by)
+    by = person(by)
     if choice not in ANSWERS:
         raise HarnessError("unknown_answer")
     if (choice == "answer") != (text is not None): raise HarnessError("answer_text_required" if text is None else "answer_text_not_expected")

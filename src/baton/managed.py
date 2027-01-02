@@ -10,7 +10,7 @@ import sqlite3
 import time
 import uuid
 
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, replace_file, safe, spelled_path
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, person, replace_file, safe, spelled_path
 from .providers import EFFORTS, PROVIDERS, REMOVED_PROVIDERS, listed, single
 
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question, readable_answer
@@ -628,7 +628,7 @@ class ManagedStore:
 
     def answer_question(self, task, text, *, by, decision=None):
         """SELECT-001: store a person's answer and queue the Task again, all in one step or not at all."""
-        identifier(by); text = readable_answer(text)
+        by = person(by); text = readable_answer(text)
         from .isolation import git, snapshot
         from .runtime import execution_lock
         with execution_lock(self.root, "task", task):
@@ -703,7 +703,7 @@ class ManagedStore:
         return self.get(task)
 
     def approve(self, task, reviewer, *, decision=None):
-        identifier(reviewer)
+        reviewer = person(reviewer)
         from .runtime import execution_lock
         from .assurance import direct, unverified
         from .evidence import approval_proof, direct_commit

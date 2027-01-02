@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import time
+import unicodedata
 
 
 class HarnessError(ValueError):
@@ -24,6 +25,8 @@ STATES = {"master": "implementing", "planner": "planning", "engineer": "implemen
           "reviewer": "reviewing", "evaluator": "evaluating"}
 SECRET = re.compile(r"(?:(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|(?:api[_-]?key|password|secret|access[_-]?token|authorization)[\"'\s]*[=:][\"'\s]*\S+)", re.I)
 SENSITIVE_FIELDS = {"api_key", "apikey", "api-key", "password", "secret", "access_token", "access-token", "authorization"}
+
+_BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U00013441\U00013442\U00016fe4\U000e0100-\U000e01ef]")  # letters and marks that show nothing
 
 
 def encode(value) -> str:
@@ -69,6 +72,16 @@ def identifier(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value):
         raise HarnessError("invalid_identifier")
     return value
+
+
+def person(value: str) -> str:
+    """The name a person gives for the record: an identifier whose letters may be of any language, never a file name."""
+    name = unicodedata.normalize("NFC", value) if isinstance(value, str) and len(value) <= 400 else ""
+    kinds = [unicodedata.category(char) for char in name]
+    plain = all(char.isalnum() or char in "-_" or kind in {"Mn", "Mc"} for char, kind in zip(name, kinds))
+    if not 1 <= len(name) <= 100 or not plain or kinds[0] in {"Mn", "Mc"} or _BLANK.search(name):
+        raise HarnessError("invalid_identifier")
+    return name
 
 
 def relative_path(value: str) -> str:

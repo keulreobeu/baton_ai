@@ -15,7 +15,7 @@
 
   Object.assign(lounge.MESSAGES, {
     answer_name_required: "먼저 답을 기록할 이름을 저장하세요.",
-    answer_name_invalid: "이름은 영문, 숫자, -, _만 100자까지 쓸 수 있습니다.",
+    answer_name_invalid: "이름은 글자(한글 포함), 숫자, -, _만 100자까지 쓸 수 있습니다. 띄어쓰기는 쓸 수 없습니다.",
     console_unsupported: "새 창 열기는 Windows에서만 됩니다.",
     console_failed: "새 창을 열지 못했습니다.",
     keys_unavailable: "키 관리를 열지 못했습니다. 콘솔에서 baton credentials를 실행하면 이유가 보입니다.",

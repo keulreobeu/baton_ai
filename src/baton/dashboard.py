@@ -14,7 +14,7 @@ import threading
 import webbrowser
 
 from . import assurance, group, inbox, rd
-from .contracts import HarnessError, identifier
+from .contracts import HarnessError, person
 from .http_helpers import MAX_REQUEST_BYTES, STATIC_ROOT, LocalPageHandler, discard_rejected_body
 from .isolation import process_alive
 from .ladder import attempt_limit
@@ -101,7 +101,7 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port, store, by):
-        self.store, self.by = store, identifier(by)
+        self.store, self.by = store, person(by)
         self.experiments = rd.Experiments(store)
         self.csrf_token, self.secret = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
         self.one = threading.Lock()  # one reading or answer at a time
