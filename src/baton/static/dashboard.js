@@ -10,12 +10,12 @@
       ready: "실행 대기", running: "실행 중", paused: "멈춤", waiting: "한도 대기", closed: "종료",
       splitting: "작업을 나누는 중", planned: "계획 승인 필요", stopped: "나누지 못함", completed: "완료", cancelled: "취소됨", COLLECTED: "묶음에 모음" },
     level: { fast: "빠름", standard: "표준", strict: "엄격" },
-    check: { passed: "통과", failed: "실패", stopped: "끝내지 못함", stale: "변경 뒤 다시 필요", changes_requested: "수정 필요", unresolved: "지적이 남음" },
+    check: { passed: "통과", failed: "실패", stopped: "끝내지 못함", stale: "변경 뒤 다시 필요", changes_requested: "수정 필요", unresolved: "지적이 남음", not_reviewed: "검토하지 못함" },
     area: { many_files: "파일 3개 이상", many_lines: "80줄 이상", tests: "테스트", auth: "인증", database: "DB", ci: "CI 설정" },
     cause: { hypothesis: "가설", implementation: "구현", resources: "자원 부족", measurement: "측정", none: "이상 없음" },
     answer: { approve: "승인", retry: "다시 실행", recover: "정리 후 다시 실행", answer: "답하기", cancel: "Task 취소", continue: "이어서 실행", discard: "버리고 이어서",
       promote: "Task 초안으로 저장", stop: "실험 마침", accept_plan: "계획 승인", replan: "남은 일 다시 나누기", restart: "처음부터 다시 작성",
-      collect: "지적이 남은 채로 모으기", raise_limit: "실행 횟수 늘리기" },
+      collect: "지적이 남은 채로 모으기", review: "검토만 다시", raise_limit: "실행 횟수 늘리기" },
     reason: { review_required: "테스트를 통과해 승인을 기다립니다", worker_stopped: "실행하던 프로세스가 사라졌습니다", quota_wait_expired: "한도 대기 시간이 끝났습니다",
       skills_not_approved: "승인하지 않았거나 바뀐 스킬이 있어 AI를 시작하지 않았습니다. 라운지의 스킬이나 baton skills에서 확인해 주세요",
       validation_failed: "테스트가 실패했습니다", clean_check_failed: "새 폴더에서 테스트가 실패했습니다", auto_review_missing: "현재 변경에 대한 교차 검토가 없습니다", auto_review_not_passed: "교차 검토를 통과해야 합니다",
@@ -33,7 +33,7 @@
       answer_text_required: "답을 적어 주세요", answer_too_long: "답은 2,000자까지 쓸 수 있습니다", answer_looks_sensitive: "비밀값이나 개인정보로 보이는 내용이 있어 저장하지 않았습니다", answer_not_text: "저장할 수 없는 글자가 있습니다",
       ladder_exhausted: "올릴 단계가 없는데 같은 테스트가 또 실패했습니다", validation_state_changed: "테스트하는 동안 파일이 바뀌었습니다", changes_hidden_from_git: "Git에 보이지 않게 바뀐 파일이 있습니다", git_settings_changed: "작업하는 동안 Git 설정이 바뀌었습니다. baton git-settings로 확인해 주세요", checks_confinement_unavailable: "테스트가 폴더 밖에 쓰지 못하게 막을 수 없어 멈췄습니다. Codex를 업데이트하거나 baton write-limit을 확인해 주세요", checks_write_limit_changed: "AI가 일하는 동안 테스트의 쓰기 제한이 꺼져 다시 켜고 멈췄습니다", commit_content_differs: "Git이 테스트한 것과 다른 내용을 커밋하려 해 멈췄습니다", starting_files_changed: "시작할 때의 파일을 다시 만들 수 없습니다", file_record_changed: "시작할 때 적어 둔 파일 기록이 바뀌었습니다", validation_record_unreadable: "테스트 기록을 읽을 수 없습니다", validation_tests_skipped: "건너뛴 테스트가 있습니다",
       required_tests_not_executed: "꼭 필요한 테스트가 실행되지 않았습니다", validation_tests_not_run: "실행된 테스트가 없습니다", validation_failure_unclear: "검사가 실패했지만 원인을 알 수 없습니다",
-      group_plan_ready: "나눈 계획을 확인하고 승인해 주세요", group_review_required: "모두 모았고 마지막 검사를 통과했습니다. 전체를 승인할 수 있습니다", group_review_not_passed: "전체 검토를 통과하지 못해 승인할 수 없습니다",
+      group_plan_ready: "나눈 계획을 확인하고 승인해 주세요", group_review_required: "모두 모았고 마지막 검사를 통과했습니다. 전체를 승인할 수 있습니다", group_review_findings: "테스트는 통과했지만 전체 검토에 지적이 남았습니다. 지적을 확인한 뒤 결정해 주세요", group_review_missing: "테스트는 통과했지만 전체 검토를 하지 못했습니다. 확인한 뒤 결정해 주세요", group_review_not_passed: "전체 검토를 통과하지 못해 승인할 수 없습니다",
       group_checks_failed: "함께 모은 상태에서 테스트가 실패했습니다", group_checks_stopped: "모은 상태의 검사를 끝내지 못했습니다", group_run_limit: "AI 실행 횟수의 상한에 닿았습니다", group_task_stopped: "멈춘 Task가 있습니다. 그 Task에 답하거나 남은 일을 다시 나눌 수 있습니다",
       group_review_too_large: "전체 변경이 너무 커서 엄격 강도의 검토를 할 수 없습니다", group_branch_checked_out: "묶음 브랜치가 다른 작업 폴더에 열려 있습니다. 닫으면 이어서 모읍니다", group_branch_moved: "묶음 브랜치에 BATON이 만들지 않은 변화가 있습니다",
       group_step_failed: "이 단계에서 예상하지 못한 오류가 났습니다", group_branch_missing: "묶음 브랜치가 없습니다", group_branch_exists: "같은 이름의 브랜치가 이미 있습니다", group_has_no_tasks: "남은 Task가 없습니다", group_merge_conflict: "두 Task가 같은 파일을 바꿔 모을 수 없습니다", checks_changed_files: "검사가 파일을 바꿨습니다",
@@ -209,7 +209,7 @@
       if (open.length) box.append(make("p", "Task 검토에서 남은 지적"), list(open));
     }
     if (item.final) {
-      box.append(make("p", `마지막 검사: ${say("check", item.final.status)}${item.final.reason ? ` (${say("reason", item.final.reason)})` : ""}`), list(item.final.checks.map(checked)));
+      box.append(make("p", `마지막 검사: ${say("check", item.final.checks_status)}${item.final.reason ? ` (${say("reason", item.final.reason)})` : ""}`), list(item.final.checks.map(checked)));
       if (item.final.output) box.append(make("pre", item.final.output));
       const review = item.final.review;
       if (review) box.append(make("p", review.reason === "no_independent_reviewer" ? "전체 검토 없음: 작성하지 않은 AI가 남지 않았습니다" : `전체 검토: ${say("check", review.status)}${review.reviewer_provider ? `, ${review.reviewer_provider}` : ""}${review.reason ? ` (${say("reason", review.reason)})` : ""}`),

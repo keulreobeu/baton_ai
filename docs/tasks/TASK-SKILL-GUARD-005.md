@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-SKILL-GUARD-005"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/SKILL-GUARD-001.md"]
@@ -13,8 +13,13 @@ scope = ["src/baton/skills.py", "tests/test_skills.py", "docs/specs/SKILL-GUARD-
 acs = ["SKILL-GUARD-001-AC-02"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53268413498 (pull_request, headSha 876f89c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1804
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-SKILL-GUARD-005.md"
 acs = ["SKILL-GUARD-001-AC-02"]
 
@@ -58,3 +63,7 @@ Route B, L3. 작은 수정이지만 승인 경계라 독립 검토를 받는다.
 - `etag`(100자)와 동기화 표시의 낱말(24자, 8개까지)에는 하이픈으로 이은 짧은 글이 들어갈 수 있다. 남겨 둔 위험이다. 두 파일을 AI가 읽는지는 확인하지 않았다.
 
 이 수정은 다시 검토하지 않았다. 실제 Windows와 PC의 실제 값은 이 검토에서 확인하지 않았다.
+
+## 완료
+
+2027-01-02(KST) PR 75로 main에 병합했다(`53bd24d`). Windows Python 3.11과 3.12에서 각각 1804개가 통과했다(run 53268413498).

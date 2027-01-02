@@ -298,7 +298,7 @@ def finish(runner, name, stop):
     with groups.edit(store, name) as (c, now):
         if now["status"] != groups.RUNNING or now["control"] or now["result"]["collected"] != row["result"]["collected"]: return False
         now["result"]["final"] = final
-        groups._event(store, c, name, "CHECKED", {"commit": tip, "status": final["status"], "review": final["review"] and final["review"]["status"]})
+        groups._event(store, c, name, "CHECKED", {"commit": tip, "status": groups.outcome(final), "review": final["review"] and final["review"]["status"]})
     return True
 
 
@@ -321,7 +321,8 @@ def _next(store, name):
     if row["control"]: return None
     if row["status"] == groups.SPLITTING: return None if groups.out_of_runs(row) else ("split", None)
     if row["status"] != groups.RUNNING: return None
-    if row["result"]["recheck"]: return "verify", row["result"]["recheck"][0]
+    paused = {r["id"] for r in rows if r["control"]}
+    if again := [task for task in row["result"]["recheck"] if task not in paused]: return "verify", again[0]
     done = groups.collected(row)
     for r in rows:
         if r["id"] not in done and r["state"] == "REVIEW_REQUIRED" and not r["lease"] and not r["control"] and not groups.held(r, row): return "collect", r["id"]
@@ -339,19 +340,37 @@ def _verify(runner, name, task, stop):
     try: runner.verify(task)
     except HarnessError as exc:
         if str(exc) in BUSY: raise
-    if stop(): return False  # it goes on from here later
+    if stop() or runner.store.get(task)["state"] == "PAUSED": return False  # it goes on from here later
     with groups.edit(runner.store, name) as (_, row):
         if task in row["result"]["recheck"]: row["result"]["recheck"].remove(task)
     return True
 
 
+def _reviews(runner, halt):
+    """The reviews that a person asked for alone, of Tasks outside a group. True when one was settled."""
+    store, settled = runner.store, False
+    for task in store.queued_reviews():
+        if halt(): break
+        row = store.get(task)
+        if not store.review_queued(row): continue  # paused or cancelled since
+        try:
+            check_repository(store)
+            runner.verify(task, stage="checkpoint", review=True)
+        except Exception as exc:  # one Task must not end the worker for all others
+            if isinstance(exc, HarnessError) and (str(exc) in BUSY or str(exc).startswith("git_settings_")): continue  # it stays queued
+        if halt(): break  # it goes on from here later
+        if store.get(task)["state"] == "PAUSED": continue  # also this, once a person resumes it
+        store.review_ended(task, row["result"]["review_due"]); settled = True
+    return settled
+
+
 def due(store):
-    return any(_next(store, name) or groups.get(store, name)["result"]["moving"] or _left_over(store, name) for name in groups.names(store, active=True))
+    return bool(store.queued_reviews()) or any(_next(store, name) or groups.get(store, name)["result"]["moving"] or _left_over(store, name) for name in groups.names(store, active=True))
 
 
 def advance(runner, halt=lambda: None):
     """One step for each group that has something to do. True when anything was settled."""
-    store, settled = runner.store, False
+    store, settled = runner.store, _reviews(runner, halt)
     for name in groups.names(store, active=True):
         def stop():
             if (reason := halt()): return reason

@@ -538,6 +538,7 @@ class ManagedStore:
                 # failure when its validation list is replaced.
                 result["official_v3_unresolved"] = True
             values.update(result)
+            if release and state not in {"INTERRUPTED", "PAUSED"}: values.pop("review_due", None)  # whatever ran, it was the answer to that
             safe(values)
             if headroom and len(encode(values).encode()) + headroom > PAYLOAD_LIMIT:
                 # CI-VTIER-001 8th review R802: room a later write to this record must still have.
@@ -622,8 +623,9 @@ class ManagedStore:
                 elapsed = r["elapsed"] + max(0, time.time() - r["started"])
                 c.execute("UPDATE managed_tasks SET elapsed=? WHERE id=?", (elapsed, task))
                 self.event(c, task, "INTERRUPTED", {"reason": "dead_worker"})
-            c.execute("UPDATE managed_tasks SET state='READY',lease=NULL,pid=NULL,control=NULL WHERE id=?", (task,))
-            self.event(c, task, "READY", {"recovered": recover})
+            state = "REVIEW_REQUIRED" if self._review_pending(c, r) else "READY"
+            c.execute("UPDATE managed_tasks SET state=?,lease=NULL,pid=NULL,control=NULL WHERE id=?", (state, task))
+            self.event(c, task, state, {"recovered": recover})
         return self.observe_idle_state(task)
 
     def answer_question(self, task, text, *, by, decision=None):
@@ -781,6 +783,36 @@ class ManagedStore:
     def validation_interrupted(self, row):
         """An interrupted `validate` can be repeated without running the author again."""
         with self.tx() as c: return bool(row["worktree"]) and self._repeatable(c, self.row(c, row["id"]))
+
+    def queue_review(self, task, decision):
+        """LIMIT-001: a person asks for the review of these files alone. A worker carries it out; no author is started."""
+        with self.tx() as c:
+            r = self.row(c, task)
+            self._decide(c, r, decision)
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode({**json.loads(r["result"]), "review_due": uuid.uuid4().hex}), task))
+        return self.get(task)
+
+    def review_queued(self, row):
+        """Whether a worker still has to carry out `queue_review`, also after one that was stopped in the middle."""
+        if not row["result"].get("review_due") or row["control"] or row["state"] == "READY": return False
+        return row["state"] == "REVIEW_REQUIRED" and not row["lease"] or self.validation_interrupted(row)
+
+    def queued_reviews(self):
+        with self.tx() as c: names = [r["id"] for r in c.execute("SELECT id FROM managed_tasks WHERE json_extract(result,'$.review_due') IS NOT NULL ORDER BY priority,id")]
+        return [name for name in names if self.review_queued(self.get(name))]
+
+    def _review_pending(self, c, r):
+        """Whether the next step of this Task is its review, so that going on must not start its author."""
+        group = json.loads(r["body"])["execution"].get("group")
+        if not group: return bool(json.loads(r["result"]).get("review_due"))
+        from .group import _row
+        return r["id"] in _row(c, group)["result"]["recheck"]
+
+    def review_ended(self, task, request):
+        """Forget this request. One that a person made meanwhile stays."""
+        with self.tx() as c:
+            values = json.loads(self.row(c, task)["result"])
+            if values.get("review_due") == request and values.pop("review_due", None): c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
 
     def _prepare_validation(self, c, r):
         if not self._author_finished(c, r): raise HarnessError("worker_busy" if r["lease"] else "validation_not_ready")

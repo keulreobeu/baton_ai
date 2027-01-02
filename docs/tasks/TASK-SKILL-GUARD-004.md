@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-SKILL-GUARD-004"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/SKILL-GUARD-001.md"]
@@ -13,8 +13,13 @@ scope = ["README.md", "src/baton/skills.py", "src/baton/contracts.py", "src/bato
 acs = ["SKILL-GUARD-001-AC-02"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53253272306 (pull_request, headSha 77ad42c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1802
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-SKILL-GUARD-004.md"
 acs = ["SKILL-GUARD-001-AC-02"]
 
@@ -59,3 +64,7 @@ Codex 0.180.0은 `~/.claude`를 열지 않았다. Antigravity는 여기서 띄�
 작성에 참여하지 않은 하위 에이전트(작성자와 같은 Claude 계열)가 `.staging` 수정을 검토해 PASS_WITH_FINDINGS로 판정했다. Claude Code가 읽는데 확인에서 빠지는 배치는 찾지 못했다. 추적표에 이 Task가 빠진 것, 맞추는 중에 시작하면 새 버전이 확인 없이 들어갈 수 있는 순간을 적지 않은 것, 시스템 파일의 예외를 적지 않은 것을 지적했고 모두 고쳤다. Windows에서는 돌려 보지 않았다.
 
 이름 규칙은 다른 하위 에이전트가 검토해 FAIL로 판정했다. 위키 문서의 주인 이름만 정리하지 않은 채 저장돼, 풀어쓴 한글로 승인하면 그 사람이 다음에 문서를 고치지 못했다. 고치고 시험을 더했다. 출력이 그 글자를 담지 못하면 목록 명령이 실패하던 것도 고쳤고(이때는 `\u` 표기로 보인다), 빈칸으로 보이는 드문 글자 세 개를 더 거절한다. 이 수정은 다시 검토하지 않았다. 비슷하게 생긴 글자(그리스 문자 `Α` 같은 것)는 받는다. 이름은 기록용이고 권한을 정하지 않는다.
+
+## 완료
+
+2027-01-02(KST) PR 74로 main에 병합했다(`54314ed`). Windows Python 3.11과 3.12에서 각각 1802개가 통과했다(run 53253272306).

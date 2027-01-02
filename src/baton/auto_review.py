@@ -228,6 +228,11 @@ def parse_verdict(text):
     return value["verdict"], findings
 
 
+def rejects(text):
+    """Whether an answer asks for changes, also one whose findings cannot be read."""
+    return re.search(r'"verdict"\s*:\s*"CHANGES_REQUESTED"', text or "") is not None
+
+
 def readable(answer):
     """(verdict, findings) of whatever a reviewer returned, checked again here, or None."""
     try: return parse_verdict(json.dumps({"verdict": answer[0], "findings": answer[1]}, ensure_ascii=False))
@@ -280,6 +285,13 @@ COPY_ERRORS = {"review_copy_unavailable", "review_material_incomplete", "review_
 
 def manifest_hash(manifest, base):
     return digest({"base": base, "files": manifest})
+
+
+def judged_again(record, manifest, base):
+    """A `stale` record whose files are back as they were when the reviewer found something: the findings stand, else None."""
+    if not isinstance(record, dict) or record.get("status") != "stale" or not record.get("findings") or record.get("manifest_hash") != manifest_hash(manifest, base):
+        return None
+    return {**record, "status": "unresolved", "reason": "findings_still_open"}
 
 
 def outdated(record, manifest, base):

@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-REALWORK-004"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/CHANGE-CHECK-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/managed_cli.py", "tests/test_status_table.py", "docs/tasks",
 acs = ["CHANGE-CHECK-001-AC-01"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53268413498 (pull_request, headSha 876f89c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1804
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-REALWORK-004.md"
 acs = ["CHANGE-CHECK-001-AC-01"]
 ```
@@ -33,3 +38,7 @@ Route A, L2.
 ## 남는 것
 
 - AI가 등록이나 실행처럼 상태를 바꾸는 명령을 작업 폴더에서 실행하면 지금처럼 멈춘다.
+
+## 완료
+
+2027-01-02(KST) PR 75로 main에 병합했다(`53bd24d`). Windows Python 3.11과 3.12에서 각각 1804개가 통과했다(run 53268413498).

@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-RESEARCH-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/RESEARCH-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/research.py", "src/baton/research_skills", "src/baton/bundle
 acs = ["RESEARCH-001-AC-01", "RESEARCH-001-AC-02", "RESEARCH-001-AC-03", "RESEARCH-001-AC-04"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53026577349 (pull_request, headSha 2ac9faf): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1749
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-RESEARCH-002.md"
 acs = ["RESEARCH-001-AC-01", "RESEARCH-001-AC-02", "RESEARCH-001-AC-03", "RESEARCH-001-AC-04"]
 ```
@@ -29,3 +34,7 @@ Route B. 이미 있는 스킬 파일과 규칙을 한 폴더로 묶고 설명을
 ## 검증
 
 가짜 AI로만 시험하며 모델 호출과 인터넷 접속은 없다. 실제 AI가 이 스킬로 조사하는 것은 아직 해 보지 않았다.
+
+## 완료
+
+2027-01-01(KST) PR 65로 main에 병합했다(`932f2c7`). Windows Python 3.11과 3.12에서 각각 1749개가 통과했다(run 53026577349).

@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-SPLIT-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/SPLIT-001.md"]
@@ -11,8 +11,13 @@ scope = ["integrations/orca-split", "src/baton/bundled/baton-split", "tests/test
 acs = ["SPLIT-001-AC-01", "SPLIT-001-AC-02", "SPLIT-001-AC-03", "SPLIT-001-AC-04"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53253272306 (pull_request, headSha 77ad42c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1802
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-SPLIT-001.md"
 acs = ["SPLIT-001-AC-01", "SPLIT-001-AC-02", "SPLIT-001-AC-03", "SPLIT-001-AC-04"]
 ```
@@ -55,3 +60,7 @@ Route B, L2. 새 기능이지만 BATON의 실행, 인증, 과금, 승인, 복구
 - 방법: 실제 대화의 최근 30번(사용자 글과 그 앞의 마지막 답변)을 이어받은 대화로 만들고 다음 글을 보냈다. 스킬 말고 다른 도구는 훅으로 막았다. 정답표는 첫 실행 전에 고정했고 두 번째에도 그대로 썼다.
 - 한계: 정답은 Claude가 정했고 사용자가 확인하지 않았다. 놓친 글을 본 뒤 설명을 고치고 같은 글로 다시 재서, 새 대화에서는 더 낮을 수 있다. 포크는 6개뿐이고 상황마다 한 번씩만 돌렸다. 인계는 다른 대화의 첫 글 7개를 두 곳씩 끼워 넣은 것이라 실제로 있던 전환이 아니다. Codex, Antigravity, Orca 안에서의 추천은 재지 않았다.
 - 대화 본문은 저장소에 넣지 않는다.
+
+## 완료
+
+PR 68과 69로 main에 병합했다. Windows 전체 테스트는 두 변경을 담은 PR 74에서 확인했다. Windows Python 3.11과 3.12에서 각각 1802개가 통과했다(run 53253272306).

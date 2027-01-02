@@ -245,7 +245,7 @@ def main(argv=None, *, workspace=None):
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
     target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment"); target.add_argument("--group")
     s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop",
-                                              "accept_plan", "replan", "restart", "collect", "raise_limit"))
+                                              "accept_plan", "replan", "restart", "collect", "review", "raise_limit"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
     s.add_argument("--by", help="Your name for the record: letters of any language, digits, - and _, without spaces.")
     s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")

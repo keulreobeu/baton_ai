@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-LOUNGE-CHATS-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/LOUNGE-CHATS-001.md"]
@@ -12,6 +12,21 @@ adr = "docs/adr/ADR-LOUNGE-CHATS-001.md"
 base = "13250c3"
 scope = ["README.md", "src/baton/ai_delivery.py", "src/baton/private_dir.py", "src/baton/lounge_launcher.py", "src/baton/chats.py", "src/baton/chat_records.py", "src/baton/chat_dashboard.py", "src/baton/lounge_chats.py", "src/baton/lounge_server.py", "src/baton/lounge_setup.py", "src/baton/managed_cli.py", "src/baton/static", "tests/test_chats.py", "tests/test_lounge_launcher.py", "tests/test_lounge_chats.py", "docs/specs/LOUNGE-CHATS-001.md", "docs/plans/lounge-chats.md", "docs/adr/ADR-LOUNGE-CHATS-001.md", "docs/tasks", "docs/sdd/traceability.json"]
 acs = ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-07", "LOUNGE-CHATS-001-AC-08"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 53026577349 (pull_request, headSha 2ac9faf): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1749
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/tasks/TASK-LOUNGE-CHATS-002.md"
+acs = ["LOUNGE-CHATS-001-AC-05", "LOUNGE-CHATS-001-AC-07", "LOUNGE-CHATS-001-AC-08"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/tasks/TASK-LOUNGE-CHATS-002.md#독립-검토"
 ```
 
 ## Route
@@ -44,5 +59,8 @@ Route A. 대화 본문을 다루는 화면과 AI 전달 코드의 자리를 바�
 
 - Linux: 채팅 시험 42개와 영향 받는 라운지 시험을 돌렸다. 라운지 시험의 실패는 Windows 전용 부분이며 바꾸기 전과 같다.
 - 화면: 가짜 답으로 목록, 하루 보기, 대화 보기, 미리보기, 분석까지 눌러 봤고 390px에서 넘치지 않는다.
-- 남은 것: Windows CI, 사용자가 처음 누르는 실제 분석.
+- 남은 것: 사용자가 처음 누르는 실제 분석.
 
+## 완료
+
+2027-01-01(KST) PR 65로 main에 병합했다(`932f2c7`). Windows Python 3.11과 3.12에서 각각 1749개가 통과했다(run 53026577349).

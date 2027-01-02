@@ -171,6 +171,7 @@
     "docs/tasks/TASK-SKILL-GUARD-003.md",
     "docs/specs/RELEASE-001.md",
     "docs/tasks/TASK-RELEASE-001.md",
+    "docs/tasks/TASK-RELEASE-002.md",
     "docs/specs/SPLIT-001.md",
     "docs/tasks/TASK-SPLIT-001.md",
     "docs/specs/UPGRADE-001.md",
@@ -180,6 +181,7 @@
     "docs/tasks/TASK-SKILL-GUARD-005.md",
     "docs/tasks/TASK-REVIEW-002.md",
     "docs/tasks/TASK-REALWORK-004.md",
+    "docs/tasks/TASK-REVIEW-AGAIN-001.md",
     "docs/specs/STRUCTURE-001.md",
     "docs/tasks/TASK-STRUCTURE-001.md",
     "docs/specs/LOST-TESTS-001.md",
@@ -3200,6 +3202,14 @@
             {
               "file": "tests/test_quota_wait.py",
               "symbol": "QuotaWaitTests.test_approval_keeps_its_evidence_and_never_merges"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_worker_repeats_only_the_review_a_person_asked_for"
+            },
+            {
+              "file": "tests/test_assurance.py",
+              "symbol": "AssuranceTests.test_a_judged_or_unfinished_result_offers_no_second_review"
             }
           ]
         }
@@ -4606,7 +4616,8 @@
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_standard_asks_about_findings_and_reviews_the_whole"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_unclear_checks_changed_files_and_secrets_stop_one_task"},
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_edits_after_the_checks_are_not_taken"},
-          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"}
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_task_raised_to_strict_is_not_taken_on_its_old_evidence"},
+          {"file": "tests/test_group.py", "symbol": "GroupTests.test_only_a_missing_review_is_repeated_and_never_its_author"}
         ]},
         {"id": "PARALLEL-001-AC-08", "tests": [
           {"file": "tests/test_group.py", "symbol": "GroupTests.test_a_change_that_breaks_the_others_goes_back_once"},

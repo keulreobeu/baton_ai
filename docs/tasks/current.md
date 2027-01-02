@@ -1,32 +1,40 @@
 # BATON 현재 개발
 
+## 0.3.0 배포 준비
+
+[TASK-RELEASE-002](TASK-RELEASE-002.md) in_progress. 라운지를 뺀 0.3.0의 버전과 안내를 맞추고 설치와 업데이트를 시험한다. Windows CI, 병합과 게시 결정이 남았다.
+
+## 검토 결과의 표시와 검토만 다시 하기
+
+[TASK-REVIEW-AGAIN-001](TASK-REVIEW-AGAIN-001.md) in_progress. 묶음의 전체 검토에 지적이 남으면 통과로 표시하지 않고, 작성이 끝난 작업의 검토만 다시 시킬 수 있게 한다. Windows CI와 병합 결정이 남았다.
+
 ## Windows 설치와 업데이트 확인
 
-[TASK-UPGRADE-001](TASK-UPGRADE-001.md) in_progress. 게시된 0.1.0과 0.2.0에서 새 버전으로 올려도 기록이 남고 작업이 이어지는지 확인하고, 막히던 곳을 고쳤다. Windows CI와 병합 결정이 남았다.
+[TASK-UPGRADE-001](TASK-UPGRADE-001.md) verified. 게시된 0.1.0과 0.2.0에서 새 버전으로 올려도 기록이 남고 작업이 이어지는지 확인하고, 막히던 곳을 고쳤다. PR 74로 병합했다.
 
 ## CI 계획의 크기 줄이기
 
-[TASK-CI-PLAN-SIZE-001](TASK-CI-PLAN-SIZE-001.md) in_progress. 압축 방식을 바꿔 계획을 약 17% 줄였다. Windows CI와 병합 결정이 남았다.
+[TASK-CI-PLAN-SIZE-001](TASK-CI-PLAN-SIZE-001.md) verified. 압축 방식을 바꿔 계획을 약 17% 줄였다. PR 74로 병합했다.
 
 ## 구독 구성에 맞춘 작업 구조
 
-[TASK-STRUCTURE-001](TASK-STRUCTURE-001.md) in_progress. 구독 구성(솔로, 콤보, 파워)을 추천하고, 대화가 직접 할지 워커에게 맡길지 정하는 스킬(`baton-work`)을 더한다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
+[TASK-STRUCTURE-001](TASK-STRUCTURE-001.md) verified. 구독 구성(솔로, 콤보, 파워)을 추천하고, 대화가 직접 할지 워커에게 맡길지 정하는 스킬(`baton-work`)을 더한다. PR 74로 병합했다. 실제 AI 확인이 남았다.
 
 ## 지워진 테스트 경고
 
-[TASK-LOST-TESTS-001](TASK-LOST-TESTS-001.md) in_progress. 변경이 테스트나 그 안의 검사를 지우거나 줄이면 승인함에서 경고한다. 승인을 막지는 않는다. Windows CI와 병합 결정이 남았다.
+[TASK-LOST-TESTS-001](TASK-LOST-TESTS-001.md) verified. 변경이 테스트나 그 안의 검사를 지우거나 줄이면 승인함에서 경고한다. 승인을 막지는 않는다. PR 74로 병합했다.
 
 ## 첫 설정 한 번에 끝내기
 
-[TASK-FIRST-SETUP-001](TASK-FIRST-SETUP-001.md) in_progress. 설치 스크립트 하나와 `baton setup`으로 파일 확인, 설치, 로그인 확인, 스킬 승인, 구독 정보 입력을 이어서 끝낸다. Windows CI와 병합 결정, 실제 PC 확인이 남았다.
+[TASK-FIRST-SETUP-001](TASK-FIRST-SETUP-001.md) in_progress. 설치 스크립트 하나와 `baton setup`으로 파일 확인, 설치, 로그인 확인, 스킬 승인, 구독 정보 입력을 이어서 끝낸다. PR 74로 병합했다. 실제 PC 확인이 남았다.
 
 ## 대화 나누기 추천
 
-[TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
+[TASK-SPLIT-001](TASK-SPLIT-001.md) verified. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. PR 68과 69로 병합했다. Windows의 Orca에서 실제로 쓰는 확인이 남았다.
 
 ## 라운지를 뺀 배포
 
-[TASK-RELEASE-001](TASK-RELEASE-001.md) in_progress. UI를 고치기 전까지 배포본에서 라운지를 빼고 나머지 기능만 넣는다. Windows CI와 0.2.0 배포가 남았다.
+[TASK-RELEASE-001](TASK-RELEASE-001.md) verified. UI를 고치기 전까지 배포본에서 라운지를 빼고 나머지 기능만 넣는다. PR 65로 병합했고 0.2.0을 게시했다.
 
 ## 악성 스킬 막기
 
@@ -34,19 +42,19 @@
 
 [TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) verified. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. PR 62로 병합했다.
 
-[TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
+[TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) verified. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. PR 64로 병합했다.
 
-[TASK-SKILL-GUARD-005](TASK-SKILL-GUARD-005.md) in_progress. Claude Code의 플러그인 동기화 기록 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
+[TASK-SKILL-GUARD-005](TASK-SKILL-GUARD-005.md) verified. Claude Code의 플러그인 동기화 기록 때문에 작업이 멈추지 않게 한다. PR 75로 병합했다.
 
-[TASK-REVIEW-002](TASK-REVIEW-002.md) in_progress. 값을 읽는 평범한 코드와 가짜 값을 비밀값으로 보지 않게 한다. Windows CI와 병합 결정이 남았다.
+[TASK-REVIEW-002](TASK-REVIEW-002.md) verified. 값을 읽는 평범한 코드와 가짜 값을 비밀값으로 보지 않게 한다. PR 75로 병합했다.
 
-[TASK-REALWORK-004](TASK-REALWORK-004.md) in_progress. AI가 작업 목록을 보기만 해도 범위 밖 변경으로 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
+[TASK-REALWORK-004](TASK-REALWORK-004.md) verified. AI가 작업 목록을 보기만 해도 범위 밖 변경으로 멈추지 않게 한다. PR 75로 병합했다.
 
-[TASK-SKILL-GUARD-004](TASK-SKILL-GUARD-004.md) in_progress. Claude 앱이 스킬을 맞추는 동안 쓰는 폴더 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
+[TASK-SKILL-GUARD-004](TASK-SKILL-GUARD-004.md) verified. Claude 앱이 스킬을 맞추는 동안 쓰는 폴더 때문에 작업이 멈추지 않게 한다. PR 74로 병합했다.
 
 ## 라운지 없이 쓰는 리서치 스킬
 
-[TASK-RESEARCH-002](TASK-RESEARCH-002.md) in_progress. 조사 방법과 규칙을 스킬 하나(`baton-research`)로 묶어 Claude Code, Codex, Antigravity에서 바로 쓴다. Windows CI와 병합 결정이 남았다.
+[TASK-RESEARCH-002](TASK-RESEARCH-002.md) verified. 조사 방법과 규칙을 스킬 하나(`baton-research`)로 묶어 Claude Code, Codex, Antigravity에서 바로 쓴다. PR 65로 병합했다.
 
 ## 라운지의 리서치 모드
 
@@ -74,7 +82,7 @@
 
 [TASK-LOUNGE-CHATS-001](TASK-LOUNGE-CHATS-001.md) in_progress. AI 대화를 모아 날짜별로 문제, 해결, 결정을 보인다. 2026-12-31 사용자가 설계와 병합을 승인했다. Windows 전체 시험이 남았다.
 
-[TASK-LOUNGE-CHATS-002](TASK-LOUNGE-CHATS-002.md) in_progress. 라운지를 뺀 배포본에서도 `baton chats`로 채팅 기록만 있는 화면을 연다.
+[TASK-LOUNGE-CHATS-002](TASK-LOUNGE-CHATS-002.md) verified. 라운지를 뺀 배포본에서도 `baton chats`로 채팅 기록만 있는 화면을 연다. PR 65로 병합했다.
 
 ## V1을 1분 안으로 줄이기
 
