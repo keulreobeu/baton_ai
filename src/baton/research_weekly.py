@@ -43,7 +43,8 @@ _ALONE = ("-p", "--output-format", "json", "--no-session-persistence", "--safe-m
           "--disable-slash-commands", "--disallowedTools", "mcp__*", "--permission-prompts", "none")
 LOOK = (*_ALONE, "--tools", "Read,Glob,Grep", "--permission-mode", "dontAsk")
 # `--restricted` keeps the file tools in the folder the conversation starts in and leaves no command tool.
-WEB = (*_ALONE, "--tools", "WebSearch,WebFetch,Read,Write,Edit,Glob,Grep,Agent", "--allowedTools", "WebSearch,WebFetch,Agent",
+# Write and Edit are allowed by name: a CLI started from inside the Claude app does not honour `acceptEdits`.
+WEB = (*_ALONE, "--tools", "WebSearch,WebFetch,Read,Write,Edit,Glob,Grep,Agent", "--allowedTools", "WebSearch,WebFetch,Agent,Write,Edit",
        "--permission-mode", "acceptEdits")
 
 
