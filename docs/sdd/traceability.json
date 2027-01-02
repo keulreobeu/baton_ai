@@ -190,7 +190,11 @@
     "docs/specs/LOST-TESTS-001.md",
     "docs/tasks/TASK-LOST-TESTS-001.md",
     "docs/specs/FIRST-SETUP-001.md",
-    "docs/tasks/TASK-FIRST-SETUP-001.md"
+    "docs/tasks/TASK-FIRST-SETUP-001.md",
+    "docs/specs/RESEARCH-AUTO-001.md",
+    "docs/plans/research-auto.md",
+    "docs/adr/ADR-RESEARCH-AUTO-001.md",
+    "docs/tasks/TASK-RESEARCH-AUTO-001.md"
   ],
   "features": [
     {
@@ -5650,6 +5654,115 @@
             {
               "file": "tests/test_setup.py",
               "symbol": "PlanFileTests.test_one_table"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RESEARCH-AUTO-001",
+      "spec": "docs/specs/RESEARCH-AUTO-001.md",
+      "requirements": [
+        {
+          "id": "RESEARCH-AUTO-001-REQ-01",
+          "acs": [
+            "RESEARCH-AUTO-001-AC-01",
+            "RESEARCH-AUTO-001-AC-02"
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-REQ-02",
+          "acs": [
+            "RESEARCH-AUTO-001-AC-03",
+            "RESEARCH-AUTO-001-AC-04"
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-REQ-03",
+          "acs": [
+            "RESEARCH-AUTO-001-AC-05",
+            "RESEARCH-AUTO-001-AC-06",
+            "RESEARCH-AUTO-001-AC-07"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "RESEARCH-AUTO-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_reading_has_no_web_and_sees_only_tracked_files_without_secrets"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_waiting_questions_are_shown_again_without_an_ai"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_an_answer_of_another_shape_waits_for_nobody"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_nothing_is_searched_before_a_person_chooses_and_the_web_sees_only_the_question"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_nothing_is_searched_before_a_person_chooses_and_the_web_sees_only_the_question"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_the_command_shows_and_skips_without_an_ai"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_private_words_stop_a_question_before_the_web"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_a_used_up_limit_is_not_tried_again_and_two_in_a_row_advise_a_pause"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_nothing_is_searched_before_a_person_chooses_and_the_web_sees_only_the_question"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_only_one_round_runs_and_a_dead_one_does_not_block"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-AUTO-001-AC-07",
+          "tests": [
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_skills_settings_and_billing_stop_it_before_an_ai"
             }
           ]
         }

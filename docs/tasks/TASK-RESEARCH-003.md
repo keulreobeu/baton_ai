@@ -3,11 +3,22 @@
 ```toml
 kind = "task"
 id = "TASK-RESEARCH-003"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/RESEARCH-001.md"]
 scope = ["src/baton/research.py", "src/baton/bundled/baton-research/SKILL.md", "tests/test_lounge_open.py", "README.md", "docs/specs/RESEARCH-001.md", "docs/tasks/TASK-RESEARCH-003.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+acs = ["RESEARCH-001-AC-05", "RESEARCH-001-AC-06"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 53311039012 (pull_request, headSha 9cba97a): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1817
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/tasks/TASK-RESEARCH-003.md"
 acs = ["RESEARCH-001-AC-05", "RESEARCH-001-AC-06"]
 ```
 
@@ -65,4 +76,4 @@ B. 이미 있는 스킬의 지시문을 늘리는 L2 작업이다. 인증, 과�
 
 ## 검증
 
-자동 시험은 가짜 AI로만 하며 모델 호출이 없다. Windows CI run 53308486816이 `fd9a95c`에서 통과했다(3.11, 3.12). 그 뒤 스킬 문장 하나와 이 문서를 고쳤고 그 커밋의 CI는 PR 78에서 확인한다.
+자동 시험은 가짜 AI로만 하며 모델 호출이 없다. Windows CI run 53308486816이 `fd9a95c`에서 통과했다(3.11, 3.12). 그 뒤 스킬 문장 하나와 이 문서를 고친 `9cba97a`도 run 53311039012에서 통과했고(버전마다 1,817개) PR 78로 병합했다(97cd54a).

@@ -168,6 +168,8 @@ def main(argv=None, *, workspace=None):
     skills_parser(sub)
     from .setup import parser as setup_parser
     setup_parser(sub)
+    from .research_weekly import parser as research_parser
+    research_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
@@ -363,6 +365,11 @@ def main(argv=None, *, workspace=None):
             result = setup.check(root, directory)
             print(_line(result))
             return 0 if result["ready"] else 3
+        if args.command == "research":
+            from .research_weekly import run as research_run
+            result = research_run(args, root, directory)
+            print(_line(result))
+            return 3 if args.research_command in {"ask", "go"} and result["error"] else 0
         if args.command == "metrics":
             from .metrics_cli import run as metrics_run
             print(_line(metrics_run(args, directory, root=root)))
