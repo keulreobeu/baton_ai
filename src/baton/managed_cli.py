@@ -329,6 +329,9 @@ def main(argv=None, *, workspace=None):
                 if "routing" not in task["execution"]: raise HarnessError("routing_request_required")
                 result = resolve_local(root, task["execution"])
             else: result = resolve(root, routing_intent(task))
+            from .assurance import advice_before
+            advised = advice_before(task, root)
+            if advised: result = {**result, "assurance_advice": advised}
             print(_line(result))
             return 3 if any(result[role]["blocker"] for role in ("author", "reviewer") if role in result) else 0
         if args.command == "runtime" and args.runtime_command == "doctor":
@@ -417,6 +420,9 @@ def main(argv=None, *, workspace=None):
         elif args.command in {"create", "new-task"}:
             submitted = read_json(args.request)
             result = store.create(submitted)
+            from .assurance import advice_before
+            advised = advice_before(result["task"], root, registered=True) if result["state"] == "READY" else None
+            if advised: result = {**result, "assurance_advice": advised}
         elif args.command == "plan":
             from .managed import validate
             from .isolation import check_context

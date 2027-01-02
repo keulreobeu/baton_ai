@@ -847,7 +847,8 @@ class AssuranceTests(AutoReviewTests):
             out = io.StringIO()
             with redirect_stdout(out): code = main(["--state-dir", str(self.store.directory), *arguments], workspace=self.root)
             return code, out.getvalue()
-        self.assertEqual(cli("create", "--request", str(path))[0], 0)
+        code, out = cli("create", "--request", str(path)); self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["assurance_advice"], {"level": "standard", "reasons": ["tests"], "possible": True, "next_step": "assurance"})
         code, out = cli("assurance", "--task", body["task_id"], "--value", "strict")
         self.assertEqual((code, json.loads(out)["task"]["execution"]["assurance"]), (0, "strict"))
         with patch.object(dashboard._Server, "serve_forever", side_effect=KeyboardInterrupt), patch.object(dashboard.webbrowser, "open") as opened:

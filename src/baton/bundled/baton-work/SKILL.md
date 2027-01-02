@@ -41,7 +41,7 @@ BATON이 맡긴 작업이나 워커처럼 이미 BATON 안에서 도는 실행�
 
 ## 3. 검토를 정한다
 
-- `standard`: 인증, 권한, DB, CI, 테스트 파일을 고치거나, 파일 3개 이상이나 80줄 이상을 바꿀 것 같을 때. 작성하지 않은 다른 회사의 AI가 검토한다.
+- `standard`: 인증, 권한, DB, CI, 테스트 파일을 고치거나 새로 만들거나, 파일 3개 이상이나 80줄 이상을 바꿀 것 같을 때. 작성하지 않은 다른 회사의 AI가 검토한다.
 - `fast`: 그 밖의 작은 변경. AI 검토 없이 테스트와 사람의 승인으로 끝난다.
 - `cross_review_possible`이 `false`면 `standard`를 등록할 수 없다. 중요한 변경이면 AI 검토가 없다는 것을 시작 전에 말한다.
 - BATON 자신의 저장소에서는 늘 `standard`를 쓰고 그 저장소의 규칙을 따른다.
@@ -58,9 +58,9 @@ BATON이 맡긴 작업이나 워커처럼 이미 BATON 안에서 도는 실행�
   "scope": {"allowed_paths": ["src/login.py", "tests/test_login.py"], "forbidden_paths": []},
   "validation": [{"argv": ["python", "-m", "unittest", "tests.test_login"], "acs": ["비밀번호가 틀리면 안내 문구가 나온다"]}],
   "execution": {
-    "assurance": "fast",
+    "assurance": "standard",
     "continue_partial": true,
-    "routing": {"author": "implement-local", "approved": ["codex 모델-ID medium normal"], "reason": "왜 이 방법과 검토를 골랐는지 한 문장"}
+    "routing": {"author": "implement-local", "approved": ["codex 모델-ID medium normal", "claude 모델-ID high normal"], "reason": "왜 이 방법과 검토를 골랐는지 한 문장"}
   }
 }
 ```
@@ -68,6 +68,7 @@ BATON이 맡긴 작업이나 워커처럼 이미 BATON 안에서 도는 실행�
 - 대화를 통째로 붙이지 않는다. 목표, 파일, 완료 조건, 테스트와 꼭 필요한 결정만 적는다. 비밀번호, 토큰, API 키, 개인 정보는 적지 않는다.
 - `author`는 `baton routing show`의 역할 이름이다. `approved`에는 사용자가 허락한 모델만 적는다. 배정표에 그 역할의 단계가 있으면 단계의 모델을 모두 적고, `standard`면 검토할 AI의 모델도 적는다.
 - `baton routing preview --request 파일`로 고른 모델을 확인하고, 막히면 이유를 말한다. 다른 모델로 몰래 바꾸지 않는다.
+- 결과에 `assurance_advice`가 있으면 등록하기 전에 `standard`로 바꾸고 다시 확인한다. `possible`이 `false`면 `approved`에 다른 회사의 모델이 빠졌는지 본다. 검토할 AI나 모델이 처음 제안과 달라지면 사용자에게 다시 묻는다. 사용자가 검토 없이 하겠다고 했거나 검토할 AI가 없으면 그 사실을 말하고 `fast`로 이어 간다. 배정표로 등록한 `fast` 작업은 나중에 올릴 수 없다.
 - `baton new-task --request 파일`로 등록하고 `baton run --task 이름`을 한 번 실행해 끝나기를 기다린다. 두 개를 함께 돌리려면 둘 다 등록하고 `baton worker --parallel 2 --once`를 쓴다. 이 명령은 준비된 다른 작업도 시작하므로 `baton status`로 먼저 확인한다.
 - 기다리는 동안 상태를 되풀이해 조회하거나 워커가 고치는 파일을 건드리지 않는다.
 - 실행이 이 대화의 샌드박스에 막히면 사용자에게 터미널에서 실행할 명령을 알려 준다.
