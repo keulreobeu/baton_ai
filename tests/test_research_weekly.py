@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -131,6 +132,26 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual(len(stopped["files"]), 2)
         self.assertIsNotNone(weekly.go(self.root, "jinho", self.claude(limit), number=1, token=row["id"])["advice"])
         self.assertIsNone(weekly.go(self.root, "jinho", self.claude("끝", "뜻"), number=1, token=row["id"])["advice"])
+
+    def test_a_limit_after_the_search_leaves_only_the_last_step_to_do(self):
+        row = self.ask(GOOD, "다른 질문")
+        stopped = weekly.go(self.root, "jinho", self.claude("끝", "!Claude usage limit reached"), number=1, token=row["id"])
+        self.assertEqual((stopped["status"], stopped["error"], len(stopped["files"])), ("waiting", "quota", 2))
+        self.refused("research_already_searched", weekly.go, self.root, "jinho", self.claude(), number=2, token=row["id"])
+        done = weekly.go(self.root, "jinho", self.claude("뜻"), number=1, token=row["id"])
+        self.assertEqual([seen["web"] for seen in self.runs.seen], [False])
+        self.assertEqual(self.runs.seen[0]["files"][weekly.MATERIAL + "/report.md"], "보고서")
+        self.assertEqual((done["status"], done["error"], len(done["files"])), ("done", None, 3))
+
+    def test_names_that_are_not_ascii_words_stop_a_question_too(self):
+        for name in ("비공개계획.md", "문서/내부 메모.txt", "src/my notes.md"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("글", encoding="utf-8")
+        self.git("add", "-A")
+        for text in ("비공개계획.md 오류를 해결하는 방법", "비공개계획.md의 오류", "내부 메모.txt를 읽는 법", "문서\\내부 메모.txt 오류", "my notes.md 오류",
+                     unicodedata.normalize("NFD", "비공개계획.md 오류")):
+            with self.subTest(text): self.assertEqual(weekly.private_parts(text, self.root), ["file_path"])
+        self.assertEqual(weekly.private_parts("비공개 계획 문서를 쓰는 방법", self.root), [])
 
     def test_an_answer_of_another_shape_waits_for_nobody(self):
         self.assertEqual(weekly.ask(self.root, self.claude("모르겠습니다"), now=NOW)["error"], "answer_not_understood")

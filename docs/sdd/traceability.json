@@ -5732,6 +5732,10 @@
             {
               "file": "tests/test_research_weekly.py",
               "symbol": "WeeklyTests.test_private_words_stop_a_question_before_the_web"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_names_that_are_not_ascii_words_stop_a_question_too"
             }
           ]
         },
@@ -5741,6 +5745,10 @@
             {
               "file": "tests/test_research_weekly.py",
               "symbol": "WeeklyTests.test_a_used_up_limit_is_not_tried_again_and_two_in_a_row_advise_a_pause"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_a_limit_after_the_search_leaves_only_the_last_step_to_do"
             }
           ]
         },

@@ -272,7 +272,7 @@ baton research show                                             # 지난 질문�
 - **고르기 전에는 검색하지 않는다.** 질문은 그대로 검색에 쓰이니 밖에 알려져도 되는 내용인지 읽어 본다. 고치려면 `--question` 대신 `--text "고친 질문"`을 쓴다.
 - 비밀값, 연락처, 프로젝트와 파일의 이름이 든 질문은 막는다. 더 막을 말은 `.local_runtime/research/blocked-words.txt`에 한 줄에 하나씩 적는다. 다른 말로 바꿔 쓴 내용까지 알아보지는 못한다.
 - 보고서, 근거 표, 프로젝트에 주는 뜻은 `.local_runtime/research/weekly/` 아래에 남고 Git에 올라가지 않는다.
-- 한도에 걸리면 다시 시도하지 않고 멈춘다. 계정에 추가 사용 크레딧이 켜져 있으면 유료로 이어질 수 있으니 [사용량 설정](https://claude.ai/settings/usage)에서 먼저 확인한다.
+- 한도에 걸리면 다시 시도하지 않고 멈춘다. 같은 질문으로 `go`를 다시 실행하면 이어서 하고, 웹 조사가 끝난 뒤였다면 다시 검색하지 않고 남은 단계만 한다. 계정에 추가 사용 크레딧이 켜져 있으면 유료로 이어질 수 있으니 [사용량 설정](https://claude.ai/settings/usage)에서 먼저 확인한다.
 
 **매주 돌리기**: BATON은 예약을 등록하지 않는다. Claude 데스크톱 앱의 Code 탭에서 Scheduled를 열어 새 작업을 만들고, Only on this computer를 켜고, 이 프로젝트 폴더와 Weekly를 고른 뒤 아래 글을 넣는다. 앱이 켜져 있고 PC가 깨어 있을 때만 돈다. 놓친 것은 7일 안에 앱을 켜면 한 번 돈다([안내](https://code.claude.com/docs/en/desktop-scheduled-tasks)).
 

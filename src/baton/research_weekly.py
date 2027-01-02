@@ -18,6 +18,7 @@ import re
 import subprocess
 import tempfile
 import time
+import unicodedata
 
 from . import research, skills
 from .adapter_settings import disabled_ais
@@ -32,6 +33,7 @@ HOST = "claude"  # the only CLI whose file access and web can each be switched o
 FOLDER = ".local_runtime/research/weekly"
 BLOCKED = ".local_runtime/research/blocked-words.txt"
 MATERIAL = "_baton_research"
+RESULTS = ("report.md", "evidence.md")
 QUESTIONS, LENGTH, NOTE = 3, 300, 1000
 MAX_FILE, MAX_TOTAL, MAX_FILES, MAX_RESULT = 200_000, 60_000_000, 20_000, 1_000_000
 SECONDS = {"ask": 1200, "web": 2400, "relate": 1200}
@@ -162,6 +164,13 @@ def _names(root):
     return {word.strip() for word in found if isinstance(word, str) and len(word.strip()) > 1}
 
 
+def _named_otherwise(text, known):
+    """Whether a known name that is not plain ASCII words, such as a Korean one or one with a space, stands anywhere in the text."""
+    def plain(value): return unicodedata.normalize("NFC", value).casefold()
+    text = plain(text.replace("\\", "/"))
+    return any(re.search(r"[./]", name) and plain(name) in text for name in known if re.search(r"[^\w./-]", name, re.A))
+
+
 def private_parts(text, root) -> list[str]:
     """Why this text may not go to a web search; an empty list when nothing was recognised, which proves nothing."""
     found = []
@@ -176,7 +185,7 @@ def private_parts(text, root) -> list[str]:
     known = names | {name.rsplit("/", 1)[-1] for name in names} | {name.rsplit("/", n)[0] + "/" for name in names for n in range(1, name.count("/") + 1)}
     words = {word.strip(".-").replace("\\", "/").casefold() for word in re.findall(r"[\w./\\-]+", text, re.A)}
     if re.search(r"(?<![A-Za-z])[A-Za-z]:[\\/]|(?<![\w.])(?:~|/home|/users|/mnt)/", text, re.I) or any(
-            word in known and re.search(r"[./]", word) or "/" in word and word.rstrip("/") + "/" in known for word in words): found.append("file_path")
+            word in known and re.search(r"[./]", word) or "/" in word and word.rstrip("/") + "/" in known for word in words) or _named_otherwise(text, known): found.append("file_path")
     return found
 
 
@@ -338,12 +347,18 @@ def go(root, by, claude=None, *, number=None, text=None, token=None, directory=N
         if text is None: text = next((item["question"] for item in row["questions"] if item["number"] == number), None)
         text = " ".join((text or "").split())
         if not text or len(text) > LENGTH: raise HarnessError("research_question_invalid")
+        place = _place(root) / row["id"]
+        if row.get("searched"):
+            # Only the last conversation is missing. A second search would use the limit again and replace the report.
+            if text != row["asked"]: raise HarnessError("research_already_searched")
+            written = {name: _taken(place / name) for name in RESULTS}
+            if not all(written.values()): raise HarnessError("research_record_unreadable")
+            return _relate(root, row, claude, written, directory)
         why = private_parts(text, root)
         if why:
             error = HarnessError("research_question_private"); error.where = why
             raise error
         row.update(asked=text, by=by)
-        place = _place(root) / row["id"]
         with tempfile.TemporaryDirectory(prefix="baton-research-", ignore_cleanup_errors=True) as folder:
             folder = Path(folder)
             for name, data in research.files().items():
@@ -351,7 +366,7 @@ def go(root, by, claude=None, *, number=None, text=None, token=None, directory=N
                 (folder / name).write_bytes(data)
             (folder / "question.txt").write_text(text, encoding="utf-8")
             answer = claude.ask("web", WEB_PROMPT, folder)
-            written = {name: _taken(folder / name) for name in ("report.md", "evidence.md")}
+            written = {name: _taken(folder / name) for name in RESULTS}
         _measure(row, "web", answer)
         for name, data in written.items():
             if data: (place / name).write_bytes(data)
@@ -359,25 +374,32 @@ def go(root, by, claude=None, *, number=None, text=None, token=None, directory=N
             # The answer stays open: the person may start it again, nobody else does.
             row["error"] = answer["error"] or "report_missing"
             return describe(root, _save(root, row))
-        row["status"] = "done"
+        row["searched"] = True
         _save(root, row)
-        with tempfile.TemporaryDirectory(prefix="baton-research-", ignore_cleanup_errors=True) as folder:
-            folder = Path(folder)
-            _material(root, directory, folder, [])
-            for name, data in {**written, "question.txt": text.encode("utf-8")}.items(): (folder / MATERIAL / name).write_bytes(data)
-            answer = claude.ask("relate", RELATE, folder)
-        _measure(row, "relate", answer)
-        if answer["text"]: (place / "meaning.md").write_text(answer["text"][:MAX_RESULT], encoding="utf-8")
-        return describe(root, _save(root, row))
+        return _relate(root, row, claude, written, directory)
+
+
+def _relate(root, row, claude, written, directory):
+    """The last conversation. The round is done only after it; until then the same answer continues here."""
+    with tempfile.TemporaryDirectory(prefix="baton-research-", ignore_cleanup_errors=True) as folder:
+        folder = Path(folder)
+        _material(root, directory, folder, [])
+        for name, data in {**written, "question.txt": row["asked"].encode("utf-8")}.items(): (folder / MATERIAL / name).write_bytes(data)
+        answer = claude.ask("relate", RELATE, folder)
+    _measure(row, "relate", answer)
+    if answer["text"]:
+        (_place(root) / row["id"] / "meaning.md").write_text(answer["text"][:MAX_RESULT], encoding="utf-8")
+        row["status"] = "done"
+    return describe(root, _save(root, row))
 
 
 def skip(root, by, token) -> dict:
-    """Close the waiting questions without a search."""
+    """Close the waiting questions without a search. A finished report stays and counts as done."""
     root = Path(root).resolve()
     with _alone(root):
         row = _waiting(root)
         if token != row["id"]: raise HarnessError("research_questions_changed")
-        return describe(root, _save(root, {**row, "status": "skipped", "by": person(by)}))
+        return describe(root, _save(root, {**row, "status": "done" if row.get("searched") else "skipped", "by": person(by)}))
 
 
 def show(root) -> dict:

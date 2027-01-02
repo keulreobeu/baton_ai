@@ -66,6 +66,7 @@ ERROR_HELP = {
     "research_busy": "이 프로젝트에서 다른 조사가 이미 돌고 있습니다. 끝난 뒤 다시 실행해 주세요. 도는 조사가 없는데도 계속 나오면 `.local_runtime/research/weekly/running` 파일을 지워 주세요.",
     "research_nothing_waiting": "답을 기다리는 질문이 없습니다. `baton research ask`로 질문을 먼저 받아 주세요.",
     "research_questions_changed": "`--round`에 적은 질문 묶음이 지금 기다리는 것과 다릅니다. `baton research show`로 지금 질문을 확인해 주세요.",
+    "research_already_searched": "이 묶음에서는 다른 질문의 웹 조사가 이미 끝났고 이 프로젝트와 맞춰 보는 일만 남았습니다. 같은 질문으로 `go`를 다시 실행하거나, `skip`으로 닫은 뒤 질문을 새로 받아 주세요.",
     "research_question_invalid": "질문이 없거나 300자보다 깁니다. `baton research show`에 나온 번호를 적거나 질문을 줄여 주세요.",
     "research_question_private": "질문에 밖으로 나가면 안 되는 말이 있어 검색하지 않았습니다. `where`에서 secret은 비밀값, secret_or_person은 연락처나 비밀값, project_name은 프로젝트나 사람의 이름, file_path는 파일 경로입니다. `--text`로 바꿔 적어 주세요.",
     "research_ai_disabled": "이 프로젝트의 설정에서 Claude를 꺼 두어 조사하지 않았습니다.",
