@@ -103,7 +103,7 @@ class SkillTests(unittest.TestCase):
     def test_text(self):
         self.assertTrue(self.text.startswith("---\nname: baton-work\ndescription: "))
         for part in ("`baton routing structure`", "한 번 제안하고 답을 기다린다", "대화를 통째로 붙이지 않는다", "API 키, 개인 정보는 적지 않는다", "상태를 되풀이해 조회하거나",
-                     "승인은 사용자가 한다", "다른 모델로 몰래 바꾸지 않는다", "스스로 바꾸지 않는다", "이미 BATON 안에서 도는 실행이면", "`--use-lead`",
+                     "승인은 사용자가 한다", "다른 모델로 몰래 바꾸지 않는다", "스스로 바꾸지 않는다", "이미 BATON 안에서 도는 실행이면", "`--use-lead`", "`baton worker --parallel 3`", "`accept_plan`", "`baton inbox --group 이름`",
                      *(f"`{name}` {shape['label']}" for name, shape in SHAPES.items())):
             self.assertIn(part, self.text)
 
