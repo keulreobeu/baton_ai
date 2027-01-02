@@ -197,7 +197,7 @@ class GroupTests(test_ladder.LadderTests):
         self.ais["codex"].writes["c"] = {**good("c"), "src/a.py": "value = 1  # seen\n"}
         self.work(); self.assertEqual(self.states(), {"a": "COLLECTED", "b": "COLLECTED", "c": "READY"})
         shown = self.work()
-        self.assertEqual((shown["reason"], shown["final"]["status"], shown["changed_file_count"]), ("group_review_required", "passed", 6))
+        self.assertEqual((shown["reason"], shown["final"]["status"], shown["final"]["checks_status"], shown["changed_file_count"]), ("group_review_required", "passed", "passed", 6))
         self.assertEqual(shown["changed_tests"], ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"])
         self.assertEqual(len(git(self.root, "rev-list", f"{self.head}..codex/group-G").split()), 3)
         self.assertEqual(git(self.root, "show", "codex/group-G:src/a.py"), "value = 1  # seen\n")
@@ -321,11 +321,28 @@ class GroupTests(test_ladder.LadderTests):
     def test_standard_asks_about_findings_and_reviews_the_whole(self):
         self.ais["claude"].reviews = []; self.ais["antigravity"].reviews = [ExecutionResult(summary="no verdict"), PASS, CHANGES]
         self.started(item("a"), item("b"), assurance="standard"); self.work()
-        shown = self.pending("G-a"); self.assertEqual((shown["reason"], sorted(shown["answers"])), ("auto_review_not_passed", ["cancel", "collect", "restart"]))
+        shown = self.pending("G-a"); self.assertEqual((shown["reason"], sorted(shown["answers"])), ("auto_review_not_passed", ["cancel", "collect", "restart", "review"]))
         self.tell("G-a", "collect"); shown = self.work()
-        self.assertEqual((shown["reason"], shown["final"]["review"]["status"], shown["final"]["review"]["reviewer_provider"]), ("group_review_required", "unresolved", "antigravity"))
+        self.assertEqual((shown["reason"], shown["final"]["review"]["status"], shown["final"]["review"]["reviewer_provider"]), ("group_review_findings", "unresolved", "antigravity"))
+        self.assertEqual((shown["final"]["status"], shown["final"]["checks_status"]), ("unresolved", "passed")); self.assertIn("지적이 남은 채로", shown["answers"]["approve"]); self.assertNotIn("retry", shown["answers"])
+        self.assertEqual([event["body"]["status"] for event in self.store.events() if event["kind"] == "CHECKED"], ["unresolved"])
         self.assertIn("approve", shown["answers"]); self.assertIn("src/a.py", self.log[-1][2].context); self.assertIn("src/b.py", self.log[-1][2].context)
         self.assertEqual(self.say("approve")["status"], "completed")
+
+    def test_only_a_missing_review_is_repeated_and_never_its_author(self):
+        for level in ("standard", "strict"):
+            with self.subTest(level=level):
+                self.setUp(); self.ais["antigravity"].reviews = [ExecutionResult(summary="no verdict"), PASS, CHANGES]
+                self.started(item("a"), item("b"), assurance=level, limits={"max_attempts": 1}); self.work()
+                shown = self.pending("G-a"); self.assertIn("review", shown["answers"]); self.assertEqual(shown["unavailable"]["restart"], "execution_budget_exhausted")
+                self.tell("G-a", "review"); self.assertEqual(inbox.pending(self.store), [])  # queued, and asked once
+                self.work(); self.assertEqual(self.roles().count(("codex", "author")), 2)
+                # The repeated review found something: that is an answer, and the same files get no other one.
+                shown = self.pending("G-a"); self.assertEqual(shown["auto_review"]["status"], "changes_requested"); self.assertNotIn("review", shown["answers"]); self.assertEqual(self.states()["a"], "REVIEW_REQUIRED")
+                self.assertEqual(shown["reason"], "auto_review_not_passed")
+        self.setUp(); self.ais["antigravity"].reviews = [ExecutionResult(summary="no verdict"), PASS, PASS, PASS]
+        self.started(item("a"), item("b"), assurance="standard"); self.work(); self.tell("G-a", "review"); shown = self.work()
+        self.assertEqual((shown["reason"], shown["final"]["status"], self.states()["a"]), ("group_review_required", "passed", "COLLECTED"))
 
     def test_strict_needs_an_ai_that_writes_nothing_and_its_pass(self):
         # Each Task has a reviewer, but every AI writes something.
@@ -336,6 +353,7 @@ class GroupTests(test_ladder.LadderTests):
         self.ais["antigravity"].reviews = [PASS, PASS, CHANGES]
         self.create(item("a"), item("b"), assurance="strict"); self.assertEqual(self.show()["whole_reviewers"], ["antigravity"]); self.say("accept_plan")
         shown = self.work()
+        self.assertEqual(shown["final"]["status"], "unresolved")
         self.assertEqual((shown["reason"], shown["unavailable"]["approve"]), ("group_review_not_passed", "auto_review_not_passed")); self.assertNotIn("approve", shown["answers"])
         self.create(item("d"), item("e"), assurance="strict", group_id="H"); group.answer(self.store, "H", "accept_plan", group.describe(self.store, "H")["token"], "김하나"); self.work()
         shown = group.describe(self.store, "H"); self.assertEqual((shown["reason"], shown["final"]["review"]["reviewer_provider"]), ("group_review_required", "antigravity"))
@@ -343,7 +361,7 @@ class GroupTests(test_ladder.LadderTests):
     def test_standard_without_another_ai_says_that_nobody_reviewed_the_whole(self):
         self.table(STEPS_ONE, f"\nfix-function = {json.dumps(['claude opus high normal'])}")
         self.started(item("a"), item("b", role="fix-function"), assurance="standard", routing={"approved": [entry for entry in test_ladder.APPROVED if not entry.startswith("antigravity")]})
-        shown = self.work(); self.assertEqual((shown["reason"], shown["final"]["review"]["reason"]), ("group_review_required", "no_independent_reviewer"))
+        shown = self.work(); self.assertEqual((shown["reason"], shown["final"]["status"], shown["final"]["review"]["reason"]), ("group_review_missing", "not_reviewed", "no_independent_reviewer"))
 
     def test_a_whole_that_cannot_be_reviewed(self):
         for level, name in (("standard", "S"), ("strict", "T")):

@@ -298,7 +298,7 @@ def finish(runner, name, stop):
     with groups.edit(store, name) as (c, now):
         if now["status"] != groups.RUNNING or now["control"] or now["result"]["collected"] != row["result"]["collected"]: return False
         now["result"]["final"] = final
-        groups._event(store, c, name, "CHECKED", {"commit": tip, "status": final["status"], "review": final["review"] and final["review"]["status"]})
+        groups._event(store, c, name, "CHECKED", {"commit": tip, "status": groups.outcome(final), "review": final["review"] and final["review"]["status"]})
     return True
 
 
@@ -345,13 +345,28 @@ def _verify(runner, name, task, stop):
     return True
 
 
+def _reviews(runner, halt):
+    """The reviews that a person asked for alone, of Tasks outside a group. True when one was settled."""
+    store, settled = runner.store, False
+    for task in store.queued_reviews():
+        if halt(): break
+        try:
+            check_repository(store)
+            runner.verify(task, stage="checkpoint", review=True)
+        except Exception as exc:  # one Task must not end the worker for all others
+            if isinstance(exc, HarnessError) and (str(exc) in BUSY or str(exc).startswith("git_settings_")): continue  # it stays queued
+        if halt(): break  # it goes on from here later
+        store.review_ended(task); settled = True
+    return settled
+
+
 def due(store):
-    return any(_next(store, name) or groups.get(store, name)["result"]["moving"] or _left_over(store, name) for name in groups.names(store, active=True))
+    return bool(store.queued_reviews()) or any(_next(store, name) or groups.get(store, name)["result"]["moving"] or _left_over(store, name) for name in groups.names(store, active=True))
 
 
 def advance(runner, halt=lambda: None):
     """One step for each group that has something to do. True when anything was settled."""
-    store, settled = runner.store, False
+    store, settled = runner.store, _reviews(runner, halt)
     for name in groups.names(store, active=True):
         def stop():
             if (reason := halt()): return reason

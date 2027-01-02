@@ -23,6 +23,7 @@ ANSWERS = {"approve": "검증과 독립 검토 증거를 확인하고 완료로 
            "recover": "멈춘 실행을 정리하고 다시 실행 대기로 전환",
            "answer": "작성 AI의 질문에 글로 답하고 이어서 실행",
            "restart": "이 Task의 변경을 버리고 묶음 브랜치의 최신 상태에서 다시 작성",
+           "review": "작성은 그대로 두고 테스트와 교차 검토만 worker가 다시 함. 검토 AI를 부를 수 있음",
            "collect": "검토 지적이 남은 채로 묶음 브랜치에 모음",
            "cancel": "이 Task를 취소"}
 _STOPPED = {"REVIEW_REQUIRED", "WAITING_FOR_APPROVAL", "WAITING_FOR_PROVIDER", "FAILED", "BLOCKED", "INTERRUPTED",
@@ -61,7 +62,9 @@ def _options(row, direct=False, unverified=None, group=None):
                    assurance.gap(row["task"], result) or unverified if direct or assurance.gap(row["task"], result) else
                    "independent_review_required" if not result.get("review_evidence") else
                    "integration_evidence_required" if not result.get("integration_evidence") else None)
-        return (["cancel"], {"approve": missing}) if missing else (["approve", "cancel"], {})
+        again, late = assurance.review_again(row)
+        return ([*([] if missing else ["approve"]), *(["review"] if again else []), "cancel"],
+                {**({"approve": missing} if missing else {}), **({"review": late} if late else {})})
     if state == "WAITING_FOR_APPROVAL" or state == "READY" and not _overdue(row):
         return ["cancel"], {}
     refused = ("uncertain_dispatch_requires_review" if result.get("uncertain_dispatch") else
@@ -96,6 +99,7 @@ def _pending(store, row): return waits(store, row, _group(store, row))
 def waits(store, row, group=None):
     """Whether a person has to decide about this Task. One of a group is often the group's matter."""
     if group and groups.quiet(row, group): return False
+    if store.review_queued(row): return False  # a worker repeats its review
     if row["lease"]:  # only a local worker that no longer exists
         return row["task"]["execution"].get("runtime") != "orca" and not process_alive(row["pid"])
     if open_question(row["result"]) and row["state"] not in TERMINAL: return True  # also after a pause that came at the same moment
@@ -191,6 +195,7 @@ def answer(store, task, choice, token, by, text=None):
     if choice == "restart":
         from .group_run import restart
         return restart(store, task, decision)
+    if choice == "review": return groups.review_again(store, task, decision) if row["task"]["execution"].get("group") else store.queue_review(task, decision)
     if choice == "collect": return groups.collect_anyway(store, task, decision)
     if choice == "retry" and row["state"] == "REVIEW_REQUIRED": return groups.try_again(store, task, decision)
     if choice == "cancel":

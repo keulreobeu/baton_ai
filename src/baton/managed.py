@@ -538,6 +538,7 @@ class ManagedStore:
                 # failure when its validation list is replaced.
                 result["official_v3_unresolved"] = True
             values.update(result)
+            if release and state != "INTERRUPTED": values.pop("review_due", None)  # whatever ran, it was the answer to that
             safe(values)
             if headroom and len(encode(values).encode()) + headroom > PAYLOAD_LIMIT:
                 # CI-VTIER-001 8th review R802: room a later write to this record must still have.
@@ -781,6 +782,28 @@ class ManagedStore:
     def validation_interrupted(self, row):
         """An interrupted `validate` can be repeated without running the author again."""
         with self.tx() as c: return bool(row["worktree"]) and self._repeatable(c, self.row(c, row["id"]))
+
+    def queue_review(self, task, decision):
+        """LIMIT-001: a person asks for the review of these files alone. A worker carries it out; no author is started."""
+        with self.tx() as c:
+            r = self.row(c, task)
+            self._decide(c, r, decision)
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode({**json.loads(r["result"]), "review_due": True}), task))
+        return self.get(task)
+
+    def review_queued(self, row):
+        """Whether a worker still has to carry out `queue_review`, also after one that was stopped in the middle."""
+        if row["result"].get("review_due") is not True or row["control"] or row["state"] == "READY": return False
+        return row["state"] == "REVIEW_REQUIRED" and not row["lease"] or self.validation_interrupted(row)
+
+    def queued_reviews(self):
+        with self.tx() as c: names = [r["id"] for r in c.execute("SELECT id FROM managed_tasks WHERE json_extract(result,'$.review_due')=1 ORDER BY priority,id")]
+        return [name for name in names if self.review_queued(self.get(name))]
+
+    def review_ended(self, task):
+        with self.tx() as c:
+            values = json.loads(self.row(c, task)["result"])
+            if values.pop("review_due", None) is not None: c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (encode(values), task))
 
     def _prepare_validation(self, c, r):
         if not self._author_finished(c, r): raise HarnessError("worker_busy" if r["lease"] else "validation_not_ready")

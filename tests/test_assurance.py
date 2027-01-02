@@ -68,6 +68,35 @@ class AssuranceTests(AutoReviewTests):
     def answered(self, task, choice="approve"):
         return inbox.respond(self.store, rd.Experiments(self.store), task=task, choice=choice, token=self.item(task)["token"], by="operator")
 
+    def test_a_worker_repeats_only_the_review_a_person_asked_for(self):
+        _, result, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", "no verdict"))
+        self.assertEqual(result["auto_review"]["status"], "stopped"); self.assertIn("review", self.item(task)["answers"])
+        self.answered(task, "review"); self.assertEqual(inbox.pending(self.store), []); self.log.clear()
+        # A worker that is stopped in the middle leaves the request in place, and no author is started for it.
+        with patch.object(Orchestrator, "validate_clean", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}).worker(once=True)
+        self.assertEqual((self.store.get(task)["state"], inbox.pending(self.store)), ("INTERRUPTED", []))
+        Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)}).worker(once=True)
+        row = self.store.get(task)
+        self.assertEqual((row["state"], row["attempt"], self.roles(), row["result"]["auto_review"]["status"]), ("REVIEW_REQUIRED", 1, [("codex", "review")], "passed"))
+        self.assertNotIn("review_due", row["result"]); self.assertEqual(sorted(self.item(task)["answers"]), ["approve", "cancel"])
+        self.log.clear(); Orchestrator(self.store, {}).worker(once=True); self.assertEqual(self.log, [])
+
+    def test_a_judged_or_unfinished_result_offers_no_second_review(self):
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", "no verdict"))
+        row = self.store.get(task)
+        def asked(review=None, **changes):
+            record = {**row["result"]["auto_review"], **(review or {})}
+            return assurance.review_again({**row, **changes, "result": {**row["result"], "auto_review": record, **changes.get("result", {})}})
+        self.assertEqual(asked(), (True, None))
+        for status in ("passed", "unresolved", "changes_requested"): self.assertEqual(asked({"status": status}), (False, None), status)
+        for reason in ("findings_redacted", "no_changes_after_findings"): self.assertEqual(asked({"reason": reason}), (False, None), reason)
+        self.assertEqual(asked(result={"validation_passed": False}), (False, None)); self.assertEqual(asked(result={"author_providers": ["claude", "codex"]}), (False, None))
+        self.assertEqual(asked(state="FAILED"), (False, None)); self.assertEqual(asked(elapsed=10 ** 6), (False, "execution_budget_exhausted"))
+        (Path(row["worktree"]) / "tests/new.txt").write_text("changed by hand\n", encoding="utf-8")
+        token = self.item(task)["token"]; (Path(row["worktree"]) / "tests/new.txt").write_text("changed again\n", encoding="utf-8")
+        with self.assertRaisesRegex(HarnessError, "state_changed_since_shown"): inbox.answer(self.store, task, "review", token, "operator")
+
     def test_one_approval_completes_and_commits_to_a_branch(self):
         head = git(self.root, "rev-parse", "HEAD"); branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD")
         for level in ("fast", "standard", "strict"):
@@ -439,7 +468,7 @@ class AssuranceTests(AutoReviewTests):
         state, result, task = self.go(body, claude=self.scripted("claude"), codex=self.scripted("codex", ExecutionResult("error", "network")))
         self.assertEqual((state, result["auto_review"]["status"]), ("REVIEW_REQUIRED", "stopped")); self.assertNotIn("clean_check", result)
         self.evidence(task)
-        self.assertEqual((set(self.item(task)["answers"]), self.item(task)["unavailable"]), ({"cancel"}, {"approve": "auto_review_not_passed"}))
+        self.assertEqual((set(self.item(task)["answers"]), self.item(task)["unavailable"]), ({"review", "cancel"}, {"approve": "auto_review_not_passed"}))
         with self.assertRaisesRegex(HarnessError, "auto_review_not_passed"): self.approve(task)
         # A person asks again: the review and the clean check that are missing run, nothing is written.
         with patch("baton.auto_review.review_copy", side_effect=HarnessError("review_copy_unavailable")):

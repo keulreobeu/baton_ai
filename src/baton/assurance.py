@@ -132,6 +132,26 @@ def direct(root, row):
     return _small(row) if own else True
 
 
+# Asking again could only repeat these, or would put a change that was already judged before another judge.
+_SETTLED = {"no_changes_to_review", "no_changes_after_findings", "findings_redacted", "validation_not_run"}
+
+
+def review_again(row):
+    """(whether a person may ask for the review alone, why not when only the time is missing).
+
+    Only for files that passed their tests and that no reviewer has judged. Findings are never asked about
+    again on the same files: repeating a review until it passes would be a way around it.
+    """
+    task, result = row["task"], row["result"]
+    if (task["execution"].get("assurance") not in LEVELS[1:] or row["state"] != "REVIEW_REQUIRED" or row["lease"] or row["control"]
+            or result.get("validation_passed") is not True or result.get("official_v3_unresolved") is True): return False, None
+    status = standing(result.get("auto_review"), result)
+    if status not in {None, "stale", "stopped"} or status == "stopped" and result["auto_review"].get("reason") in _SETTLED: return False, None
+    if not _reviewers(task["execution"], result): return False, None
+    if row["elapsed"] >= task["execution"]["total_timeout_seconds"]: return False, "execution_budget_exhausted"
+    return True, None
+
+
 def next_step(task, result):
     """What a person can do about `gap`: `validate` (also `checkpoint`, see `repeat`), `edit` the files first, or `new_task`."""
     reason = gap(task, result)
