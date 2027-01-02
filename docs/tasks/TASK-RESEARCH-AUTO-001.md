@@ -10,7 +10,7 @@ specs = ["docs/specs/RESEARCH-AUTO-001.md"]
 plan = "docs/plans/research-auto.md"
 adr = "docs/adr/ADR-RESEARCH-AUTO-001.md"
 base = "97cd54a"
-scope = ["src/baton/research_weekly.py", "src/baton/managed_cli.py", "src/baton/cli.py", "tests/test_research_weekly.py", "tests/test_error_help.py", "README.md", "docs/specs/RESEARCH-AUTO-001.md", "docs/plans/research-auto.md", "docs/adr/ADR-RESEARCH-AUTO-001.md", "docs/tasks/TASK-RESEARCH-AUTO-001.md", "docs/tasks/TASK-RESEARCH-003.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["src/baton/research_weekly.py", "src/baton/managed_cli.py", "src/baton/cli.py", "tests/test_research_weekly.py", "tests/test_error_help.py", "tests/test_provider_chain.py", "README.md", "docs/specs/RESEARCH-AUTO-001.md", "docs/plans/research-auto.md", "docs/adr/ADR-RESEARCH-AUTO-001.md", "docs/tasks/TASK-RESEARCH-AUTO-001.md", "docs/tasks/TASK-RESEARCH-003.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["RESEARCH-AUTO-001-AC-01", "RESEARCH-AUTO-001-AC-02", "RESEARCH-AUTO-001-AC-03", "RESEARCH-AUTO-001-AC-04", "RESEARCH-AUTO-001-AC-05", "RESEARCH-AUTO-001-AC-06", "RESEARCH-AUTO-001-AC-07"]
 ```
 
@@ -44,6 +44,8 @@ Codex가 PR 79의 edf8287에서 두 가지를 찾았고 둘 다 맞았다.
 - PC에서 가짜 서버로 재현했다. Claude 앱 안에서 시작해 `CLAUDE*` 환경 변수를 물려받으면 `acceptEdits`만으로는 쓰기가 거부된다. 앞의 시험은 이 변수를 뺐기 때문에 놓쳤다. 어느 변수 때문인지는 가리지 않았다.
 - 고친 것: `--allowedTools`에 `Write,Edit`를 적는다. 같은 조건에서 작업 폴더 안에는 써지고, 밖과 `.claude/settings.json`은 `--restricted`로 계속 막힌다.
 - 변수를 지우지는 않는다. `CLAUDE_CODE_BRIDGE_CHILD_HELD_TO_AUTO`처럼 권한을 묶는 장치로 보이는 것이 있다.
+
+PR 81의 354543f는 Windows 3.12에서 `test_provider_chain`의 한 테스트가 실패했다. 끝난 프로그램이 폴더를 잠깐 더 잡고 있어 정리가 실패한 것이다. 7665e55가 더한 기다림 뒤에도 프로그램을 더 띄우고 있어, 모든 프로그램이 끝난 뒤 기다리게 옮겼다. 확인하는 내용은 그대로다.
 
 ## 검증
 
