@@ -27,7 +27,7 @@ def answer(*questions):
 class Runs:
     """The process boundary of AiDelivery: what was started, with what, and in which folder."""
 
-    def __init__(self, *answers): self.answers, self.seen, self.write = list(answers), [], {"report.md": "보고서", "evidence.md": "근거"}
+    def __init__(self, *answers): self.answers, self.seen, self.write, self.denied = list(answers), [], {"report.md": "보고서", "evidence.md": "근거"}, []
 
     def run(self, argv, cwd, prompt, timeout, remove):
         web = any("WebSearch" in part for part in argv)
@@ -37,7 +37,7 @@ class Runs:
         if web:
             for name, body in self.write.items(): (Path(cwd) / name).write_text(body, encoding="utf-8")
         if text.startswith("!"): return 1, json.dumps({"type": "result", "is_error": True, "result": text[1:]}), "", None
-        return 0, json.dumps({"type": "result", "is_error": False, "result": text, "usage": {"output_tokens": 7}}), "", None
+        return 0, json.dumps({"type": "result", "is_error": False, "result": text, "permission_denials": self.denied, "usage": {"output_tokens": 7}}), "", None
 
 
 class WeeklyTests(unittest.TestCase):
@@ -152,6 +152,18 @@ class WeeklyTests(unittest.TestCase):
                      unicodedata.normalize("NFD", "비공개계획.md 오류")):
             with self.subTest(text): self.assertEqual(weekly.private_parts(text, self.root), ["file_path"])
         self.assertEqual(weekly.private_parts("비공개 계획 문서를 쓰는 방법", self.root), [])
+
+    def test_a_missing_report_leaves_what_the_ai_said_and_was_denied(self):
+        row = self.ask(GOOD)
+        claude = self.claude("쓰지 못했습니다 someone@example.org")
+        self.runs.write, self.runs.denied = {"evidence.md": "근거"}, [{"tool_name": "Write", "tool_input": {"content": "길다"}}]
+        failed = weekly.go(self.root, "jinho", claude, number=1, token=row["id"])
+        self.assertEqual((failed["status"], failed["error"], failed["used"][-1]["denied"]), ("waiting", "report_missing", ["Write"]))
+        self.assertEqual([name.rsplit("/", 1)[-1] for name in failed["files"]], ["evidence.md", "answer.md"])
+        said = (self.root / failed["files"][1]).read_text(encoding="utf-8")
+        self.assertIn("쓰지 못했습니다", said); self.assertNotIn("someone@example.org", said)
+        done = weekly.go(self.root, "jinho", self.claude("끝", "뜻"), number=1, token=row["id"])
+        self.assertEqual([name.rsplit("/", 1)[-1] for name in done["files"]], ["report.md", "evidence.md", "meaning.md"])
 
     def test_an_answer_of_another_shape_waits_for_nobody(self):
         self.assertEqual(weekly.ask(self.root, self.claude("모르겠습니다"), now=NOW)["error"], "answer_not_understood")

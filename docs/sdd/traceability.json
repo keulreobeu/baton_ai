@@ -5749,6 +5749,10 @@
             {
               "file": "tests/test_research_weekly.py",
               "symbol": "WeeklyTests.test_a_limit_after_the_search_leaves_only_the_last_step_to_do"
+            },
+            {
+              "file": "tests/test_research_weekly.py",
+              "symbol": "WeeklyTests.test_a_missing_report_leaves_what_the_ai_said_and_was_denied"
             }
           ]
         },
