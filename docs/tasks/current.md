@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## Windows 설치와 업데이트 확인
+
+[TASK-UPGRADE-001](TASK-UPGRADE-001.md) in_progress. 게시된 0.1.0과 0.2.0에서 새 버전으로 올려도 기록이 남고 작업이 이어지는지 확인하고, 막히던 곳을 고쳤다. Windows CI와 병합 결정이 남았다.
+
 ## 대화 나누기 추천
 
 [TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.

@@ -236,6 +236,14 @@ def _own(path, found) -> bool:
     return files == _shipped() and marker == {"schema_version": 1, "owner": "baton-flow", "files": {name: entry[1] for name, entry in files.items()}}
 
 
+def keep_line_endings(root):
+    """Git for Windows rewrites line endings by default, and a skill whose bytes changed is no longer the approved one."""
+    for kind in dict.fromkeys(place.split("/")[0] for place in HOSTS.values()):
+        attributes = Path(root) / kind / ".gitattributes"
+        if (Path(root) / ".git").exists() and (Path(root) / kind / "skills").is_dir() and not _link(attributes.parent) and not os.path.lexists(attributes):
+            attributes.write_bytes(b"skills/** -text\n")
+
+
 def update_own(root) -> dict:
     """Put the baton-flow of this BATON where an untouched one of an earlier version is. Changed ones stay as they are."""
     import runpy
@@ -250,6 +258,7 @@ def update_own(root) -> dict:
         try: status = install(source, path.parents[2], host)["status"]
         except ValueError as error: status = str(error)  # the installer's own codes
         rows.append({"place": str(path), "status": status})
+    keep_line_endings(root)
     return {"skills": rows}
 
 
@@ -573,6 +582,7 @@ def _install(root, target, data, key):
             (new / name).parent.mkdir(parents=True, exist_ok=True); (new / name).write_bytes(raw)
         if fingerprint(contents(new)) != key: raise HarnessError("skill_changed_since_shown")
         target.parent.mkdir(parents=True, exist_ok=True)
+        keep_line_endings(root)
         _free(root, target, key)
         if target.exists(): _rename(target, old)
         try: _rename(new, target)

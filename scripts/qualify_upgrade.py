@@ -25,7 +25,7 @@ from baton.credential_vault import CredentialVault
 vault = CredentialVault()
 if sys.argv[1] == "save":
     folder = vault.create_folder("업데이트 시험")
-    saved = vault.add_credential(folder_id=folder["id"], provider_id="generic", alias="시험 키", secret="not-a-real-key-123")
+    saved = vault.add_credential(folder_id=folder["id"], provider_id="generic", alias="시험 키", api_key="not-a-real-key-123")
     print(saved["id"])
 else:
     assert vault.get_secret(sys.argv[2]) == "not-a-real-key-123"
@@ -176,6 +176,8 @@ def go_on(pc, old):
     assert pc.baton("wiki", "search", "--query", "운영")["documents"]
     assert pc.baton("report", "--task", "APPROVED")["result"]["commit_sha"]
     assert pc.baton("approve", "--task", "WAITING", "--reviewer", "user")["state"] == "COMPLETED"
+    # The skill kept in Git, with what Git for Windows does by default.
+    pc.git("config", "core.autocrlf", "true"); pc.git("add", "-f", ".claude"); pc.git("commit", "-q", "-m", "skill")
     # The same request again is the same Task, not a conflict.
     pc.ask("create", **task("READY", max_attempts=3))
     row = pc.baton("run", "--task", "READY", expected=(0, 3))

@@ -294,6 +294,8 @@ baton skills approve 보여준-id --host claude --by my-name       # 확인하�
 - 처음에는 이미 설치된 스킬도 승인하지 않은 상태다. `baton skills register`로 한 번 확인해야 AI가 시작된다.
 - 받은 스킬은 AI가 읽지 않는 폴더에 두고 정해진 규칙으로 검사한다. 실행 파일, 딸려 온 `node_modules`, 테스트 파일, 스킬을 읽는 순간 도는 명령, 보이지 않는 문자 같은 것은 막고, 필요하면 하나씩 예외로 승인한다.
 - 승인은 파일 내용의 해시에 묶인다. 스킬이나 플러그인이 업데이트되면(자동 업데이트도) 다시 승인해야 한다.
+- BATON을 업데이트한 뒤 `baton-flow`가 승인하지 않은 스킬로 나오면 `baton skills update`로 새 버전의 스킬로 바꾼다. 직접 고친 스킬은 그대로 둔다.
+- 스킬을 Git에 올린다면 함께 만들어진 `.claude/.gitattributes`나 `.agents/.gitattributes`도 올린다. Windows의 Git이 줄바꿈을 바꿔 승인한 내용과 달라지는 것을 막는다.
 - 검사에서 나온 것이 없어도 안전하다는 뜻은 아니다. 평범한 글로 쓴 나쁜 지시는 사람이 읽고 걸러야 하고, BATON을 거치지 않고 직접 연 AI는 막지 못한다.
 
 [계약과 못 막는 것](docs/specs/SKILL-GUARD-001.md)

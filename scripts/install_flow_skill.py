@@ -89,6 +89,7 @@ def install(source: Path, destination: Path, host: str) -> dict:
         raise SkillInstallError("source_destination_overlap")
     parent.mkdir(parents=True, exist_ok=True)
     _reject_links(parent)
+    _keep_line_endings(destination, host)
     lock_path = parent / ".baton-flow.install.lock"
     try:
         lock_handle = lock_path.open("x", encoding="utf-8")
@@ -157,6 +158,13 @@ def install(source: Path, destination: Path, host: str) -> dict:
                 raise SkillInstallError("unsafe_stage_cleanup")
             shutil.rmtree(stage)
         lock_path.unlink(missing_ok=True)
+
+
+def _keep_line_endings(destination: Path, host: str) -> None:
+    """Git for Windows rewrites line endings by default, and a skill whose bytes changed is no longer the approved one."""
+    attributes = destination / HOST_PATHS[host][0] / ".gitattributes"
+    if (destination / ".git").exists() and not os.path.lexists(attributes):
+        attributes.write_bytes(b"skills/** -text\n")
 
 
 def _publish_stage(stage: Path, target: Path) -> None:
