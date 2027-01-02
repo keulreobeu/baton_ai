@@ -46,15 +46,15 @@ class Installed:
         for folder in (self.project, self.place / "user", self.place / "local"): folder.mkdir()
         self.env = {**{key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING"}},
                     "BATON_HOME": str(self.home), "HOME": str(self.place / "user"), "USERPROFILE": str(self.place / "user"),
+                    "PYTHONIOENCODING": "cp949",  # what a pipe gets on a Korean Windows, where most answers are read by an AI
                     "LOCALAPPDATA": str(self.place / "local"), "PATH": str(self.scripts) + os.pathsep + os.environ["PATH"], "PIP_DISABLE_PIP_VERSION_CHECK": "1", "ORCA_CLI_COMMAND": "missing-orca-qualification"}
         self.run([sys.executable, "-m", "venv", str(self.venv)], cwd=work)
 
     def run(self, command, *, cwd=None, expected=(0,)):
         done = subprocess.run([str(item) for item in command], cwd=cwd or self.project, env=self.env, capture_output=True, timeout=600)
-        # A console program answers in the code page of Windows when its output is not a window.
-        text = done.stdout.decode("utf-8", errors="replace")
+        text = done.stdout.decode("cp949", errors="replace")
         if expected is not None and done.returncode not in expected:
-            raise RuntimeError(f"{command[1:6]} ended with {done.returncode}: {(text + done.stderr.decode('utf-8', errors='replace'))[-2500:]}")
+            raise RuntimeError(f"{command[1:6]} ended with {done.returncode}: {(text + done.stderr.decode('cp949', errors='replace'))[-2500:]}")
         return done.returncode, text
 
     def install(self, wheel, *more, expected=(0,)):
@@ -127,8 +127,7 @@ def use(pc, old):
     for name, value in (("user.name", "Offline test"), ("user.email", "offline@example.invalid"), ("core.autocrlf", "false")): pc.git("config", name, value)
     pc.git("add", "."); pc.git("commit", "-q", "-m", "start")
     share = json.loads(pc.run([pc.python, "-c", "import json, sysconfig; print(json.dumps(sysconfig.get_path('data')))"])[1])
-    pc.skill = [pc.python, Path(share) / "share/baton/scripts/install_flow_skill.py", "--host", "claude", "--destination", pc.project]
-    pc.run(pc.skill)
+    pc.run([pc.python, Path(share) / "share/baton/scripts/install_flow_skill.py", "--host", "claude", "--destination", pc.project])
     pc.baton("autocommit", "--enable")
     if old != "0.1.0": pc.baton("write-limit", "--set", "off")  # a test computer has no Codex to limit the checks with
     reviewed(pc, "APPROVED"); pc.baton("approve", "--task", "APPROVED", "--reviewer", "user")
@@ -166,6 +165,8 @@ def kept(pc, before):
 
 def go_on(pc, old):
     """Go on with what the old version left."""
+    told = pc.baton("skills", "update")["skills"]
+    assert [row["status"] for row in told] == ["updated" if old == "0.1.0" else "unchanged"], told
     states = {row["id"]: row["state"] for row in pc.baton("status")}
     assert states["APPROVED"] == "COMPLETED" and states["PAUSED"] == "PAUSED", states
     assert pc.baton("autocommit")["enabled"] is True
@@ -182,6 +183,9 @@ def go_on(pc, old):
     pc.baton("resume", "--task", "PAUSED")
     assert pc.baton("run", "--task", "PAUSED", expected=(0, 3))["state"] == "REVIEW_REQUIRED"
     pc.baton("retry", "--task", "FAILED")
+    # A character that the code page lacks: the command did its work, and its answer arrives whole.
+    sign = {**task("SIGN"), "objective": "표시 – ✅ 🎉"}
+    assert pc.ask("create", **sign)["task"]["objective"] == sign["objective"]
     if old == "0.1.0":
         row = pc.baton("run", "--task", "OLD-PAID", expected=(0, 3))
         assert row["state"] in {"BLOCKED", "FAILED", "WAITING_FOR_PROVIDER"}, row

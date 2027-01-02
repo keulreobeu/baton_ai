@@ -10,11 +10,7 @@ def raw(*command, env=None, timeout=120):
     return d.returncode, d.stdout, d.stderr
 pc.install(old); print("old", pc.version())
 pc.install(new); print("new", pc.version())
-for page in ("cp949", "cp1252", None):
-    env = {"PYTHONIOENCODING": page} if page else {}
-    for command in (["--help"], ["inbox", "--task", "없는작업"], ["status", "--task", "NONE"], ["create", "--request", "none.json"], ["skills"], ["lounge"]):
-        code, out, err = raw(pc.baton_program, *command, env=env)
-        print(page, command, code, len(out), out[:160], err[-300:])
+pc.run([pc.python, "-m", "pip", "install", "cryptography>=42"])
 for name in ("chats", "credentials"):
     p = subprocess.Popen([str(pc.baton_program), name, "--no-browser"], cwd=pc.project, env=pc.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     time.sleep(6); alive = p.poll()

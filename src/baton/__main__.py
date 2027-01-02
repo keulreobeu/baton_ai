@@ -1,6 +1,22 @@
 """BATON console entry point for the managed harness, Git lifecycle and verification observer."""
+import codecs
 from importlib.util import find_spec
 import sys
+
+
+def _escape(error):
+    """\\uXXXX for what the output cannot show; inside a JSON string that is the same character."""
+    if not isinstance(error, UnicodeEncodeError): raise error
+    units = error.object[error.start:error.end].encode("utf-16-be", "surrogatepass")
+    return "".join(f"\\u{units[n]:02x}{units[n + 1]:02x}" for n in range(0, len(units), 2)), error.end
+
+
+def _never_fail_to_print():
+    """Windows gives a pipe or file its code page. A command that did its work must not end as failed
+    because its answer holds a character from outside that page."""
+    codecs.register_error("baton_escape", _escape)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"): stream.reconfigure(errors="baton_escape")
 
 
 def _has_lounge():
@@ -9,6 +25,7 @@ def _has_lounge():
 
 
 def main(argv=None):
+    _never_fail_to_print()
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ["git"]:
         from .git_cli import main as git_main

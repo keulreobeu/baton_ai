@@ -214,17 +214,17 @@ def fingerprint(found) -> str:
     return digest(sorted((name, *entry) for name, entry in found.items()))
 
 
-_shipped_now = None
+_shipped_now = _shipped_from = None
 
 
 def _shipped() -> dict:
     """The files of the skill that comes with this BATON."""
-    global _shipped_now
+    global _shipped_now, _shipped_from
     if _shipped_now is None:
         # A checkout, `pip install --target`, and a normal install.
         source = next((path for path in (Path(__file__).parents[2] / "skills/baton-flow", Path(__file__).parents[1] / "share/baton/skills/baton-flow",
                                          Path(sysconfig.get_path("data")) / "share/baton/skills/baton-flow") if (path / "SKILL.md").is_file()), None)
-        _shipped_now = contents(source) if source else {}
+        _shipped_now, _shipped_from = contents(source) if source else {}, source
     return _shipped_now
 
 
@@ -234,6 +234,23 @@ def _own(path, found) -> bool:
     except (OSError, ValueError): return False
     files = {name: entry for name, entry in found.items() if name != MARKER}
     return files == _shipped() and marker == {"schema_version": 1, "owner": "baton-flow", "files": {name: entry[1] for name, entry in files.items()}}
+
+
+def update_own(root) -> dict:
+    """Put the baton-flow of this BATON where an untouched one of an earlier version is. Changed ones stay as they are."""
+    import runpy
+    _shipped()
+    source = _shipped_from
+    if source is None: raise HarnessError("skill_not_found")
+    install = runpy.run_path(str(source.parents[1] / "scripts/install_flow_skill.py"))["install"]
+    rows = []
+    for path in dict.fromkeys(project_places(root) + user_places()):
+        host = {".claude": "claude", ".agents": "codex"}.get(path.parent.parent.name)
+        if path.name != "baton-flow" or path.parent.name != "skills" or host is None: continue
+        try: status = install(source, path.parents[2], host)["status"]
+        except ValueError as error: status = str(error)  # the installer's own codes
+        rows.append({"place": str(path), "status": status})
+    return {"skills": rows}
 
 
 # --- the record of this user ------------------------------------------------------------------

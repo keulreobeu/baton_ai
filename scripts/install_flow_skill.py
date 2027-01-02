@@ -94,7 +94,7 @@ def install(source: Path, destination: Path, host: str) -> dict:
         lock_handle = lock_path.open("x", encoding="utf-8")
     except FileExistsError as exc:
         raise SkillInstallError("installation_busy") from exc
-    stage = None
+    stage = replaced = None
     try:
         with lock_handle:
             lock_handle.write("baton-flow installer\n")
@@ -108,10 +108,11 @@ def install(source: Path, destination: Path, host: str) -> dict:
             except (OSError, ValueError) as exc:
                 raise SkillInstallError("skill_conflict") from exc
             existing.pop(MARKER, None)
-            if (marker != {"schema_version": 1, "owner": "baton-flow", "files": files}
-                    or existing != files):
-                raise SkillInstallError("skill_conflict")
-            return {"status": "unchanged", "host": host, "target": str(target)}
+            if marker != {"schema_version": 1, "owner": "baton-flow", "files": existing}:
+                raise SkillInstallError("skill_conflict")  # not ours, or changed since we installed it
+            if existing == files:
+                return {"status": "unchanged", "host": host, "target": str(target)}
+            replaced = existing
         stage = Path(tempfile.mkdtemp(prefix=".baton-flow-", dir=parent))
         for name, expected in files.items():
             _reject_links(source / name)
@@ -124,11 +125,31 @@ def install(source: Path, destination: Path, host: str) -> dict:
         (stage / MARKER).write_text(json.dumps({"schema_version": 1, "owner": "baton-flow", "files": files},
                                               sort_keys=True) + "\n", encoding="utf-8")
         _reject_links(target)
-        if target.exists():
-            raise SkillInstallError("skill_conflict")
-        _publish_stage(stage, target)
-        stage = None
-        return {"status": "installed", "host": host, "target": str(target)}
+        if replaced is None:
+            if target.exists():
+                raise SkillInstallError("skill_conflict")
+            _publish_stage(stage, target)
+            stage = None
+            return {"status": "installed", "host": host, "target": str(target)}
+        # An untouched skill of an earlier BATON: the new one takes its place, or the old one stays.
+        old = Path(tempfile.mkdtemp(prefix=".baton-flow-old-", dir=parent)) / "baton-flow"
+        try:
+            _publish_stage(target, old)
+            try:
+                now = _inventory(old)
+                now.pop(MARKER, None)
+                if now != replaced:
+                    raise SkillInstallError("skill_conflict")
+                _publish_stage(stage, target)
+            except BaseException:
+                _publish_stage(old, target)
+                raise
+            stage = None
+        finally:
+            # Only what was replaced is removed; after a failure the folder is empty.
+            if target.exists():
+                shutil.rmtree(old.parent)
+        return {"status": "updated", "host": host, "target": str(target)}
     finally:
         if stage is not None:
             # Delete only the exact temporary stage created beneath this skills directory.

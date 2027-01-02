@@ -13,7 +13,7 @@ from .state import Store
 
 # What happened and what to do next, for the person who reads the error of a `baton` command.
 ERROR_HELP = {
-    "skills_not_approved": "승인하지 않았거나 승인한 뒤 바뀐 스킬이 있어 AI를 시작하지 않았습니다. `where`의 스킬을 `baton skills`로 확인해 승인하거나 지운 뒤 다시 실행해 주세요.",
+    "skills_not_approved": "승인하지 않았거나 승인한 뒤 바뀐 스킬이 있어 AI를 시작하지 않았습니다. `where`의 스킬을 `baton skills`로 확인해 승인하거나 지운 뒤 다시 실행해 주세요. BATON을 업데이트한 뒤 `baton-flow`가 나오면 `baton skills update`를 실행해 주세요.",
     "skills_unreadable": "스킬 폴더를 읽을 수 없습니다. 읽지 못한 스킬은 승인하지 않은 것으로 봅니다. 폴더의 읽기 권한과 자기 자신을 가리키는 링크가 있는지 확인해 주세요.",
     "skills_record_unreadable": "스킬 승인 기록을 읽을 수 없습니다. BATON 홈 폴더의 skills 폴더에 읽고 쓸 수 있는지 확인해 주세요.",
     "skill_answer_needs_window": "승인은 사람이 직접 터미널 창에서 답해야 합니다. AI나 스크립트를 거치지 말고 터미널에서 실행해 주세요.",
