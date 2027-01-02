@@ -178,7 +178,9 @@
     "docs/tasks/TASK-CI-PLAN-SIZE-001.md",
     "docs/tasks/TASK-SKILL-GUARD-004.md",
     "docs/specs/STRUCTURE-001.md",
-    "docs/tasks/TASK-STRUCTURE-001.md"
+    "docs/tasks/TASK-STRUCTURE-001.md",
+    "docs/specs/LOST-TESTS-001.md",
+    "docs/tasks/TASK-LOST-TESTS-001.md"
   ],
   "features": [
     {
@@ -5500,6 +5502,49 @@
             {
               "file": "tests/test_structure.py",
               "symbol": "ReasonTests.test_reason"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LOST-TESTS-001",
+      "spec": "docs/specs/LOST-TESTS-001.md",
+      "requirements": [
+        {
+          "id": "LOST-TESTS-001-REQ-01",
+          "acs": [
+            "LOST-TESTS-001-AC-01",
+            "LOST-TESTS-001-AC-02",
+            "LOST-TESTS-001-AC-03"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "LOST-TESTS-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "CompareTests.test_removed_and_switched_off_tests_and_fewer_checks_in_python"
+            }
+          ]
+        },
+        {
+          "id": "LOST-TESTS-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "InboxTests.test_the_item_warns_and_can_still_be_approved"
+            }
+          ]
+        },
+        {
+          "id": "LOST-TESTS-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "FolderTests.test_what_cannot_be_read_is_said"
             }
           ]
         }
