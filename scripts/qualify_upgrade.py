@@ -44,7 +44,8 @@ class Installed:
         self.python = self.scripts / ("python.exe" if os.name == "nt" else "python")
         self.baton_program = self.scripts / ("baton.exe" if os.name == "nt" else "baton")
         for folder in (self.project, self.place / "user", self.place / "local"): folder.mkdir()
-        self.env = {**{key: value for key, value in os.environ.items() if key not in {"PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING"}},
+        self.env = {**{key: value for key, value in os.environ.items() if key.upper() not in {"PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING"}
+                        and not key.upper().startswith(("CLAUDE_", "CODEX_", "GEMINI_", "XDG_", "BATON_"))},  # these name folders of the person who runs this
                     "BATON_HOME": str(self.home), "HOME": str(self.place / "user"), "USERPROFILE": str(self.place / "user"),
                     "PYTHONIOENCODING": "cp949",  # what a pipe gets on a Korean Windows, where most answers are read by an AI
                     "LOCALAPPDATA": str(self.place / "local"), "PATH": str(self.scripts) + os.pathsep + os.environ["PATH"], "PIP_DISABLE_PIP_VERSION_CHECK": "1", "ORCA_CLI_COMMAND": "missing-orca-qualification"}
