@@ -10,6 +10,7 @@ import argparse
 import ast
 import builtins
 import base64
+import bz2
 import hashlib
 import json
 import math
@@ -22,7 +23,6 @@ import sys
 import tempfile
 import time
 import tomllib
-import zlib
 from collections import deque
 from contextlib import contextmanager
 
@@ -1062,14 +1062,14 @@ def pack_remote(root, payload):
     """
     need(payload["selected_ids"] == expand_modules(root, payload["selected_modules"]), "REMOTE_PLAN_SELECTION")
     body = {k: v for k, v in payload.items() if k != "selected_ids"}
-    encoded = base64.b64encode(zlib.compress(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())).decode()
+    encoded = base64.b64encode(bz2.compress(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())).decode()
     need(len(encoded) < 30000, "REMOTE_TRANSPORT_LIMIT")
     return encoded
 
 
 def unpack_remote(root, raw):
     need(len(raw.encode()) <= LIMIT, "PLAN_OUTPUT_LIMIT")
-    inflater = zlib.decompressobj()
+    inflater = bz2.BZ2Decompressor()
     decoded = inflater.decompress(base64.b64decode(raw, validate=True), LIMIT + 1)
     need(len(decoded) <= LIMIT and inflater.eof and not inflater.unused_data, "REMOTE_TRANSPORT_LIMIT")
     payload = sdd.json_object(decoded.decode("utf-8"))
@@ -1291,7 +1291,7 @@ def remote_main(argv):
                                      payload["selected_ids"])
                 need(freeze(root) == before, "REMOTE_CHECK_STATE_CHANGED")
         return 0
-    except (PlanError, sdd.SddError, OSError, ValueError, KeyError, TypeError, SyntaxError, RecursionError, subprocess.TimeoutExpired, zlib.error) as exc:
+    except (PlanError, sdd.SddError, OSError, ValueError, KeyError, TypeError, SyntaxError, RecursionError, subprocess.TimeoutExpired) as exc:
         print(json.dumps({"status": "FAIL", "error_code": str(exc) if isinstance(exc, (PlanError, sdd.SddError))
                           else "INVALID_REMOTE_INPUT"}))
         return 1
