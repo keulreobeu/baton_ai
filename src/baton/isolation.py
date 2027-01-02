@@ -206,6 +206,7 @@ def pack_context(task, root, previous=None, *, keys=False):
                 "Forbidden paths: " + str(task["scope"]["forbidden_paths"]),
                 "Do not collect data, access credentials, run remote git, deploy, merge or destroy files.",
                 "Keep changes inside scope. Use deterministic tests. Do not change harness policy.",
+                "Name made-up credentials in tests and examples so that they show it, such as 'test-key' or 'fake-secret'; anything else that looks like one stops the review.",
                 "Set PYTHONDONTWRITEBYTECODE=1 before running Python so interpreter caches are not written into the workspace."]
     if previous:
         # Keep only bounded previous diagnostics. Never forward raw provider logs.

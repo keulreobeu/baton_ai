@@ -9,7 +9,7 @@ level = 3
 specs = ["docs/specs/REVIEW-001.md"]
 plan = "docs/plans/auto-review.md"
 adr = "docs/adr/ADR-REVIEW-001.md"
-scope = ["src/baton/contracts.py", "src/baton/autocommit.py", "src/baton/execution.py", "tests/test_auto_review.py", "docs/specs/REVIEW-001.md", "docs/tasks", "docs/sdd/traceability.json"]
+scope = ["src/baton/contracts.py", "src/baton/autocommit.py", "src/baton/execution.py", "src/baton/isolation.py", "tests/test_auto_review.py", "docs/specs/REVIEW-001.md", "docs/tasks", "docs/sdd/traceability.json"]
 acs = ["REVIEW-001-AC-04"]
 
 [[verification]]
@@ -40,6 +40,9 @@ Route B, L3. 비밀값을 막는 경계라 독립 검토를 받는다.
 
 `contracts.NO_SECRET` 하나를 `SECRET`(보내기 전과 커밋 검사)과 `redact`(가리기)가 함께 쓴다. Python 파일의 커밋 검사도 같은 가짜 값을 받는다. 공유 메모리는 자체 규칙이 더 있어 지금처럼 거절한다.
 
+같은 날 저녁 JSONL 작업이 `"SECRET": true`와 `secret = "private-line-marker"`로 두 번 더 멈췄다. 앞의 것은 비밀값이 될 수 없는 값이라 통과시킨다.
+뒤의 것은 여러 낱말로 지은 진짜 비밀번호와 가릴 수 없어 그대로 막고, 대신 작성 AI에게 가짜 값을 적는 방법을 알린다.
+
 ## 남는 것
 
 - 이름에 숫자가 든 읽기(`os.getenv("OAUTH2_KEY")`)는 진짜 키를 이름 자리에 잘못 적은 것과 가릴 수 없어 막는다.
@@ -53,5 +56,6 @@ Route B, L3. 비밀값을 막는 경계라 독립 검토를 받는다.
 
 - 첫 번째: 줄을 바꿔 이은 기본값(`b["password"]` 다음 줄의 `or "hunter2"`), 이름 자리에 잘못 적은 진짜 키, 같은 줄의 나머지 식이 통과했다. 동기화 기록은 앞 200바이트만 보아 그 뒤의 글이 숨었다. 모두 막고 시험을 더했다. Python 커밋 검사가 같은 가짜 값을 막던 것도 맞췄다.
 - 두 번째: 위의 지적은 고쳐졌다. 세 줄로 나눈 `if`와 `else`, 사이에 낀 주석 줄, `f"..."`로 이은 값이 남아 있어 막고 시험을 더했다.
+- 네 번째(`None`, `true`, 수를 더한 뒤): PASS_WITH_FINDINGS. `PASSWORD=42}x7Kq`처럼 수로 시작하는 진짜 비밀번호가 통과해 막고 시험을 더했다. 이 수정은 작성자만 시험했다. YAML에서 다음 줄로 접은 값(`password: 1` 다음 줄)은 남겼다.
 
 알고 남긴 것: 다음 줄의 주석에 적은 비밀번호, `f(password=b["x"]).get("pw", "비밀번호")`, 숫자가 없는 긴 키를 이름 자리에 적은 것, 쉼표와 주석 줄 다음에 홀로 놓인 값, Ruby의 `unless`로 이은 값은 걸러지지 않는다.

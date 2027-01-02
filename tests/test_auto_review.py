@@ -287,10 +287,11 @@ class AutoReviewTests(chain_tests.ProviderChainTests):
                        '+password=cfg["password"]\n+    or "hunter2",\n', '+password: process.env["PW"]\n+\n+  || "hunter2"\n', '+password="test"\n+  "hunter2"\n', '+password = form.get("x")\n+  .concat("hunter2")\n',
                        '+key = (b["x"], password=b["x"]\n+ if c else "hunter2")\n', '+API_KEY = os.getenv("AIzaSyD4f8Kq2mXw7Lp0Rt5Vb9Nc3Hj6Gs1Ze")\n', '+password=cfg["password"]\n+if prod\n+else "hunter2",\n', '+password=cfg["password"]\n+  # local default\n+  or "hunter2",\n', '+password="test"\n+ f"hunter2"\n',
                        '+f(password=b["p"]) or "hunter2"\n',
-                       '+(password = env["X"]) || "hunter2"\n', '+password = "test", "hunter2"\n', '+password = b["password"],  # hunter2\n'):
+                       '+(password = env["X"]) || "hunter2"\n', '+password = "test", "hunter2"\n', '+password = None or "hunter2"\n', "+password = 123456\n", "+password: 12-abc\n", "+PASSWORD=42}x7Kq\n", "+PASSWORD=null;Tr0ub4\n", "+PASSWORD=12))k9\n", '+secret = "private-line-marker"\n', '+password = b["password"],  # hunter2\n'):
             self.assertEqual(reason(head + masked), "review_material_redacted", masked)
             with self.assertRaises(HarnessError, msg=masked): safe(masked)
         for plain in ('+user = authenticate(request, password=b["password"])\n', '+x = {"PASSWORD": os.environ["PGPASSWORD"], "API_KEY": os.getenv(\'K\')}\n',
+                      '+row = {"SECRET": true, "password": 3}\n', "+text = '{\"SECRET\": true}\\n'\n", "+secret = None\n",
                       '+user = login(password=b["password"])\n+if user is None:\n', '+{"API_KEY": "test-key",\n+ "HOST": "db"}\n', '+secret = b["secret"]\n\\ No newline at end of file\n', '+secret = b["secret"]\n\n+# next\n+x = 1\n',
                       '+@patch.dict(os.environ, {"BIZINFO_API_KEY": "test-key"})\n', "+secret = 'fixture-only-credential'\n"):
             self.assertIsNone(reason(head + plain), plain); safe(plain)

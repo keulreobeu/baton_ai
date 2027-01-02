@@ -24,7 +24,7 @@ ROUTES = {
 STATES = {"master": "implementing", "planner": "planning", "engineer": "implementing",
           "reviewer": "reviewing", "evaluator": "evaluating"}
 # What may follow `password=` in code without being a secret: a value read from a name (`b["password"]`, `os.environ["X"]`,
-# `form.get("x")`), or a quoted value that says itself that it is made up. Nothing else may belong to the expression, also not
+# `form.get("x")`), a quoted value that says itself that it is made up, or `None`, `true` and a number of one or two digits. Nothing else may belong to the expression, also not
 # on the next line of it. A name with a digit does not count, because real keys have them. Possessive, so that long text stays fast.
 _WORD = r"(?:api|key|token|secret|password|credential|only|not|a|real)"
 MADE_UP = rf"(?:{_WORD}[-_ ])*(?:test|fixture|fake|dummy|example|sample|mock|placeholder)(?:[-_ ](?:{_WORD}|test|fixture|fake|dummy|example|sample|mock|placeholder))*"
@@ -33,7 +33,7 @@ _NEXT_LINE = r"""\r?\n(?:[+\- ]?+[ \t]*+(?:(?:\#|//)[^\n]*+)?+\r?\n)*+[+\- ]?+[ 
 _COMMA = r""",(?![ \t]*+(?:\#|//)|\s*+[+\-]?+\s*+(?:[rbfu]{1,2}(?=["']))?+(?:"[^"\n]*+"|'[^'\n]*+')[ \t]*+(?!:))"""
 _END = rf"(?:\Z|{_NEXT_LINE}|{_COMMA})"
 NO_SECRET = (rf"""[ \t]*+(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[(?P<q1>["']){_KEY}(?P=q1)\]|\.(?:get|getenv)\((?P<q2>["']){_KEY}(?P=q2)\))"""
-             rf"""|(?P<q3>["']){MADE_UP}(?P=q3))[ \t]*+(?:{_END}|(?:[)\]}};][ \t]*+)++(?:{_END}|(?!(?:or|and|if|else)\b|[|&?+%*/"'`#\r\n,]).))""")
+             rf"""|(?P<q3>["']){MADE_UP}(?P=q3)|(?:true|false|null|none|undefined|[0-9]{{1,2}})(?=[ \t]*+(?:[,;)\]}}]++(?:[\s"']|\\[nr]|\Z)|\r?\n|\Z)))[ \t]*+(?:{_END}|(?:[)\]}};][ \t]*+)++(?:{_END}|(?!(?:or|and|if|else)\b|[|&?+%*/"'`#\r\n,]).))""")
 SECRET = re.compile(r"(?:(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|(?:api[_-]?key|password|secret|access[_-]?token|authorization)[\"'\s]*[=:](?!" + NO_SECRET + r")[\"'\s]*\S+)", re.I)
 SENSITIVE_FIELDS = {"api_key", "apikey", "api-key", "password", "secret", "access_token", "access-token", "authorization"}
 
