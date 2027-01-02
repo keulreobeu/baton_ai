@@ -340,7 +340,7 @@ def _verify(runner, name, task, stop):
     try: runner.verify(task)
     except HarnessError as exc:
         if str(exc) in BUSY: raise
-    if stop(): return False  # it goes on from here later
+    if stop() or runner.store.get(task)["state"] == "PAUSED": return False  # it goes on from here later
     with groups.edit(runner.store, name) as (_, row):
         if task in row["result"]["recheck"]: row["result"]["recheck"].remove(task)
     return True
@@ -359,6 +359,7 @@ def _reviews(runner, halt):
         except Exception as exc:  # one Task must not end the worker for all others
             if isinstance(exc, HarnessError) and (str(exc) in BUSY or str(exc).startswith("git_settings_")): continue  # it stays queued
         if halt(): break  # it goes on from here later
+        if store.get(task)["state"] == "PAUSED": continue  # also this, once a person resumes it
         store.review_ended(task, row["result"]["review_due"]); settled = True
     return settled
 

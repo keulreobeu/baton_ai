@@ -94,6 +94,11 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((self.store.get(task)["state"], self.log), ("PAUSED", []))
         self.store.ready(task); runner().worker(once=True)
         self.assertEqual((self.roles(), self.store.get(task)["attempt"], self.store.get(task)["result"]["auto_review"]["status"]), ([("codex", "review")], 1, "passed"))
+        task = self.queued(); reviewer = self.scripted("codex", PASS, PASS); execute = reviewer.execute
+        def paused(request, stop): reviewer.execute = execute; self.store.control(task, "pause"); return execute(request, stop)
+        reviewer.execute = paused; ais = {"claude": self.scripted("claude"), "codex": reviewer}; Orchestrator(self.store, ais).worker(once=True)
+        self.assertEqual(self.store.get(task)["state"], "PAUSED"); self.store.ready(task); Orchestrator(self.store, ais).worker(once=True)
+        self.assertEqual((self.store.get(task)["state"], self.roles().count(("claude", "author")), self.store.get(task)["attempt"]), ("REVIEW_REQUIRED", 0, 1))
 
     def test_a_parallel_worker_stopped_in_the_review_keeps_the_request(self):
         for level in ("standard", "strict"):

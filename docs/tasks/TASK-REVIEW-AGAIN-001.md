@@ -7,7 +7,7 @@ status = "in_progress"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/PARALLEL-001.md", "docs/specs/LIMIT-001.md"]
-scope = ["src/baton/assurance.py", "src/baton/group.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/notify.py", "src/baton/static", "tests/test_group.py", "tests/test_assurance.py", "docs/specs/PARALLEL-001.md", "docs/specs/LIMIT-001.md", "docs/tasks", "docs/sdd/traceability.json"]
+scope = ["src/baton/assurance.py", "src/baton/auto_review.py", "src/baton/orchestrator.py", "src/baton/group.py", "src/baton/group_run.py", "src/baton/inbox.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/notify.py", "src/baton/static", "tests/test_group.py", "tests/test_assurance.py", "docs/specs/PARALLEL-001.md", "docs/specs/LIMIT-001.md", "docs/tasks", "docs/sdd/traceability.json"]
 acs = ["PARALLEL-001-AC-07", "PARALLEL-001-AC-11", "LIMIT-001-AC-08"]
 
 [[verification]]
@@ -46,10 +46,11 @@ Route A, L2. 두 계약에 한 항목씩 더했다. 승인과 합치기의 조�
 
 구현하지 않은 검토자가 `5885a71`을 보고 6건을 찾았다. 승인 조건이 느슨해진 곳은 없었다. 되돌린 파일의 재검토, 일시 정지를 무시하는 worker,
 병렬 worker를 끌 때 사라지는 요청, 새 요청을 지우는 경쟁, 재개할 때 작성 AI가 시작되는 것, 읽을 수 없는 수정 요구의 재검토다. 모두 고치고 시험을 더했다.
+고친 `fe9c442`를 다시 보고 1건을 더 찾았다(검토가 도는 중에 멈췄다 재개하면 작성 AI가 시작됨). 이것도 고쳤다.
 
 ## 남는 것
 
+- 지적을 받은 파일을 고쳐 다른 검토를 한 번 받은 뒤 처음 파일로 되돌리면 그 파일의 검토를 새로 받을 수 있다. 전부터 있던 일이고 손으로 여러 번 고쳐야 한다.
 - 묶음의 전체 검토가 결론 없이 멈췄을 때의 `retry`는 전과 같다. 지적을 읽을 수 없는 경우에도 다시 할 수 있다.
-
 - 다시 한 검토가 지적을 남기면 작성 AI가 자동으로 고치지 않는다. 사람이 지적을 보고 정한다.
 - 강도를 적지 않고 `review_providers`만 적은 Task에는 `review`가 없다.
