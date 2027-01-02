@@ -129,7 +129,8 @@ class WeeklyTests(unittest.TestCase):
         limit = "!Claude usage limit reached"
         stopped = weekly.go(self.root, "jinho", self.claude(limit), number=1, token=row["id"])
         self.assertEqual((stopped["status"], stopped["error"], stopped["advice"], len(self.runs.seen)), ("waiting", "quota", None, 1))
-        self.assertEqual(len(stopped["files"]), 2)
+        self.assertEqual([name.rsplit("/", 1)[-1] for name in stopped["files"]], ["report.md", "evidence.md", "answer.md"])
+        self.assertIn("usage limit", (self.root / stopped["files"][2]).read_text(encoding="utf-8"))
         self.assertIsNotNone(weekly.go(self.root, "jinho", self.claude(limit), number=1, token=row["id"])["advice"])
         self.assertIsNone(weekly.go(self.root, "jinho", self.claude("끝", "뜻"), number=1, token=row["id"])["advice"])
 

@@ -60,7 +60,7 @@ class Claude:
             code, out, err, stop = self.delivery.run([*check["launch"], *(WEB if step == "web" else LOOK)], Path(folder), prompt,
                                                      SECONDS[step], self.delivery.env_remove())
         except (OSError, ValueError, subprocess.SubprocessError):
-            return {"text": None, "error": "not_started", "seconds": 0, "output_tokens": None, "denied": []}
+            return {"text": None, "error": "not_started", "seconds": 0, "output_tokens": None, "denied": [], "said": ""}
         try: answer = json.loads(out)
         except ValueError: answer = None
         if isinstance(answer, list): answer = next((row for row in reversed(answer) if isinstance(row, dict) and row.get("type") == "result"), None)
@@ -69,7 +69,7 @@ class Claude:
         fine = code == 0 and not stop and answer.get("is_error") is False and text.strip()
         used = answer.get("usage") if isinstance(answer.get("usage"), dict) else {}
         denied = answer.get("permission_denials") if isinstance(answer.get("permission_denials"), list) else []
-        return {"denied": sorted({str(row.get("tool_name"))[:100] for row in denied if isinstance(row, dict)}), "text": text if fine else None, "error": None if fine else stop or classify_run(text if answer.get("is_error") else "", str(err or "")),
+        return {"denied": sorted({str(row.get("tool_name"))[:100] for row in denied if isinstance(row, dict)}), "said": text or str(err or ""), "text": text if fine else None, "error": None if fine else stop or classify_run(text if answer.get("is_error") else "", str(err or "")),
                 "seconds": round(time.monotonic() - began), "output_tokens": used.get("output_tokens") if type(used.get("output_tokens")) is int else None}
 
 
@@ -376,7 +376,7 @@ def go(root, by, claude=None, *, number=None, text=None, token=None, directory=N
             # The answer stays open: the person may start it again, nobody else does.
             row["error"] = answer["error"] or "report_missing"
             # The folder of the conversation is gone by now: its last words are all that can say why.
-            if answer["text"]: (place / "answer.md").write_text(mask(answer["text"])[:MAX_RESULT], encoding="utf-8")
+            if answer["said"].strip(): (place / "answer.md").write_text(mask(answer["said"])[:MAX_RESULT], encoding="utf-8")
             return describe(root, _save(root, row))
         (place / "answer.md").unlink(missing_ok=True)  # of an earlier try
         row["searched"] = True
