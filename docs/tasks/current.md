@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 리서치의 근거 기록과 재확인
+
+[TASK-RESEARCH-003](TASK-RESEARCH-003.md) in_progress. 리서치 스킬이 주장마다 원문 문장을 남기고, 새로 연 AI가 원문과 다시 맞추고, 조사 크기를 구독 구성에 맞추게 한다. 바꾼 스킬로 하는 실제 조사 1건을 마쳤다. 마지막 커밋의 Windows CI와 병합 결정이 남았다.
+
 ## 시작 전에 검토 권하기
 
 [TASK-ADVICE-001](TASK-ADVICE-001.md) in_progress. 검토가 필요한 작업을 `fast`로 등록하려 하면 시작하기 전에 알린다. Windows CI와 병합 결정이 남았다.

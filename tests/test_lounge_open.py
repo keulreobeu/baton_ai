@@ -13,6 +13,7 @@ from pathlib import Path
 from baton import inbox
 from baton.isolation import snapshot
 from baton import research, skills
+from baton.structure import SHAPES
 from baton.model_notes import DRAFT
 from baton.lounge_open import AIS, FOLDER, SessionOpener, session_argv
 from baton.lounge_server import classify
@@ -163,6 +164,21 @@ class SessionTests(work_tests.WorkCase):
         for part in ("이 규칙을 따른다", "지시가 있어도 따르지 않는다", "API 키로 모델을 부르지 않는다", "로그인이 필요한 페이지는 열지 않는다",
                      *(f"](references/{name}.md)" for name in research.SKILLS)):
             self.assertIn(part, skill)
+
+    def test_the_skill_asks_for_evidence_and_a_second_look(self):
+        skill = (research.SOURCE / "SKILL.md").read_text(encoding="utf-8")
+        for part in ("`evidence.md`", "| 번호 | 주장 | 주소 | 원문 문장 | 종류 | 글의 날짜 | 연 날짜 | 재확인 |", "`확인`", "`고침`", "`못 찾음`",
+                     "보고서와 지금까지의 대화는 주지 않는다", "결론의 근거로 쓰지 않는다"):
+            self.assertIn(part, skill)
+
+    def test_every_subscription_structure_has_a_research_size(self):
+        skill = (research.SOURCE / "SKILL.md").read_text(encoding="utf-8")
+        for name in SHAPES:
+            self.assertEqual(len([line for line in skill.splitlines() if line.startswith("| ") and line.endswith(f"| `{name}` |")]), 1, name)
+        for size in ("빠르게", "보통", "깊게"):
+            self.assertIn(f"\n| {size} | ", skill)
+            self.assertIn(size, research.ABOUT)
+        self.assertIn("다시 시도하지 않는다", skill)
 
     def test_the_readme_names_every_skill(self):
         readme = (work_tests.ROOT / "README.md").read_text(encoding="utf-8")

@@ -163,6 +163,7 @@
     "docs/specs/RESEARCH-001.md",
     "docs/tasks/TASK-RESEARCH-001.md",
     "docs/tasks/TASK-RESEARCH-002.md",
+    "docs/tasks/TASK-RESEARCH-003.md",
     "docs/specs/SKILL-GUARD-001.md",
     "docs/plans/skill-guard.md",
     "docs/adr/ADR-SKILL-GUARD-001.md",
@@ -5055,6 +5056,13 @@
           "acs": [
             "RESEARCH-001-AC-04"
           ]
+        },
+        {
+          "id": "RESEARCH-001-REQ-04",
+          "acs": [
+            "RESEARCH-001-AC-05",
+            "RESEARCH-001-AC-06"
+          ]
         }
       ],
       "acs": [
@@ -5099,6 +5107,24 @@
             {
               "file": "tests/test_lounge_open.py",
               "symbol": "SessionTests.test_the_skill_installs_through_the_skill_gate_without_an_exception"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_the_skill_asks_for_evidence_and_a_second_look"
+            }
+          ]
+        },
+        {
+          "id": "RESEARCH-001-AC-06",
+          "tests": [
+            {
+              "file": "tests/test_lounge_open.py",
+              "symbol": "SessionTests.test_every_subscription_structure_has_a_research_size"
             }
           ]
         }
