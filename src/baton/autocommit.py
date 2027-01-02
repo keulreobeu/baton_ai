@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from .contracts import HarnessError, SECRET, SENSITIVE_FIELDS, canonical_path, digest, identifier, safe
+from .contracts import HarnessError, MADE_UP, SECRET, SENSITIVE_FIELDS, canonical_path, digest, identifier, safe
 from .isolation import check_scope, git, git_names, snapshot
 
 
@@ -47,7 +47,7 @@ def scan_content(content, name=""):
                         pairs.append((field, node.value))
                 elif isinstance(node, ast.keyword): pairs = [(node.arg, node.value)]
                 elif isinstance(node, ast.Dict): pairs = [(getattr(k, "value", None), v) for k, v in zip(node.keys, node.values)]
-                if any(isinstance(k, str) and k.casefold() in SENSITIVE_FIELDS and isinstance(v, ast.Constant) and isinstance(v.value, str) and v.value for k, v in pairs):
+                if any(isinstance(k, str) and k.casefold() in SENSITIVE_FIELDS and isinstance(v, ast.Constant) and isinstance(v.value, str) and v.value and not re.fullmatch(MADE_UP, v.value, re.I) for k, v in pairs):
                     raise HarnessError("secret_in_commit")
     else:
         # File scanning has its own 5MB limit above. LLM safe(payload)'s 128KB

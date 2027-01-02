@@ -1,5 +1,5 @@
 """`baton status --table` and `baton tasks --table`. Temporary folders only; no model is called."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 from pathlib import Path
 import tempfile
@@ -38,6 +38,12 @@ class StatusTable(unittest.TestCase):
         for command in ("status", "tasks"):
             with self.subTest(command=command):
                 self.assertEqual(self.call(command, "--table"), (0, "No Tasks.\n"))
+
+    def test_looking_leaves_no_file(self):
+        with tempfile.TemporaryDirectory() as place:
+            for command, code in ((["tasks"], 0), (["status", "--table"], 0), (["inbox"], 0), (["group", "list"], 0), (["rd", "list"], 0), (["status", "--task", "NONE"], 2)):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()): self.assertEqual(main(command, workspace=Path(place)), code, command)
+                self.assertEqual(list(Path(place).iterdir()), [], command)
 
     def test_several_tasks_are_aligned(self):
         self.add_several()
