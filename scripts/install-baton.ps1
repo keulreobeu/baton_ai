@@ -45,7 +45,10 @@ try {
     $wheel = Join-Path $work $name
     if ($From) { Copy-Item -LiteralPath (Join-Path $From $name) -Destination $wheel }
     else { Write-Host "받는 중: $name"; Invoke-WebRequest -UseBasicParsing -Uri "$address/$name" -OutFile $wheel }
-    if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -ne $expected) { throw '받은 파일이 SHA256SUMS와 달라 설치하지 않았습니다. 다시 받아 보고, 또 다르면 설치하지 마세요.' }
+    # Not Get-FileHash: Windows PowerShell started from PowerShell 7 does not find it.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $actual = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($wheel))) -replace '-', '' } finally { $sha.Dispose() }
+    if ($actual -ne $expected) { throw '받은 파일이 SHA256SUMS와 달라 설치하지 않았습니다. 다시 받아 보고, 또 다르면 설치하지 마세요.' }
     Write-Host '파일 확인: SHA-256이 같습니다.'
 
     # 2. Install it in an environment of its own.
