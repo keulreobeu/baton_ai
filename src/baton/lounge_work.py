@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from . import dashboard, group, inbox, lounge_home, rd, skills
-from .contracts import HarnessError, identifier
+from .contracts import HarnessError, person
 from .isolation import process_alive
 from .lounge_folder import pick_folder
 from .lounge_keys import KeyPage
@@ -128,7 +128,7 @@ class LoungeWork:
 
     def set_name(self, body: dict) -> dict:
         try:
-            name = identifier(body.get("name"))
+            name = person(body.get("name"))
         except HarnessError:
             raise SetupError("answer_name_invalid", 400) from None
         self.registry.set_answer_name(name)

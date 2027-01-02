@@ -18,7 +18,7 @@ import uuid
 
 from . import quota_wait
 from .auto_review import (COPY_ERRORS, _raw, _remove, fill, json_answer, material_problem, review_copy)
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, relative_path, safe, spelled_path
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, overlaps, person, relative_path, safe, spelled_path
 from .execution import RunRequest, redact, run_process, run_prompt
 from .isolation import WORKTREE_SECONDS, check_scope, git, pack_context, process_alive, repository_lock, snapshot
 from .managed import _entries, validate as validate_task
@@ -718,7 +718,7 @@ def pending(experiments):
 
 def answer(experiments, name, choice, token, by):
     """Apply one answer to the state shown with `token`; a changed state is refused."""
-    identifier(by)
+    by = person(by)
     if choice not in ANSWERS: raise HarnessError("unknown_answer")
     row = experiments.get(name)
     if not _pending(row): raise HarnessError("no_decision_required")

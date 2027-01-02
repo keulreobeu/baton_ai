@@ -11,7 +11,7 @@ import time
 
 from .assurance import LEVELS, gap, standing, touched
 from .auto_review import manifest_hash
-from .contracts import HarnessError, digest, encode, identifier, overlaps, safe
+from .contracts import HarnessError, digest, encode, identifier, overlaps, person, safe
 from .isolation import check_context, git, process_alive
 from .ladder import attempt_limit, open_question
 
@@ -556,7 +556,7 @@ def answer(store, name, choice, token, by):
     from .runtime import execution_lock
     from .untouched import check_repository
     if choice == "approve": check_repository(store)
-    identifier(by)
+    by = person(by)
     if choice not in ANSWERS: raise HarnessError("unknown_answer")
     lock = execution_lock(store.root, "group", name) if choice in {"approve", "accept_plan"} else None
     if lock is None: return _answer(store, name, choice, token, by)

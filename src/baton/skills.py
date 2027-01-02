@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from . import skill_rules
-from .contracts import HarnessError, digest, identifier
+from .contracts import HarnessError, digest, person
 from .untouched import scan
 
 NOT_APPROVED = "skills_not_approved"
@@ -79,12 +79,19 @@ def _host(folder, kind) -> list[Path]:
     return found
 
 
+def _between_versions(path) -> bool:
+    """Whether this is the folder where Claude Code puts new and old versions while it copies skills from the account.
+    It loads a SKILL.md lying directly in there, but nothing from the folders inside, so only folders may be left out."""
+    try: return path.name == ".staging" and path.parents[1].name == "synced" and path.parents[2].name == "skills" and not _link(path) and path.is_dir() and all(inside.is_dir() and not _link(inside) for inside in _entries(path))
+    except (OSError, HarnessError): return False
+
+
 def _synced(folder) -> list[Path]:
     """The skills that Claude Code copies from the account: one folder for each account, with the skills in it."""
     found = []
     for path in _entries(folder):
         inside = _entries(path) if path.is_dir() and not (path / "SKILL.md").exists() else None
-        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( \w{1,40})?\s?"))]
+        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( \w{1,40})?\s?")) and not _between_versions(item)]
     return found
 
 
@@ -387,7 +394,7 @@ def _approve(key, name, source, version, by, exceptions):
 
 def register(folders, choices, by) -> dict:
     """Approve skills that are already there: [{id, token, exceptions}] as `listing` showed them. All or none."""
-    identifier(by)
+    by = person(by)
     rows, steps = {row["id"]: row for row in listing(*folders) if row["id"]}, []
     if not choices: raise HarnessError("skill_choice_required")
     for choice in choices:
@@ -542,7 +549,7 @@ def discard(key) -> dict:
 
 def approve(key, token, hosts, by, exceptions=()) -> dict:
     """Approve exactly what was shown and put it where the chosen AIs look."""
-    identifier(by)
+    by = person(by)
     shown = _shown(_waiting(key))
     if shown["token"] is None or shown["token"] != token: raise HarnessError("skill_changed_since_shown")
     if not hosts or set(hosts) - set(HOSTS): raise HarnessError("skill_host_invalid")

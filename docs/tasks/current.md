@@ -24,6 +24,8 @@
 
 [TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
 
+[TASK-SKILL-GUARD-004](TASK-SKILL-GUARD-004.md) in_progress. Claude 앱이 스킬을 맞추는 동안 쓰는 폴더 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
+
 ## 라운지 없이 쓰는 리서치 스킬
 
 [TASK-RESEARCH-002](TASK-RESEARCH-002.md) in_progress. 조사 방법과 규칙을 스킬 하나(`baton-research`)로 묶어 Claude Code, Codex, Antigravity에서 바로 쓴다. Windows CI와 병합 결정이 남았다.
@@ -62,9 +64,9 @@
 
 ## 동시 실행
 
-[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) verified. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
 
-[TASK-PARALLEL-002](TASK-PARALLEL-002.md) in_progress. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 독립 검토와 Windows CI를 통과했다. 가짜 AI로만 시험했고 첫 실제 실행이 남았다.
+[TASK-PARALLEL-002](TASK-PARALLEL-002.md) verified. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 독립 검토와 Windows CI를 통과했다. 2027-01-02 사용자 PC에서 실제 AI로 첫 묶음(작업 3개)을 끝까지 돌려 확인했다.
 
 ## BATON으로 해 보는 작은 작업 10건
 

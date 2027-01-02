@@ -305,11 +305,11 @@ class ReportTests(WorkCase):
         body = {"task": "T1", "answer": "retry", "token": item["token"]}
         self.refused("answer_name_required", self.work.answer, project, body)
         self.refused("answer_name_invalid", self.work.set_name, {"name": "이름 with space"})
-        self.work.set_name({"name": "operator"})
+        self.work.set_name({"name": "김하나"})
         with patch("baton.inbox.respond", side_effect=inbox.respond) as respond:
             self.assertEqual(self.work.answer(project, body)["state"], "READY")
-        self.assertEqual(respond.call_args.kwargs["by"], "operator")
-        self.assertEqual([e["body"]["by"] for e in store.events("T1") if e["kind"] == "decision"], ["operator"])
+        self.assertEqual(respond.call_args.kwargs["by"], "김하나")
+        self.assertEqual([e["body"]["by"] for e in store.events("T1") if e["kind"] == "decision"], ["김하나"])
 
     def test_a_state_that_changed_after_it_was_shown_is_refused(self):
         root, project = self.project("p")

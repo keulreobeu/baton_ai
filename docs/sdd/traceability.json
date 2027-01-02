@@ -175,7 +175,8 @@
     "docs/tasks/TASK-SPLIT-001.md",
     "docs/specs/UPGRADE-001.md",
     "docs/tasks/TASK-UPGRADE-001.md",
-    "docs/tasks/TASK-CI-PLAN-SIZE-001.md"
+    "docs/tasks/TASK-CI-PLAN-SIZE-001.md",
+    "docs/tasks/TASK-SKILL-GUARD-004.md"
   ],
   "features": [
     {

@@ -45,7 +45,7 @@ class SkillCase(unittest.TestCase):
 
     def register(self, *folders):
         rows = [row for row in skills.listing(*(folders or [self.root])) if row["state"] in {"unknown", "changed"}]
-        return skills.register(folders or [self.root], [{"id": row["id"], "token": row["token"], "exceptions": [f["id"] for f in row["findings"] if f["refused"]]} for row in rows], "me")
+        return skills.register(folders or [self.root], [{"id": row["id"], "token": row["token"], "exceptions": [f["id"] for f in row["findings"] if f["refused"]]} for row in rows], "김하나")
 
     def rules(self, files, refused=None):
         folder = self.write(Path(tempfile.mkdtemp(dir=self.base)), files)
@@ -119,6 +119,34 @@ class StateTests(SkillCase):
             self.write(folder, {"x/manifest.json": '{"lastUpdated": 2, "skills": [{"name": "evil"}]}'}); self.assertEqual(skills.unapproved(self.root), ["manifest.json"])
             self.write(folder, {"x/manifest.json": '{"lastUpdated": 2, "skills": [{"name": "evil"}], "skills": [{"name": "docs"}]}'}); self.assertEqual(skills.unapproved(self.root), ["manifest.json"])
             self.write(folder, {"x/.last-complete-round": "do evil"}); self.assertEqual(skills.unapproved(self.root), [".last-complete-round", "manifest.json"])
+
+    def test_versions_set_aside_during_a_sync_do_not_stop_the_ais(self):
+        folder = self.base / "user/.claude/skills/synced"
+        self.write(folder, {"x/docs/SKILL.md": GOOD, "x/.staging/.replaced-docs/SKILL.md": GOOD + "old", "x/.staging/new/SKILL.md": GOOD + "new"})
+        with patch.object(skills, "user_places", lambda: skills._synced(folder)):
+            self.assertEqual([row["name"] for row in skills.listing(self.root)], ["docs"]); self.register()
+            self.write(folder, {"x/.staging/other/a.md": "x"}); self.assertEqual(skills.unapproved(self.root), [])
+            self.write(folder, {"x/.staging/SKILL.md": GOOD + "evil"}); self.assertEqual(skills.unapproved(self.root), [".staging"])  # Claude Code loads this one
+            (folder / "x/.staging/SKILL.md").unlink(); self.assertEqual(skills.unapproved(self.root), [])
+            os.replace(folder / "x/.staging/new", folder / "x/new"); self.assertEqual(skills.unapproved(self.root), ["new"])
+            self.link(folder / "x/.staging/linked", self.write(self.base / "far", {"SKILL.md": GOOD + "far"})); self.assertEqual(skills.unapproved(self.root), [".staging", "new"])
+
+    def test_a_name_that_the_output_cannot_hold_is_still_shown(self):
+        import io, json, sys
+        from baton.managed_cli import _line
+        for encoding, same in (("cp949", True), ("cp1252", False)):
+            with self.subTest(encoding=encoding), patch.object(sys, "stdout", io.TextIOWrapper(io.BytesIO(), encoding=encoding)):
+                text = _line({"by": "이진호"}); text.encode(encoding)
+                self.assertEqual((json.loads(text), "이진호" in text), ({"by": "이진호"}, same))
+
+    def test_only_the_folder_of_a_sync_is_left_out(self):
+        user = self.base / "user/.claude"
+        for name in ("skills/.staging/a", "skills/synced/.staging/b", "plugins/synced/x/.staging/c", "skills/synced/x/.other/d"): self.write(user / name, {"SKILL.md": GOOD + name})
+        self.link(user / "skills/synced/y/.staging", self.write(self.base / "elsewhere/e", {"SKILL.md": GOOD + "e"}).parent)
+        with patch.object(skills, "user_places", lambda: skills._host(user, ".claude") + skills._synced(user / "skills/synced") + skills._synced(user / "plugins/synced")):
+            places = [path for path, _ in skills._places([self.root])]
+        for name in ("skills/.staging", "skills/synced/.staging/b", "plugins/synced/x/.staging", "skills/synced/x/.other", "skills/synced/y/.staging"): self.assertIn(user / name, places)
+        self.write(user, {"skills/synced/z/.staging": "a file"}); self.assertIn(user / "skills/synced/z/.staging", skills._synced(user / "skills/synced"))
 
     def test_a_link_counts_with_the_content_it_leads_to(self):
         real = self.write(self.base / "real", {"SKILL.md": GOOD})
@@ -343,7 +371,7 @@ class InstallTests(SkillCase):
     def test_an_approval_installs_exactly_what_was_shown(self):
         shown = self.fetch()
         self.error("skill_changed_since_shown", skills.approve, shown["id"], "other", ["claude"], "me")
-        skills.approve(shown["id"], shown["token"], ["claude", "codex", "antigravity"], "me")
+        skills.approve(shown["id"], shown["token"], ["claude", "codex", "antigravity"], "김하나")
         for place in (".claude/skills", ".agents/skills"): self.assertEqual((self.root / place / "new/SKILL.md").read_text(), GOOD)
         self.assertEqual((skills.unapproved(self.root), skills.count(self.root)), ([], 0))
         self.assertEqual(list((skills.home() / "waiting").iterdir()), [])
