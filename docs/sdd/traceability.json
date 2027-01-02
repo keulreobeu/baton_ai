@@ -176,7 +176,9 @@
     "docs/specs/UPGRADE-001.md",
     "docs/tasks/TASK-UPGRADE-001.md",
     "docs/tasks/TASK-CI-PLAN-SIZE-001.md",
-    "docs/tasks/TASK-SKILL-GUARD-004.md"
+    "docs/tasks/TASK-SKILL-GUARD-004.md",
+    "docs/specs/STRUCTURE-001.md",
+    "docs/tasks/TASK-STRUCTURE-001.md"
   ],
   "features": [
     {
@@ -5414,6 +5416,90 @@
             {
               "file": "tests/test_upgrade.py",
               "symbol": "UpgradeTests.test_git_copy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "STRUCTURE-001",
+      "spec": "docs/specs/STRUCTURE-001.md",
+      "requirements": [
+        {
+          "id": "STRUCTURE-001-REQ-01",
+          "acs": [
+            "STRUCTURE-001-AC-01",
+            "STRUCTURE-001-AC-02",
+            "STRUCTURE-001-AC-03"
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-REQ-02",
+          "acs": [
+            "STRUCTURE-001-AC-04",
+            "STRUCTURE-001-AC-05"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "STRUCTURE-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_plans"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_plans_left_out"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_choice"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "LeadTests.test_lead_asks"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "LeadTests.test_lead_free"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "SkillTests.test_text"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "SkillTests.test_install"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "ReasonTests.test_request"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "ReasonTests.test_reason"
             }
           ]
         }

@@ -129,6 +129,7 @@
     if (item.write_limit_off) facts.push("쓰기 제한: 꺼진 채로 테스트함");
     if (item.left_to_ci) facts.push(`GitHub에서 돌릴 테스트 ${item.left_to_ci}개 (이 PC에서는 돌리지 않음)`);
     if (item.assurance) facts.push(`강도: ${say("level", item.assurance)}`);
+    if (item.choice_reason) facts.push(`고른 이유: ${item.choice_reason}`);
     if (item.auto_review) facts.push(`교차 검토: ${say("check", item.auto_review.status)}${item.auto_review.reason ? ` (${item.auto_review.reason})` : ""}`);
     if (item.clean_check) facts.push(`새 폴더 확인: ${say("check", item.clean_check.status)}${item.clean_check.reason ? ` (${item.clean_check.reason})` : ""}`);
     if (item.reason === "skills_not_approved" && item.provider_check) facts.push(`승인이 필요한 스킬: ${item.provider_check}`);

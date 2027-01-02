@@ -14,6 +14,7 @@ from .auto_review import manifest_hash
 from .contracts import HarnessError, digest, encode, identifier, overlaps, person, safe
 from .isolation import check_context, git, process_alive
 from .ladder import attempt_limit, open_question
+from .structure import check_lead
 
 MAX_TASKS, MIN_TASKS, MAX_REPLANS, RUNS_PER_TASK, MAX_RUNS = 8, 2, 2, 5, 400
 LEAD_RUNS = 10  # before there is a plan, and so a number of Tasks
@@ -245,8 +246,8 @@ def edit(store, name):
 def _event(store, c, name, kind, body=None): store.event(c, "GROUP:" + name, kind, body)
 
 
-def create(store, request):
-    """Store a group. With `tasks` a person wrote the list, and no lead AI is asked."""
+def create(store, request, *, use_lead=False):
+    """Store a group. With `tasks` the list is already written, and no lead AI is asked."""
     if not isinstance(request, dict): raise HarnessError("invalid_group")
     body = settle({key: value for key, value in request.items() if key != "tasks"}, store.root)
     items = request.get("tasks")
@@ -254,6 +255,7 @@ def create(store, request):
     if old:
         if old["hash"] != digest([body, items]): raise HarnessError("group_id_conflict")
         return get(store, body["group_id"])
+    if items is None: check_lead(store.root, body["limits"]["max_runs"] or RUNS_PER_TASK * MAX_TASKS, use_lead)
     result = {"base": None, "members": [], "replaced": [], "collected": [], "moving": None, "plan": None, "runs": 0, "cap": body["limits"]["max_runs"] or LEAD_RUNS,
               "replans": 0, "accepted": {}, "stops": {}, "fixes": {}, "recheck": [], "too_large": None, "trouble": None, "final": None, "reason": None, "paused": []}
     if items is not None: result["plan"] = _planned(store, body, items, by="person")

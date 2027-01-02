@@ -8,6 +8,10 @@
 
 [TASK-CI-PLAN-SIZE-001](TASK-CI-PLAN-SIZE-001.md) in_progress. 압축 방식을 바꿔 계획을 약 17% 줄였다. Windows CI와 병합 결정이 남았다.
 
+## 구독 구성에 맞춘 작업 구조
+
+[TASK-STRUCTURE-001](TASK-STRUCTURE-001.md) in_progress. 구독 구성(솔로, 콤보, 파워)을 추천하고, 대화가 직접 할지 워커에게 맡길지 정하는 스킬(`baton-work`)을 더한다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
+
 ## 대화 나누기 추천
 
 [TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.

@@ -144,6 +144,7 @@ def _describe(store, row):
             "question": open_question(result) and open_question(result)["text"],
             "answered_questions": [{key: item[key] for key in ("question", "answer")} for item in result.get("answered_questions", [])],
             "assurance": row["task"]["execution"].get("assurance"),
+            "choice_reason": (row["task"]["execution"].get("routing") or {}).get("reason") or None,
             "clean_check": {"status": assurance.standing(clean, result), "reason": clean.get("reason")} if isinstance(clean, dict) else None,
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
