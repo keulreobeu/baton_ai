@@ -1,0 +1,34 @@
+name: upgrade try
+on:
+  push:
+    branches: [claude/project-thread-fyde5k]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['0.1.0', '0.2.0']
+        python: ['3.11', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1}
+      - uses: actions/setup-python@v5
+        with: {python-version: '${{ matrix.python }}'}
+      - name: Real published wheel
+        shell: pwsh
+        run: |
+          $v = '${{ matrix.old }}'
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/dl" | Out-Null
+          Invoke-WebRequest "https://github.com/keulreobeu/baton_ai/releases/download/v$v/baton_ai-$v-py3-none-any.whl" -OutFile "$env:RUNNER_TEMP/dl/baton_ai-$v-py3-none-any.whl"
+          Get-FileHash "$env:RUNNER_TEMP/dl/*.whl"
+      - name: Upgrade
+        shell: pwsh
+        run: python -X utf8 scripts/qualify_upgrade.py "$env:RUNNER_TEMP/dl/baton_ai-${{ matrix.old }}-py3-none-any.whl" --vault
+      - name: Console and running program
+        if: always()
+        shell: pwsh
+        run: python -X utf8 scripts/try_windows.py "$env:RUNNER_TEMP/dl/baton_ai-${{ matrix.old }}-py3-none-any.whl"
