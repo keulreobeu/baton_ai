@@ -100,6 +100,9 @@ class WeeklyTests(unittest.TestCase):
         self.assertEqual((web["web"], relate["web"]), (True, False))
         self.assertEqual({name.split("/")[0] for name in web["files"]}, {"skills", "question.txt"})
         self.assertEqual(web["files"]["question.txt"], GOOD)
+        allowed = web["argv"][web["argv"].index("--allowedTools") + 1].split(",")
+        self.assertLessEqual({"Write", "Edit"}, set(allowed))  # no one answers a prompt
+        self.assertIn("--restricted", web["argv"])  # which keeps both in the folder
         self.assertNotIn(GOOD, web["prompt"])
         self.assertEqual(relate["files"][weekly.MATERIAL + "/report.md"], "보고서")
         self.assertEqual((done["status"], done["by"], done["asked"], len(done["files"])), ("done", "jinho", GOOD, 3))
