@@ -34,7 +34,16 @@ python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_
 
 ## 실행
 
-Python 3.11 이상이 필요하다. 개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
+Python 3.11 이상이 필요하다. Windows에서 배포본을 쓸 때는 [설치 스크립트](scripts/install-baton.ps1)를 내려받아 실행하고, BATON을 쓸 프로젝트 폴더에서 첫 설정을 한 번 한다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-baton.ps1   # 파일 확인, 설치, 업데이트
+baton setup                                                     # 로그인 확인, 스킬 승인, 구독 정보 입력
+```
+
+`baton setup`은 이미 된 것은 건너뛰고 남은 것만 묻는다. 멈췄다 다시 실행해도 된다. 상태만 보려면 `baton setup --check`를 쓴다. 0.2.0에는 아직 없고 다음 배포본부터 들어간다. [자세한 안내](SETUP.md#windows-설치-스크립트와-첫-설정-안내), [계약](docs/specs/FIRST-SETUP-001.md)
+
+개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
 
 ```powershell
 python -m venv .venv

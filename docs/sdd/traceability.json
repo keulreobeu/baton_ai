@@ -180,7 +180,9 @@
     "docs/specs/STRUCTURE-001.md",
     "docs/tasks/TASK-STRUCTURE-001.md",
     "docs/specs/LOST-TESTS-001.md",
-    "docs/tasks/TASK-LOST-TESTS-001.md"
+    "docs/tasks/TASK-LOST-TESTS-001.md",
+    "docs/specs/FIRST-SETUP-001.md",
+    "docs/tasks/TASK-FIRST-SETUP-001.md"
   ],
   "features": [
     {
@@ -5545,6 +5547,59 @@
             {
               "file": "tests/test_lost_tests.py",
               "symbol": "FolderTests.test_what_cannot_be_read_is_said"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FIRST-SETUP-001",
+      "spec": "docs/specs/FIRST-SETUP-001.md",
+      "requirements": [
+        {
+          "id": "FIRST-SETUP-001-REQ-01",
+          "acs": [
+            "FIRST-SETUP-001-AC-01",
+            "FIRST-SETUP-001-AC-02",
+            "FIRST-SETUP-001-AC-03",
+            "FIRST-SETUP-001-AC-04"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "FIRST-SETUP-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "InstallScriptTests.test_install_and_update"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "CheckTests.test_check_only"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "GuideTests.test_skill_answers"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "PlanFileTests.test_one_table"
             }
           ]
         }
