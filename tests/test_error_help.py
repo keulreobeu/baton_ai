@@ -28,6 +28,9 @@ CODES = {
     "checks_confinement_unavailable", "checks_write_limit_changed",
     "model_notes_invalid", "model_notes_sensitive", "model_notes_repeated", "model_notes_too_large", "model_notes_draft_missing",
     "model_notes_draft_changed", "model_notes_draft_has_ratings", "model_notes_rating_model",
+    "research_busy", "research_nothing_waiting", "research_questions_changed", "research_already_searched", "research_question_invalid",
+    "research_question_private", "research_ai_disabled", "research_ai_billing_blocked", "research_ai_auth_not_confirmed",
+    "research_ai_cli_not_found", "research_ai_cli_controls_unsupported",
 }
 
 
