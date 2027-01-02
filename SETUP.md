@@ -22,13 +22,13 @@ BATON을 클론했다면 AI에서 저장소 폴더를 열고 **“설치해줘�
 
 2. 선택한 AI의 앱에서 시작하는 방법을 알려 주고, 해당 AI CLI와 GitHub 작업에 필요한 Git·GitHub CLI(gh)의 설치 여부, 경로, 버전을 확인해 줘. 이미 있는 도구는 재사용해. Orca는 권장 선택 항목으로 보여 줘. 여러 공급자의 CLI와 지원되는 새 채팅을 한 창에서 열고 작업 상태를 비교할 수 있어, 터미널 창을 오가거나 공급자별 데스크톱 앱을 따로 띄우는 부담을 줄인다고 설명해 줘. Orca를 고르면 드라이브별 여유 공간을 먼저 확인하고, 앱 설치 위치와 별도로 작업 폴더를 둘 드라이브와 경로를 내가 선택하게 해 줘. 작업 폴더는 프로젝트 폴더 안이 아니라 여러 프로젝트의 작업을 함께 모을 별도 폴더 한 곳으로 권장해 줘. Windows에서는 경로가 길면 빌드나 테스트가 실패할 수 있으니 짧은 경로로 제안해 줘. C: 공간이 적은 SSAFY PC에서는 여유 있는 별도 드라이브(예: D:가 있으면 D:\Orca\workspaces)를 권장해 줘. 첫 작업을 만들기 전에 Orca의 Workspace directory 설정에서 내가 고른 경로를 확인해 줘.
 
-3. BATON만 설치하는 경우에도 Python 3.11 이상과 사용할 가상환경을 확인해 줘. 신뢰한 BATON 배포본 또는 내가 지정한 checkout에서 선택한 Python으로 BATON을 설치하거나 재사용하고, 같은 Python으로 `python -m baton --help`와 설치 경로를 확인해 줘. 설치 후보의 용도, 공식 출처, 필수 의존성, 변경 범위를 먼저 보여 주고 내가 승인한 항목만 설치해. 패키지 관리자의 무결성 검사나 신뢰할 수 있는 서명·검토된 해시를 사용하고, 검증할 수 없는 다운로드는 공식 수동 설치로 안내해 줘. 설치 후 실제 실행 경로와 버전을 확인해 줘.
+3. BATON만 설치하는 경우에도 Python 3.11 이상과 사용할 가상환경을 확인해 줘. 신뢰한 BATON 배포본 또는 내가 지정한 checkout에서 선택한 Python으로 BATON을 설치하거나 재사용하고, 같은 Python으로 `python -m baton --help`와 설치 경로를 확인해 줘. 설치 후보의 용도, 공식 출처, 필수 의존성, 변경 범위를 먼저 보여 주고 내가 승인한 항목만 설치해. 패키지 관리자의 무결성 검사나 신뢰할 수 있는 서명·검토된 해시를 사용하고, 검증할 수 없는 다운로드는 공식 수동 설치로 안내해 줘. 설치 후 실제 실행 경로와 버전을 확인해 줘. Windows에서 배포본을 쓰면 BATON 저장소의 scripts/install-baton.ps1이 파일 확인과 설치, 업데이트를 한 번에 하니 그것을 먼저 제안해 줘.
 
 4. 선택한 AI와 GitHub CLI의 로그인 상태를 확인해 줘. AI는 구독 로그인만 사용해. 로그인이 필요하면 공식 로그인 창이나 터미널을 열어 내가 직접 완료할 수 있게 하고, 그 뒤 상태를 다시 확인해 줘. 계정 이메일, 토큰, 인증 출력 원문은 보여 주거나 저장하지 마.
 
 5. 선택한 도구에 맞는 스킬 후보를 보여 줘. BATON의 baton-flow, Orca 스킬, 오픈소스 스킬을 필요에 따라 제안하고, 각 항목에 용도, 지원 AI, 설치 위치, 버전 또는 커밋, 공식 링크를 적어 줘. 내가 승인한 사용자 범위 스킬만 설치하고, 프로젝트 경로가 필요한 스킬은 프로젝트 연결 단계로 넘겨 줘. 기존 스킬과 설정을 보존하고, 파일 검증과 AI의 스킬 발견을 구분해 줘.
 
-6. 설치·재사용한 도구, 로그인 상태, 스킬, 확인된 기능과 남은 문제를 요약해 줘. 아직 프로젝트가 연결되지 않았다면 지금 연결할지 나중에 할지 한 번 물어봐. 나중에 연결한다고 답하면 설치를 완료하고 끝내 줘. 지금 연결한다고 답한 경우에만 SETUP.md의 프로젝트 연결 단계로 넘어가 줘. 이미 연결한 프로젝트는 설정을 재사용해. 실제 모델 호출과 워커 실행은 별도 승인 뒤에 해 줘.
+6. 설치·재사용한 도구, 로그인 상태, 스킬, 확인된 기능과 남은 문제를 요약해 줘. BATON을 쓸 프로젝트 폴더가 정해져 있으면 내가 터미널에서 `baton setup`을 직접 실행하게 안내하고, 끝나면 `baton setup --check`로 남은 것을 확인해 줘. 아직 프로젝트가 연결되지 않았다면 지금 연결할지 나중에 할지 한 번 물어봐. 나중에 연결한다고 답하면 설치를 완료하고 끝내 줘. 지금 연결한다고 답한 경우에만 SETUP.md의 프로젝트 연결 단계로 넘어가 줘. 이미 연결한 프로젝트는 설정을 재사용해. 실제 모델 호출과 워커 실행은 별도 승인 뒤에 해 줘.
 ```
 
 ## A. 최초 설치 및 환경 구성
@@ -40,6 +40,23 @@ SETUP.md만 첨부된 새 PC에서도 탐색·공급자 선택·설치 계획을
 운영체제·셸, Git, Python 버전과 가상환경, BATON import 경로, 기존 CLI·Orca·스킬 상태를 조사한다. 프로젝트 폴더를 열어 둔 경우 그 저장소의 안전·승인 규칙을 적용하고, 프로젝트 루트와 BATON 설치 위치를 구분한다. 폴더를 열었다는 이유로 BATON 연결을 시작하지 않는다.
 
 Windows에서는 `Get-Command git,python,baton,gh,codex,claude,agy,orca -All -ErrorAction SilentlyContinue`로 경로를 살핀다. 이미 설치했는데 현재 셸에서 명령이 안 보이면 새 터미널에서 다시 확인하고 설치 위치와 사용자 PATH를 대조한다. 같은 이름의 실행 파일이 여러 개면 실행할 경로를 확인한다. BATON Python 환경은 `python -c "import sys, baton; print(sys.executable); print(baton.__file__)"`로 확인한다. Python 요구사항은 BATON 0.1.0 기준 3.11 이상이며 기본 의존성은 표준 라이브러리다. 프로젝트의 기존 가상환경이나 다른 checkout의 editable 설치가 잘못 연결됐으면 먼저 대상 위치를 고른다.
+
+### Windows 설치 스크립트와 첫 설정 안내
+
+배포본은 아래 두 명령으로 설치하고 설정한다. 두 명령 모두 다시 실행하면 이미 된 것은 그대로 두고 남은 것만 한다.
+
+1. **설치와 업데이트**: [install-baton.ps1](https://github.com/keulreobeu/baton_ai/blob/main/scripts/install-baton.ps1)을 내려받아 내용을 확인하고 실행한다. 릴리스의 wheel과 `SHA256SUMS`를 받아 해시가 같을 때만 사용자 폴더의 `baton-app`에 설치한다. PATH에는 물어본 뒤 `baton`만 더한다. 해시 확인은 내려받다 깨지거나 바뀐 파일을 걸러 내며, 릴리스 자체가 믿을 만한지는 확인하지 못한다. 다른 폴더는 `-Destination`, 특정 버전은 `-Version`으로 정한다.
+
+   ```powershell
+   Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/keulreobeu/baton_ai/main/scripts/install-baton.ps1 -OutFile install-baton.ps1
+   powershell -ExecutionPolicy Bypass -File .\install-baton.ps1
+   ```
+
+2. **첫 설정**: BATON을 쓸 프로젝트 폴더의 터미널에서 **사용자가 직접** `baton setup`을 실행한다. Git 이름, AI 로그인, 설치된 스킬 승인, 테스트의 쓰기 제한을 확인하고, AI마다 요금제와 과금 조건을 물어 이 PC의 `.local_runtime/routing-support.md`에 적는다. 로그인은 사용자가 다른 창에서 하고, 스킬은 목록을 보고 직접 답해야 승인된다.
+
+AI는 `baton setup --check`로 상태만 본다. 아무것도 바꾸지 않고 JSON으로 `할 일`(`todo`)과 `선택`(`optional`)을 알려 준다. `baton setup`을 대신 실행하거나 사용자의 답을 대신 넣지 않는다. `todo`가 남으면 무엇을 해야 하는지 사용자에게 알리고, 끝난 뒤 다시 확인한다. AI 자동 선택을 쓸 때만 [로컬 모델 목록 갱신](https://github.com/keulreobeu/baton_ai/blob/main/skills/baton-flow/references/model-routing.md#로컬-모델-목록-갱신)을 따라 확인한 모델을 같은 파일의 `[[models]]`에 더한다. `[hosts.*]`는 사용자가 답한 내용이므로 고치지 않는다.
+
+`baton setup`은 0.2.0 배포본에 없다. 그 버전에서는 아래 절차로 하나씩 확인한다.
 
 ### 공급자 선택과 설치 승인
 

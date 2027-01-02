@@ -197,8 +197,8 @@ def _set_of(values, options):
 
 def _support(root):
     _, data, fingerprint = _read(root / SUPPORT, support=True)
-    hosts, models = data.get("hosts"), data.get("models")
-    if (set(data) != {"schema", "hosts", "models"} or not isinstance(hosts, dict)
+    hosts, models = data.get("hosts"), data.get("models", [])  # no model yet: `baton setup` writes the hosts first
+    if (not {"schema", "hosts"} <= set(data) <= {"schema", "hosts", "models"} or not isinstance(hosts, dict)
             or not isinstance(models, list) or len(models) > 256):
         raise HarnessError("invalid_routing_support")
     flags = {"subscription_only", "overages_disabled", "normal_speed", "quota_available", "single_model", "plus_astra_ack"}

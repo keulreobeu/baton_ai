@@ -106,9 +106,13 @@ _HELP = {
 
 
 def _print_error(result):
-    """Print an error with its explanation, if it has one; as \\u escapes where the output cannot show Korean."""
+    """Print an error with its explanation, if it has one."""
     message = error_help(result["error"])
-    if message: result = {**result, "message": message}
+    _print({**result, "message": message} if message else result)
+
+
+def _print(result):
+    """Print JSON; as \\u escapes where the output cannot show Korean."""
     text = encode(result)
     try: text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
     except UnicodeEncodeError:
@@ -153,6 +157,8 @@ def main(argv=None, *, workspace=None):
     memory_parser(sub)
     from .skills_cli import parser as skills_parser
     skills_parser(sub)
+    from .setup import parser as setup_parser
+    setup_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
@@ -332,6 +338,12 @@ def main(argv=None, *, workspace=None):
         directory = (root / args.state_dir).resolve()
         if not directory.is_relative_to(root / ".local_runtime"):
             raise HarnessError("state_directory_must_be_local_runtime")
+        if args.command == "setup":
+            from . import setup
+            if not args.check: return setup.guide(root, directory)
+            result = setup.check(root, directory)
+            _print(result)
+            return 0 if result["ready"] else 3
         if args.command == "metrics":
             from .metrics_cli import run as metrics_run
             print(encode(metrics_run(args, directory, root=root)))

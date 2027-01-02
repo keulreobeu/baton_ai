@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 첫 설정 한 번에 끝내기
+
+[TASK-FIRST-SETUP-001](TASK-FIRST-SETUP-001.md) in_progress. 설치 스크립트 하나와 `baton setup`으로 파일 확인, 설치, 로그인 확인, 스킬 승인, 구독 정보 입력을 이어서 끝낸다. Windows CI와 병합 결정, 실제 PC 확인이 남았다.
+
 ## 대화 나누기 추천
 
 [TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
