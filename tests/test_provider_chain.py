@@ -323,6 +323,21 @@ class SubscriptionTests(Base):
                 self.assertNotIn("example.invalid", reason)
         self.assertEqual(self.calls(runs=False), [])
 
+    def test_only_claudes_own_address_from_the_app_is_let_through(self):
+        own = "https://api.anthropic.com"
+        with patch.dict(os.environ, {"ANTHROPIC_BASE_URL": own}):
+            self.assertIsNone(self.kind("claude")[0])
+        self.assertTrue(self.calls(runs=False)); self.assertIn("ANTHROPIC_BASE_URL", strip_env())
+        self.assertEqual([call["secrets"] for call in self.calls(runs=False)], [[]])  # the program never gets the address
+        found = lambda env: billing_findings("claude", env=env, user_home=self.home)
+        for other in ("", own + "/", own + "/v1", own + ":443", own + ".example.invalid", own + "@example.invalid", own.replace("https", "http"), " " + own, own + "\n"):
+            with self.subTest(other=other): self.assertEqual(found({"ANTHROPIC_BASE_URL": other}), ["ANTHROPIC_BASE_URL"])
+        for name in CLAUDE.billing_env:
+            if name != "ANTHROPIC_BASE_URL":
+                with self.subTest(name=name): self.assertEqual([found({"ANTHROPIC_BASE_URL": own, name: value}) for value in (own, None)], [[name], [name]])
+        self.settings("claude", {"env": {"ANTHROPIC_BASE_URL": own}})
+        self.assertEqual(found({}), ["settings.env.ANTHROPIC_BASE_URL"])
+
     def test_codex_project_config_is_checked_too(self):
         (self.root / ".codex").mkdir()
         (self.root / ".codex/config.toml").write_text('model_provider = "other"', encoding="utf-8")

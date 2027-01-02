@@ -255,7 +255,7 @@ baton skills approve 보여준-id --host claude --host codex --by my-name
 - 그림은 HTML과 SVG로만 만든다. 유료 API 키로 이미지를 만드는 기능과 `nano-banana-parallax` 스킬은 구독 로그인만 쓰는 규칙 때문에 넣지 않았다.
 - 점수를 재며 코드를 반복해서 고치려면 [숫자 지표로 반복 실험](#숫자-지표로-반복-실험-rd-001)을 쓴다.
 
-[스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
+[스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 근거 표와 크기를 더하기 전의 스킬은 Claude Code로 실제 조사 3건을 해 보았다([결과](docs/tasks/TASK-RESEARCH-003.md)). 바꾼 스킬과 다른 AI로는 아직 확인하지 않았다.
 
 ### 구독 구성에 맞춰 일하기 (STRUCTURE-001)
 
@@ -285,7 +285,7 @@ baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-work
 baton skills approve 보여준-id --host claude --host codex --by my-name
 ```
 
-[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 실제 AI로는 아직 확인하지 않았고, 한도를 얼마나 아끼는지도 재지 않았다.
+[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 콤보로 작은 작업 한 건을 실제 AI로 끝까지 해 봤다. 한도를 얼마나 아끼는지도 재지 않았다.
 
 ### 대화 나누기 추천 (SPLIT-001)
 
@@ -410,13 +410,14 @@ baton validate --task TASK-1
 ```
 
 `dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
+`fast`로 적은 작업이 테스트, 인증, DB, CI 파일이나 파일 3개 이상을 고칠 수 있으면 `baton routing preview`와 `baton new-task`가 시작 전에 `assurance_advice`로 `standard`를 권한다.
 `assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
 강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
 BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate --stage checkpoint`의 관련 테스트를 통과한 변경에만 적용된다.
 AI나 테스트가 도는 동안 Git 설정이나 훅이 바뀌면 저장소 전체의 실행과 승인이 멈춘다. `baton git-settings`로 바뀐 항목을 보고 되돌리거나, 직접 바꾼 것이면 `--accept`를 붙인다.
 base를 옮기거나 파일을 고쳐 교차 검토가 무효가 됐으면 `validate --stage checkpoint --review`로 관련 테스트와 검토만 다시 받는다. `--review`가 없으면 checkpoint는 모델을 부르지 않는다.
-전체 테스트는 변경을 모은 PR에서 돈다. Claude 데스크톱 앱
-안에서는 `ANTHROPIC_BASE_URL` 때문에 Claude 실행이 막힐 수 있으니 새 PowerShell에서 실행한다.
+전체 테스트는 변경을 모은 PR에서 돈다.
+0.3.0까지는 Claude 데스크톱 앱의 대화에서 실행하면 앱이 넘기는 `ANTHROPIC_BASE_URL` 때문에 Claude가 막힌다. 이때는 새 PowerShell에서 실행한다.
 [계약](docs/specs/POLICY-001.md), [검증](docs/validation/policy-dashboard.md).
 
 ## 채팅 기록 대시보드

@@ -106,6 +106,28 @@ class LadderTests(chain_tests.ProviderChainTests):
         self.support(off=("opus-1",)); self.assertEqual(validate(self.store.get(body["task_id"])["task"], self.root)["execution"], execution)
         self.assertEqual(self.log, [])
 
+    def test_review_is_advised_before_the_start(self):
+        path = self.root / ".local_runtime/advice.json"
+        def ask(command, name, paths=("src/app.py",), **execution):
+            body = self.routed(**execution); body["task_id"] = name; body["scope"]["allowed_paths"] = list(paths)
+            path.write_text(json.dumps(body), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out:
+                code = main(["--state-dir", str(self.store.directory), *command, "--request", str(path)], workspace=self.root)
+            self.assertEqual(code, 0, out.getvalue()); return json.loads(out.getvalue()).get("assurance_advice")
+        preview, create = ("routing", "preview"), ("new-task",)
+        advised = {"level": "standard", "reasons": ["tests"], "possible": True}
+        self.assertEqual(ask(preview, "A", ["src/app.py", "tests/test_new.py"], assurance="fast"), advised)
+        self.assertEqual(self.store.tasks(), [])
+        self.assertEqual(ask(create, "A", ["src/app.py", "tests/test_new.py"], assurance="fast"), {**advised, "next_step": "new_task"})
+        self.assertEqual(self.store.get("A")["task"]["execution"]["assurance"], "fast")  # advice only
+        with self.assertRaisesRegex(HarnessError, "registered_route_requires_new_task"): self.store.configure("A", assurance="standard")
+        self.assertEqual(ask(preview, "B", ["a.py", "b.py", "src/login.py"], assurance="fast")["reasons"], ["many_files", "auth"])
+        own = [entry for entry in APPROVED if not entry.startswith("antigravity")]
+        self.assertIs(ask(preview, "B", ["tests/test_new.py"], assurance="fast", routing={"approved": own})["possible"], False)
+        self.assertIsNone(ask(preview, "B", assurance="fast")); self.assertIsNone(ask(create, "B", assurance="fast"))
+        for level in ({"assurance": "standard"}, {}): self.assertIsNone(ask(preview, "C", ["tests/test_new.py"], **level))
+        self.assertEqual(self.log, [])
+
     def test_without_a_step_list_the_table_gives_one_step(self):
         self.table(()); execution = self.store.create(self.routed(continue_partial=False))["task"]["execution"]
         self.assertEqual(([step["model"] for step in execution["ladder"]], execution["routing_selection"]["author"]["source"]), (["sol-1"], "preset"))

@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-REVIEW-AGAIN-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/PARALLEL-001.md", "docs/specs/LIMIT-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/assurance.py", "src/baton/auto_review.py", "src/baton/orches
 acs = ["PARALLEL-001-AC-07", "PARALLEL-001-AC-11", "LIMIT-001-AC-08"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53281871305 (pull_request, headSha 8ddd380): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1813
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-REVIEW-AGAIN-001.md"
 acs = ["PARALLEL-001-AC-07", "PARALLEL-001-AC-11", "LIMIT-001-AC-08"]
 ```
@@ -60,3 +65,7 @@ Route A, L2. 두 계약에 한 항목씩 더했다. 승인과 합치기의 조�
 - Linux, 시험 1,802개를 나눠 실행(`db4ee33`): 예전 동작을 적은 시험 1개가 실패해 시험을 새 동작으로 고쳤고 그 시험은 통과했다(`4db4e08`).
 - 라운지 시험의 실패는 Windows에서만 되는 기능(`ctypes.WinDLL` 등) 때문이다. 수정 전 커밋(`53bd24d`)에서도 같은 시험이 실패했다.
 - 모두 가짜 AI로 했고 모델 호출은 0이다. Windows CI와 실제 AI로는 아직 확인하지 않았다.
+
+## 완료
+
+2027-01-02(KST) PR 76으로 main에 병합했다(`e7c18df`). Windows Python 3.11과 3.12에서 각각 1813개가 통과했다(run 53281871305). 새 검토 기능은 실제 AI로 아직 써 보지 않았다.

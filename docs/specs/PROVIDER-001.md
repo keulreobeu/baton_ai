@@ -5,10 +5,10 @@ kind = "spec"
 id = "PROVIDER-001"
 status = "approved"
 owner = "Claude Code"
-revision = 1
+revision = 2
 approved_by = "사용자"
 approved_at = "2026-12-29"
-approval_ref = "2026-12-29 결정 '1단계 계약을 승인하고 구현을 시작할까요?'에서 사용자가 '세 공급자 모두 승인' 선택"
+approval_ref = "2026-12-29 결정 '1단계 계약을 승인하고 구현을 시작할까요?'에서 사용자가 '세 공급자 모두 승인' 선택. revision 2(AC-04의 기본 주소)는 2027-01-02 결정 'Claude 앱에서도 BATON이 Claude를 쓰게 고칠까요?'에서 '고쳐서 PR 올리기' 선택"
 ```
 
 로컬 Task 하나를 사용자의 구독 로그인으로 Claude Code, Codex, Antigravity가 이어서 수행한다.
@@ -37,6 +37,8 @@ Claude의 `session/weekly/Opus/Sonnet limit`과 `quota reached`는 한도 소진
 ### PROVIDER-001-AC-04
 
 Claude·Codex는 실행 전에 API 키, 외부 base URL, 구독이 아닌 공급자 설정이 있으면 시작하지 않는다. 단독 Codex Task에도 같다.
+Claude 데스크톱 앱은 모든 대화에 환경 변수 `ANTHROPIC_BASE_URL`을 Anthropic의 기본 주소로 넘긴다. 값이 `https://api.anthropic.com`과 정확히 같을 때만 막지 않는다.
+이때도 BATON이 직접 시작하는 AI 프로세스에서는 그 변수를 제거하므로 주소를 정해 부르지 않는다. 다른 값, 빈 값, 사용자 설정 파일에 적은 주소와 나머지 변수는 지금처럼 막는다.
 Antigravity는 API 키 환경 변수를 자식 프로세스에서 제거하고, 유료 크레딧·Gemini API·사용자 모델·Cloud 프로젝트 설정이
 켜져 있으면 시작하지 않는다. 작업 폴더 밖 쓰기를 열거나 일괄 승인하거나 모델 목록을 넓히는 사용자 설정과,
 Antigravity가 읽는 작업 폴더의 훅·MCP 설정도 막는다.
