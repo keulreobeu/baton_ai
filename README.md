@@ -283,7 +283,7 @@ baton research show                                             # 지난 질문�
 끝나면 `meaning.md`와 `report.md`의 결론을 짧게 알려 줘. 오류가 나면 다시 실행하지 말고 알려 줘.
 ```
 
-[계약과 못 막는 것](docs/specs/RESEARCH-AUTO-001.md). 가짜 AI로만 시험했고 실제 AI로는 아직 돌리지 않았다.
+[계약과 못 막는 것](docs/specs/RESEARCH-AUTO-001.md). 실제 AI로 질문을 받는 것까지 확인했다. 웹 조사는 첫 실행에서 보고서가 만들어지지 않아 고쳤고, 고친 뒤에는 아직 돌리지 않았다.
 
 ### 구독 구성에 맞춰 일하기 (STRUCTURE-001)
 

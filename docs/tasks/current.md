@@ -2,7 +2,7 @@
 
 ## 저장소를 읽고 매주 조사하기
 
-[TASK-RESEARCH-AUTO-001](TASK-RESEARCH-AUTO-001.md) in_progress. AI가 저장소를 읽고 질문을 제안하고, 사람이 고른 질문만 웹에서 조사한다. 독립 검토, Windows CI, 병합 결정, 실제 AI 확인이 남았다.
+[TASK-RESEARCH-AUTO-001](TASK-RESEARCH-AUTO-001.md) in_progress. AI가 저장소를 읽고 질문을 제안하고, 사람이 고른 질문만 웹에서 조사한다. PR 79로 병합했다. 실제 AI로 돌리니 질문은 받았지만 보고서가 만들어지지 않아 고치고 있다.
 
 ## 리서치의 근거 기록과 재확인
 
