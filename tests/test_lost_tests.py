@@ -201,6 +201,9 @@ class InboxTests(test_provider_chain.ProviderChainTests):
         shown, = [item for item in inbox.pending(self.store) if item["task"] == task]
         self.assertEqual(shown["lost_tests"], {"message": lost_tests.MESSAGE, "lines": ["tests/test_old.py: 없어지거나 꺼진 테스트 1개 (test_old)"]})
         self.assertIn("approve", shown["answers"])
+        with patch.object(inbox, "snapshot", side_effect=OSError):  # the changed files cannot even be listed
+            unread, = [item for item in inbox.pending(self.store) if item["task"] == task]
+        self.assertEqual((unread["changed_files"], unread["lost_tests"]), (None, {"message": lost_tests.UNKNOWN, "lines": []}))
         self.assertEqual(inbox.answer(self.store, task, "approve", shown["token"], "kim")["state"], "COMPLETED")
 
 
