@@ -172,6 +172,7 @@
     "docs/specs/RELEASE-001.md",
     "docs/tasks/TASK-RELEASE-001.md",
     "docs/tasks/TASK-RELEASE-002.md",
+    "docs/tasks/TASK-PROVIDER-002.md",
     "docs/specs/SPLIT-001.md",
     "docs/tasks/TASK-SPLIT-001.md",
     "docs/specs/UPGRADE-001.md",
@@ -2480,6 +2481,10 @@
             {
               "file": "tests/test_provider_chain.py",
               "symbol": "SubscriptionTests.test_api_keys_and_base_urls_block_before_any_process"
+            },
+            {
+              "file": "tests/test_provider_chain.py",
+              "symbol": "SubscriptionTests.test_only_claudes_own_address_from_the_app_is_let_through"
             },
             {
               "file": "tests/test_provider_chain.py",

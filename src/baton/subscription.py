@@ -30,6 +30,9 @@ class Subscription:
 SUBSCRIPTION_AUTH = {"claude.ai", "oauth_token"}
 API_AUTH = {"api_key", "api_key_helper", "third_party"}
 AUTH_STATUS_TIMEOUT_SECONDS = 30
+# The Claude desktop app gives every conversation Claude's own address. Only this exact value is no
+# finding, and it is removed like the rest from every run that BATON starts itself (Orca starts its own).
+HARMLESS_ENV = {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}
 
 
 def _json_object(path):
@@ -257,7 +260,7 @@ def strip_env(*names) -> tuple[str, ...]:
 def billing_findings(provider, *, env, user_home, project=None):
     """Names of settings that could bill outside the subscription; empty when none is known."""
     checks = _checks(provider)
-    return [name for name in checks.billing_env if name in env] + checks.billing(env, user_home, project)
+    return [name for name in checks.billing_env if name in env and not (name in HARMLESS_ENV and env[name] == HARMLESS_ENV[name])] + checks.billing(env, user_home, project)
 
 
 def policy_findings(provider, *, env, user_home, project=None):
