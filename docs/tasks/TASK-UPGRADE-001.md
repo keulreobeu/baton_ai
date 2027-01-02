@@ -7,7 +7,7 @@ status = "in_progress"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/UPGRADE-001.md"]
-scope = ["scripts/qualify_upgrade.py", "scripts/install_flow_skill.py", "src/baton/__main__.py", "src/baton/skills.py", "src/baton/skills_cli.py", "src/baton/cli.py", "tests/test_upgrade.py", "README.md", "SETUP.md", "docs/specs/UPGRADE-001.md", "docs/tasks/TASK-UPGRADE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
+scope = ["scripts/qualify_upgrade.py", "scripts/install_flow_skill.py", "src/baton/__main__.py", "src/baton/skills.py", "src/baton/skills_cli.py", "src/baton/cli.py", "tests/test_upgrade.py", "tests/test_lounge_setup.py", "src/baton/static/lounge.html", "README.md", "SETUP.md", "docs/specs/UPGRADE-001.md", "docs/tasks/TASK-UPGRADE-001.md", "docs/tasks/current.md", "docs/sdd/traceability.json"]
 acs = ["UPGRADE-001-AC-01", "UPGRADE-001-AC-02", "UPGRADE-001-AC-03", "UPGRADE-001-AC-04"]
 
 [[verification]]
