@@ -740,6 +740,7 @@ def control(store, name, action):
             for r in rows:
                 # One that asked a question meanwhile waits for the answer, and one whose checks are repeated needs no author.
                 if r["id"] in row["result"]["paused"] and r["state"] == "PAUSED" and not open_question(r["result"]) and r["id"] not in row["result"]["recheck"]: _ready(store, c, r["id"], "group_resumed")
+                elif r["id"] in row["result"]["paused"] and r["id"] in row["result"]["recheck"] and r["control"] == "pause": c.execute("UPDATE managed_tasks SET control=NULL WHERE id=?", (r["id"],))
             row["control"], row["result"]["paused"] = None, []
         else: raise HarnessError("invalid_control")
         _event(store, c, name, action)

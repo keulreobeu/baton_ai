@@ -321,7 +321,8 @@ def _next(store, name):
     if row["control"]: return None
     if row["status"] == groups.SPLITTING: return None if groups.out_of_runs(row) else ("split", None)
     if row["status"] != groups.RUNNING: return None
-    if row["result"]["recheck"]: return "verify", row["result"]["recheck"][0]
+    paused = {r["id"] for r in rows if r["control"]}
+    if again := [task for task in row["result"]["recheck"] if task not in paused]: return "verify", again[0]
     done = groups.collected(row)
     for r in rows:
         if r["id"] not in done and r["state"] == "REVIEW_REQUIRED" and not r["lease"] and not r["control"] and not groups.held(r, row): return "collect", r["id"]
@@ -350,13 +351,15 @@ def _reviews(runner, halt):
     store, settled = runner.store, False
     for task in store.queued_reviews():
         if halt(): break
+        row = store.get(task)
+        if not store.review_queued(row): continue  # paused or cancelled since
         try:
             check_repository(store)
             runner.verify(task, stage="checkpoint", review=True)
         except Exception as exc:  # one Task must not end the worker for all others
             if isinstance(exc, HarnessError) and (str(exc) in BUSY or str(exc).startswith("git_settings_")): continue  # it stays queued
         if halt(): break  # it goes on from here later
-        store.review_ended(task); settled = True
+        store.review_ended(task, row["result"]["review_due"]); settled = True
     return settled
 
 

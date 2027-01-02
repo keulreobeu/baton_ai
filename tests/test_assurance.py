@@ -10,6 +10,7 @@ from unittest.mock import patch
 from baton import assurance, dashboard, inbox, managed_cli, rd
 from baton.contracts import HarnessError
 from baton.execution import ExecutionResult
+from baton.group_run import advance
 from baton.isolation import git
 from baton.managed import validate
 from baton.managed_cli import main
@@ -81,6 +82,52 @@ class AssuranceTests(AutoReviewTests):
         self.assertEqual((row["state"], row["attempt"], self.roles(), row["result"]["auto_review"]["status"]), ("REVIEW_REQUIRED", 1, [("codex", "review")], "passed"))
         self.assertNotIn("review_due", row["result"]); self.assertEqual(sorted(self.item(task)["answers"]), ["approve", "cancel"])
         self.log.clear(); Orchestrator(self.store, {}).worker(once=True); self.assertEqual(self.log, [])
+
+    def queued(self, level="standard"):
+        _, _, task = self.go(self.level(level), claude=self.scripted("claude"), codex=self.scripted("codex", "no verdict"))
+        self.answered(task, "review"); self.log.clear(); return task
+
+    def test_a_pause_holds_a_queued_review_and_a_resume_starts_no_author(self):
+        task = self.queued(); runner = lambda: Orchestrator(self.store, {"claude": self.scripted("claude"), "codex": self.scripted("codex", PASS)})
+        with patch.object(self.store, "queued_reviews", return_value=[task]):  # read before the pause came
+            self.store.control(task, "pause"); advance(runner())
+        self.assertEqual((self.store.get(task)["state"], self.log), ("PAUSED", []))
+        self.store.ready(task); runner().worker(once=True)
+        self.assertEqual((self.roles(), self.store.get(task)["attempt"], self.store.get(task)["result"]["auto_review"]["status"]), ([("codex", "review")], 1, "passed"))
+
+    def test_a_parallel_worker_stopped_in_the_review_keeps_the_request(self):
+        for level in ("standard", "strict"):
+            with self.subTest(level=level):
+                task = self.queued(level); halted = []
+                runner = Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}); real = runner.control
+                runner.control = lambda name, lease: "worker_stopped" if halted else real(name, lease)
+                name = "_auto_review" if level == "standard" else "_clean_check"; step = getattr(runner, name)
+                def stops(*args): halted.append(1); return step(*args)
+                with patch.object(runner, name, stops): advance(runner, lambda: "cancel" if halted else None)
+                self.assertEqual((self.store.get(task)["state"], self.store.queued_reviews()), ("INTERRUPTED", [task]))
+                Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}).worker(once=True)
+                row = self.store.get(task); self.assertEqual((row["state"], assurance.gap(row["task"], row["result"]), row["attempt"]), ("REVIEW_REQUIRED", None, 1))
+
+    def test_a_new_request_outlives_the_end_of_an_old_one(self):
+        task = self.queued(); new = self.store.get(task)["result"]["review_due"]
+        self.store.review_ended(task, "older"); self.assertEqual(self.store.queued_reviews(), [task])
+        self.store.review_ended(task, new); self.assertEqual(self.store.queued_reviews(), [])
+
+    def test_findings_stand_when_the_files_come_back(self):
+        _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", "no verdict"))
+        self.assertEqual(self.again(task, codex=self.scripted("codex", CHANGES))[1]["auto_review"]["status"], "changes_requested")
+        file = Path(self.store.get(task)["worktree"]) / "tests/new.txt"; judged = file.read_bytes()
+        with self.store.tx() as c:  # as after the last fix
+            values = json.loads(self.store.row(c, task)["result"]); values["auto_review"]["status"] = "unresolved"
+            c.execute("UPDATE managed_tasks SET result=? WHERE id=?", (json.dumps(values), task))
+        file.write_text("by hand", encoding="utf-8"); Orchestrator(self.store, {}).verify(task, stage="checkpoint")
+        self.assertEqual(self.store.get(task)["result"]["auto_review"]["status"], "stale"); file.write_bytes(judged); self.log.clear()
+        self.answered(task, "review"); Orchestrator(self.store, {"codex": self.scripted("codex", PASS)}).worker(once=True)
+        self.assertEqual((self.log, self.store.get(task)["result"]["auto_review"]["status"]), ([], "unresolved")); self.assertNotIn("review", self.item(task)["answers"])
+
+    def test_a_rejection_that_cannot_be_read_is_not_asked_again(self):
+        _, result, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", '{"verdict": "CHANGES_REQUESTED", "findings": []}'))
+        self.assertEqual((result["auto_review"]["status"], result["auto_review"]["reason"]), ("stopped", "unreadable_findings")); self.assertNotIn("review", self.item(task)["answers"])
 
     def test_a_judged_or_unfinished_result_offers_no_second_review(self):
         _, _, task = self.go(self.level("standard"), claude=self.scripted("claude"), codex=self.scripted("codex", "no verdict"))

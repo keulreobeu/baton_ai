@@ -344,6 +344,18 @@ class GroupTests(test_ladder.LadderTests):
         self.started(item("a"), item("b"), assurance="standard"); self.work(); self.tell("G-a", "review"); shown = self.work()
         self.assertEqual((shown["reason"], shown["final"]["status"], self.states()["a"]), ("group_review_required", "passed", "COLLECTED"))
 
+    def test_a_pause_holds_a_repeated_review(self):
+        self.ais["antigravity"].reviews = [ExecutionResult(summary="no verdict")]
+        self.started(item("a"), item("b"), assurance="standard"); self.work(); self.tell("G-a", "review")
+        self.store.control("G-a", "pause"); self.work(); self.assertEqual((self.store.get("G-a")["state"], self.states()["b"]), ("PAUSED", "COLLECTED"))
+        self.store.ready("G-a"); self.assertEqual(self.work()["reason"], "group_review_required"); self.assertEqual(self.roles().count(("codex", "author")), 2)
+        # The same for a pause of the whole group while the review runs.
+        self.setUp(); self.ais["antigravity"].reviews = [ExecutionResult(summary="no verdict")]
+        self.started(item("a"), item("b"), assurance="standard"); self.work(); self.tell("G-a", "review")
+        def pause(role, request): self.ais["antigravity"].before = None; group.control(self.store, "G", "pause")
+        self.ais["antigravity"].before = pause; self.work(); self.assertEqual(self.store.get("G-a")["state"], "PAUSED")
+        group.control(self.store, "G", "resume"); self.assertEqual(self.work()["reason"], "group_review_required"); self.assertEqual(self.roles().count(("codex", "author")), 2)
+
     def test_strict_needs_an_ai_that_writes_nothing_and_its_pass(self):
         # Each Task has a reviewer, but every AI writes something.
         self.table(STEPS_ONE, f"\nfix-function = {json.dumps(['claude opus high normal'])}")

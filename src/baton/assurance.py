@@ -133,7 +133,7 @@ def direct(root, row):
 
 
 # Asking again could only repeat these, or would put a change that was already judged before another judge.
-_SETTLED = {"no_changes_to_review", "no_changes_after_findings", "findings_redacted", "validation_not_run"}
+_SETTLED = {"no_changes_to_review", "no_changes_after_findings", "findings_redacted", "unreadable_findings", "validation_not_run"}
 
 
 def review_again(row):
