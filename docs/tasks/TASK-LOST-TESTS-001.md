@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-LOST-TESTS-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/LOST-TESTS-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/lost_tests.py", "src/baton/inbox.py", "src/baton/group.py", 
 acs = ["LOST-TESTS-001-AC-01", "LOST-TESTS-001-AC-02", "LOST-TESTS-001-AC-03"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53253272306 (pull_request, headSha 77ad42c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1802
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-LOST-TESTS-001.md"
 acs = ["LOST-TESTS-001-AC-01", "LOST-TESTS-001-AC-02", "LOST-TESTS-001-AC-03"]
 ```
@@ -45,3 +50,7 @@ Ruby, Swift, C#, Go에서 놓치는 모양, 이름만 같은 새 테스트가 �
 두 번째 검토는 PASS_WITH_FINDINGS였고 멈추거나 오류가 나는 경우는 더 나오지 않았다. 값이 상수뿐인 `assertLogs` 같은 검사, 같은 이름이 여러 번 나오는 테스트, Ruby 블록, 테스트 표시 위에 적은 끄는 표시, JavaScript 정규식 안의 따옴표에서 놓치거나 잘못 알리던 것을 고치고 시험을 더했다. 이 마지막 수정은 다시 검토하지 않았다.
 PR의 Codex 검토는 바뀐 파일 목록을 읽지 못할 때 경고도 나오지 않는 것(AC-03 위반)을 찾았고 고쳤다.
 Git이 무시하는 `node_modules` 안의 테스트 200개 이상이 작업 폴더에 생기면 확인하지 못했다고 보일 수 있다. 그런 파일은 승인함의 바뀐 파일에도 이미 나온다.
+
+## 완료
+
+2027-01-02(KST) PR 74로 main에 병합했다(`54314ed`). Windows Python 3.11과 3.12에서 각각 1802개가 통과했다(run 53253272306).

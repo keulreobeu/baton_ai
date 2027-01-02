@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File .\install-baton.ps1   # 파일 확인, 
 baton setup                                                     # 로그인 확인, 스킬 승인, 구독 정보 입력
 ```
 
-`baton setup`은 이미 된 것은 건너뛰고 남은 것만 묻는다. 멈췄다 다시 실행해도 된다. 상태만 보려면 `baton setup --check`를 쓴다. 0.2.0에는 아직 없고 다음 배포본부터 들어간다. [자세한 안내](SETUP.md#windows-설치-스크립트와-첫-설정-안내), [계약](docs/specs/FIRST-SETUP-001.md)
+`baton setup`은 이미 된 것은 건너뛰고 남은 것만 묻는다. 멈췄다 다시 실행해도 된다. 상태만 보려면 `baton setup --check`를 쓴다. 0.3.0부터 들어 있다. [자세한 안내](SETUP.md#windows-설치-스크립트와-첫-설정-안내), [계약](docs/specs/FIRST-SETUP-001.md)
 
 개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
 
@@ -90,7 +90,7 @@ flowchart TD
 
 위는 독립 Task 두 개를 나눈 예시다. 코디네이터 한 명도 충돌하지 않는 작업을 별도 워커에 배정할 수 있다. 실선은 작업 전달, 점선은 편집·체크포인트 검사, 굵은 선은 최종 검증이다. 같은 채팅에서 이어갈 때는 기존 Task와 마지막 검증을 확인하고, 새 채팅에서는 사용자가 인계 카드와 기준 SHA를 전달한다. [단계별 검사와 증거](#검증-사다리와-worker-입출력-ci-opt-001) · [새 채팅이나 PC에서 재개](#다른-채팅이나-pc로-작업-인계하기)
 
-각 AI가 자체 하위 에이전트를 띄우는 방법과 BATON이 감독하는 작업 배정은 별도다. 같은 AI의 기본 워커나 BATON의 지원되는 로컬 경로는 Orca 없이 쓸 수 있다. BATON 0.1.0이 감독하는 Claude Code·Antigravity 배정에는 Orca가 필요하다. 연결 상태와 실제 워커 실행은 각각 확인한다.
+각 AI가 자체 하위 에이전트를 띄우는 방법과 BATON이 감독하는 작업 배정은 별도다. 같은 AI의 기본 워커나 BATON의 지원되는 로컬 경로는 Orca 없이 쓸 수 있다. Task에 [공급자 순서](#여러-공급자로-이어서-실행-provider-001)나 [배정표 역할](#배정표로-ai를-고르고-막히면-올리기-select-001)을 적으면 Claude Code, Codex, Antigravity를 Orca 없이 실행한다. `execution.runtime=orca`로 정한 감독형 배정에만 Orca가 필요하다. 연결 상태와 실제 워커 실행은 각각 확인한다.
 
 [계약](docs/specs/FLOW-001.md), [구현 계획](docs/plans/multi-agent-flow.md),
 [검증](docs/validation/multi-agent-flow.md), [스킬](skills/baton-flow/SKILL.md)을 참고한다.
@@ -161,7 +161,7 @@ Claude Code(`claude`), Codex(`codex`), Antigravity(`agy`)를 각자의 구독 �
 `model`과 `effort`는 선택이며 비우면 그 CLI의 기본값을 쓴다. `continue_partial`을 켜야만 작업 중이던 변경을 다음 공급자가
 이어받는다. 사용자 설정에서 작업 폴더 밖 쓰기나 모든 명령을 미리 허용해 두었으면 그 공급자는 시작하지 않으며, 막은
 설정 이름을 결과의 `provider_check`에 남긴다. 테스트가 끝나면 `REVIEW_REQUIRED`에서 멈추고 자동 병합이나 push는 하지 않는다.
-[계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 모델 실행은 아직 확인하지 않았다.
+[계약](docs/specs/PROVIDER-001.md), [검증](docs/validation/provider-chain.md). 실제 AI로 작성과 검토를 확인했고, 실제 한도에 걸려 다음 공급자로 넘어가는 것은 아직 보지 못했다.
 
 ### 다른 공급자가 자동으로 검토 (REVIEW-001)
 
@@ -226,7 +226,7 @@ AI 실행 횟수는 묶음마다 Task 수의 5배까지다. 닿으면 멈추고 
 - AI가 공개 리뷰를 조사해 쓴 모델 카드 초안을 `baton routing notes --draft 파일`로 확인하고 받아들이면 `baton routing suggest`가 배정표에 넣을 줄을 근거와 함께 보여 준다. 직접 써 본 평가는 `baton routing rate`로 남기며 리뷰보다 먼저 본다. [계약](docs/specs/NOTES-001.md)
 
 배정표와 모델 지원 목록을 쓰는 방법은 [모델 라우팅](skills/baton-flow/references/model-routing.md)에 있다.
-[계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 모델 실행은 아직 확인하지 않았다.
+[계약](docs/specs/SELECT-001.md), [검증](docs/validation/ai-select.md). 실제 AI로 고르고 실행하는 것을 확인했다.
 
 ### 리서치 모드 (RESEARCH-001)
 
@@ -316,7 +316,7 @@ orca plugin dev load integrations/orca-split
 - 새 대화와 포크는 같은 작업 폴더를 쓴다. 양쪽에서 파일을 고치려면 작업 폴더도 나눈다.
 - Orca 밖에서는 AI가 대화로 추천하고 넘길 글과 명령을 알려 준다.
 
-[플러그인의 동작과 제한](integrations/orca-split/README.md), [스킬](src/baton/bundled/baton-split/SKILL.md), [계약](docs/specs/SPLIT-001.md). 실제 AI로는 아직 확인하지 않았다.
+[플러그인의 동작과 제한](integrations/orca-split/README.md), [스킬](src/baton/bundled/baton-split/SKILL.md), [계약](docs/specs/SPLIT-001.md). 예전 대화로 만든 시험에서 Claude가 새 대화로 인계할 14번 중 9번을 추천했고, 추천하면 안 되는 49번에는 추천하지 않았다. Codex와 Antigravity, Windows의 Orca에서는 아직 확인하지 않았다.
 
 ### 악성 스킬 막기 (SKILL-GUARD-001)
 

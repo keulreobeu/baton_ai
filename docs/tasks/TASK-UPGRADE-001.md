@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-UPGRADE-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/UPGRADE-001.md"]
@@ -11,8 +11,13 @@ scope = ["scripts/qualify_upgrade.py", "scripts/install_flow_skill.py", "src/bat
 acs = ["UPGRADE-001-AC-01", "UPGRADE-001-AC-02", "UPGRADE-001-AC-03", "UPGRADE-001-AC-04"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53253272306 (pull_request, headSha 77ad42c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1802
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-UPGRADE-001.md"
 acs = ["UPGRADE-001-AC-01", "UPGRADE-001-AC-02", "UPGRADE-001-AC-03", "UPGRADE-001-AC-04"]
 ```
@@ -48,6 +53,6 @@ python -X utf8 scripts/qualify_upgrade.py baton_ai-0.1.0-py3-none-any.whl baton_
 - Windows에서 `baton chats`와 `baton credentials`를 켜 둔 채 올려도 설치되고 명령이 동작했다. 켜져 있던 창은 다시 열 때까지 이전 버전이라 먼저 닫으라고 안내한다.
 - 독립 검토(다른 Claude) 1회: 위 두 가지와 `memory export`의 표기 한계를 지적했고 모두 반영했다.
 
-## 남은 것
+## 완료
 
-- Windows 전체 테스트와 병합 결정.
+2027-01-02(KST) PR 74로 main에 병합했다(`54314ed`). Windows Python 3.11과 3.12에서 각각 1802개가 통과했다(run 53253272306).

@@ -39,7 +39,7 @@ SETUP.md만 첨부된 새 PC에서도 탐색·공급자 선택·설치 계획을
 
 운영체제·셸, Git, Python 버전과 가상환경, BATON import 경로, 기존 CLI·Orca·스킬 상태를 조사한다. 프로젝트 폴더를 열어 둔 경우 그 저장소의 안전·승인 규칙을 적용하고, 프로젝트 루트와 BATON 설치 위치를 구분한다. 폴더를 열었다는 이유로 BATON 연결을 시작하지 않는다.
 
-Windows에서는 `Get-Command git,python,baton,gh,codex,claude,agy,orca -All -ErrorAction SilentlyContinue`로 경로를 살핀다. 이미 설치했는데 현재 셸에서 명령이 안 보이면 새 터미널에서 다시 확인하고 설치 위치와 사용자 PATH를 대조한다. 같은 이름의 실행 파일이 여러 개면 실행할 경로를 확인한다. BATON Python 환경은 `python -c "import sys, baton; print(sys.executable); print(baton.__file__)"`로 확인한다. Python 요구사항은 BATON 0.1.0 기준 3.11 이상이며 기본 의존성은 표준 라이브러리다. 프로젝트의 기존 가상환경이나 다른 checkout의 editable 설치가 잘못 연결됐으면 먼저 대상 위치를 고른다.
+Windows에서는 `Get-Command git,python,baton,gh,codex,claude,agy,orca -All -ErrorAction SilentlyContinue`로 경로를 살핀다. 이미 설치했는데 현재 셸에서 명령이 안 보이면 새 터미널에서 다시 확인하고 설치 위치와 사용자 PATH를 대조한다. 같은 이름의 실행 파일이 여러 개면 실행할 경로를 확인한다. BATON Python 환경은 `python -c "import sys, baton; print(sys.executable); print(baton.__file__)"`로 확인한다. Python은 3.11 이상이 필요하며 기본 의존성은 표준 라이브러리다. 프로젝트의 기존 가상환경이나 다른 checkout의 editable 설치가 잘못 연결됐으면 먼저 대상 위치를 고른다.
 
 ### Windows 설치 스크립트와 첫 설정 안내
 
@@ -56,7 +56,7 @@ Windows에서는 `Get-Command git,python,baton,gh,codex,claude,agy,orca -All -Er
 
 AI는 `baton setup --check`로 상태만 본다. 아무것도 바꾸지 않고 JSON으로 `할 일`(`todo`)과 `선택`(`optional`)을 알려 준다. `baton setup`을 대신 실행하거나 사용자의 답을 대신 넣지 않는다. `todo`가 남으면 무엇을 해야 하는지 사용자에게 알리고, 끝난 뒤 다시 확인한다. AI 자동 선택을 쓸 때만 [로컬 모델 목록 갱신](https://github.com/keulreobeu/baton_ai/blob/main/skills/baton-flow/references/model-routing.md#로컬-모델-목록-갱신)을 따라 확인한 모델을 같은 파일의 `[[models]]`에 더한다. `[hosts.*]`는 사용자가 답한 내용이므로 고치지 않는다.
 
-`baton setup`은 0.2.0 배포본에 없다. 그 버전에서는 아래 절차로 하나씩 확인한다.
+`baton setup`은 0.3.0부터 있다. 이전 버전이면 먼저 업데이트한다. 업데이트하지 않으면 아래 절차로 하나씩 확인한다.
 
 ### 공급자 선택과 설치 승인
 
@@ -121,7 +121,7 @@ Orca의 Worker 자동 해제, 배정·권한 요청과 모델/effort 전달, 동
 
 구현 워커는 쓰기 범위와 기준 SHA를 받는다. 여러 작성자가 동시에 작업하면 별도 worktree와 파일 범위를 정한다. Orca로 worktree를 처음 만들면 경로가 [A에서 고른 작업 폴더](#orca-작업-폴더의-디스크-선택) 아래인지 확인한다. 아직 고르지 않았으면 만들기 전에 같은 절에 따라 정한다. 검증 워커에는 구현을 마친 후보 SHA의 스냅샷, 수락 기준과 검증 명령을 전달한다. 소스 수정 권한은 검증 역할에 주지 않는다. 코디네이터는 검토 결과가 후보 SHA와 일치하는지 확인하고, 중단 시 이어갈 위치를 기존 Task에 기록한다. Independent는 프로젝트 정책이 허용하면 같은 공급자의 별도 검토 실행으로 구성할 수 있다. Cross는 다른 공급자 검토가 필요하다.
 
-BATON 0.1.0에서 Claude·Antigravity의 감독형 배정은 Orca 경로에서만 허용된다. Orca를 사용할 수 없으면 두 공급자의 BATON local 배정을 대안으로 제시하지 않는다. doctor의 guide_detected는 실제 호출 검증과 구분한다.
+Claude·Codex·Antigravity는 Task의 `execution`에 `providers`나 `routing`을 적으면 Orca 없이 BATON이 구독 로그인 CLI로 실행한다([공급자 순서](https://github.com/keulreobeu/baton_ai/blob/main/README.md#여러-공급자로-이어서-실행-provider-001)). `execution.runtime=orca`로 정한 감독형 배정에만 Orca가 필요하다. doctor의 guide_detected는 실제 호출 검증과 구분한다.
 
 호스트의 하위 에이전트는 그 호스트가 배정한다. BATON의 감독형 Task를 선택했다면 지원되는 runtime과 기존 승인·증거·완료 절차를 따른다. 여러 AI를 독립된 세션으로 쓰는 경우에도 같은 구분을 적용한다.
 

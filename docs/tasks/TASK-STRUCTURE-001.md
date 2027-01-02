@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-STRUCTURE-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 2
 specs = ["docs/specs/STRUCTURE-001.md"]
@@ -11,8 +11,13 @@ scope = ["src/baton/structure.py", "src/baton/routing.py", "src/baton/group.py",
 acs = ["STRUCTURE-001-AC-01", "STRUCTURE-001-AC-02", "STRUCTURE-001-AC-03", "STRUCTURE-001-AC-04", "STRUCTURE-001-AC-05"]
 
 [[verification]]
-command = "GitHub Actions windows-latest Python 3.11/3.12"
-result = "not_run"
+command = "GitHub Actions verify.yml run 53253272306 (pull_request, headSha 77ad42c): plan, offline windows-latest 3.11/3.12 x 3, gate"
+result = "passed"
+tests_run = 1802
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
 evidence = "docs/tasks/TASK-STRUCTURE-001.md"
 acs = ["STRUCTURE-001-AC-01", "STRUCTURE-001-AC-02", "STRUCTURE-001-AC-03", "STRUCTURE-001-AC-04", "STRUCTURE-001-AC-05"]
 ```
@@ -40,6 +45,9 @@ Route B, L2. 새 기능이지만 인증, 과금 차단, 승인 조건, 복구를
 
 ## 남은 것
 
-- Windows CI와 병합 결정.
 - 실제 AI가 스킬을 여는지와 알맞게 제안하는지.
 - 대화 직접, 워커 1개, 총괄 분할의 사용량 비교. 실제 한도를 쓰므로 따로 묻는다.
+
+## 완료
+
+2027-01-02(KST) PR 74로 main에 병합했다(`54314ed`). Windows Python 3.11과 3.12에서 각각 1802개가 통과했다(run 53253272306).
