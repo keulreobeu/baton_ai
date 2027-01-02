@@ -91,7 +91,7 @@ def _synced(folder) -> list[Path]:
     found = []
     for path in _entries(folder):
         inside = _entries(path) if path.is_dir() and not (path / "SKILL.md").exists() else None
-        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( [\w-]{1,40})?\s?")) and not _between_versions(item)]
+        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( [\w-]{1,24}(,[\w-]{1,24}){0,7})?\s?")) and not _between_versions(item)]
     return found
 
 
@@ -169,7 +169,7 @@ def contents(path, _above=()) -> dict:
 
 
 def _matches(path, pattern) -> bool:
-    try: return not _link(path) and bool(re.fullmatch(pattern, path.read_bytes()[:200]))
+    try: return not _link(path) and path.stat().st_size <= 300 and bool(re.fullmatch(pattern, path.read_bytes()))
     except OSError: return False
 
 

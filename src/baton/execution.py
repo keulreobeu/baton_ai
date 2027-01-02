@@ -14,6 +14,8 @@ import threading
 import time
 from typing import Callable
 
+from .contracts import NO_SECRET
+
 MAX_OUTPUT = 128 * 1024
 MAX_TIMEOUT = 3600
 StopCheck = Callable[[], str | None]
@@ -28,7 +30,7 @@ def redact(value: str) -> str:
                    "[REDACTED]", str(value), flags=re.S)
     value = re.sub(r"(?i)\bBearer\s+[^\s\"'<>]+", "Bearer [REDACTED]", value)
     value = re.sub(r"(?i)([\"']?(?:api[_-]?key|service[_-]?key|access[_-]?token|refresh[_-]?token|"
-                   r"password|secret|authorization|csrf[_-]?token)[\"']?\s*[:=]\s*[\"']?)[^\s\"'&,;<>]+",
+                   r"password|secret|authorization|csrf[_-]?token)[\"']?\s*[:=](?!" + NO_SECRET + r")\s*[\"']?)[^\s\"'&,;<>]+",
                    r"\1[REDACTED]", value)
     value = re.sub(r"\b(?:sk-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9_]{8,}|"
                    r"github_pat_[A-Za-z0-9_]{8,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)",
