@@ -288,6 +288,12 @@ class Promotion(Shared):
         self.assertEqual((again["status"], again["archived"], self.memory.show(used["id"])["revision"]), ("PUBLISHED", [used["id"]], 2))
         self.assertEqual(len(Wiki(self.root).history(done["document_id"])), 1)
 
+    def test_a_page_keeps_its_owner_however_the_name_was_typed(self):
+        self.note("첫 메모"); task = self.completed(); token = wiki_promote.promote(self.store, task=task)["token"]
+        done = wiki_promote.promote(self.store, task=task, token=token, by="\u110b\u1175\u110c\u1175\u11ab")  # as macOS sends 이진
+        self.assertEqual(done["status"], "PUBLISHED")
+        page, = Wiki(self.root).catalog()["documents"]; self.assertEqual(page["owner"], "이진")
+
     def test_a_note_another_worker_holds_waits_for_the_next_run(self):
         note = self.note("첫 메모"); task = self.completed(); self.memory.claim("login", author="codex", session="s1")
         done = self.promote(task); self.assertEqual(done["kept"], [{"id": note["id"], "reason": "memory_claimed_by_other"}])

@@ -739,6 +739,7 @@ class InstallServerTests(SetupServerCase):
                 self.assertEqual(argvs[-1], [ls.child_python(), str(INSTALLER), "--host", host, "--destination", root])
                 added = set(tree(repo)) - set(before)
                 self.assertIn(prefix + "SKILL.md", added)
+                added.remove(prefix.split("/")[0] + "/.gitattributes")  # UPGRADE-001-AC-04, told on the page
                 self.assertTrue(all(name.startswith(prefix) for name in added), added)
                 self.assertEqual({k: v for k, v in tree(repo).items() if k in before}, before)
         self.assertEqual(len(argvs), 2)

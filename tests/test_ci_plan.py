@@ -1628,7 +1628,7 @@ class RemoteTests(unittest.TestCase):
     def test_remote_cli_runs_exact_plan_never_reuses_and_propagates_failure(self):
         import base64
         import os
-        import zlib
+        import bz2
         with tempfile.TemporaryDirectory() as directory:
             event_path = Path(directory) / "event.json"; event_path.write_text(json.dumps(self.event), encoding="utf-8")
             output_path = Path(directory) / "output.txt"
@@ -1639,7 +1639,7 @@ class RemoteTests(unittest.TestCase):
             with self.context(), patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
                 self.assertEqual(cp.main(["--remote", "plan"]), 0)
             outputs = dict(line.split("=", 1) for line in output_path.read_text(encoding="utf-8").splitlines())
-            payload = json.loads(zlib.decompress(base64.b64decode(outputs["plan"])))
+            payload = json.loads(bz2.decompress(base64.b64decode(outputs["plan"])))
             self.assertEqual(payload["facts"]["run_attempt"], "2")
             env.update(BATON_CI_PLAN=outputs["plan"], BATON_CI_DIGEST=outputs["digest"])
             payload_ids = sorted(fake_inventory()["tests"])
@@ -1742,7 +1742,7 @@ class RemoteTests(unittest.TestCase):
         with self.context(), patch.object(cp, "inventory", return_value=inv):
             payload = cp.remote_plan(self.root, self.facts); digest = cp.fingerprint(payload)
             raw = cp.pack_remote(self.root, payload)
-            self.assertLess(len(raw), 30000); self.assertGreater(len(cp.base64.b64encode(cp.zlib.compress(json.dumps(payload).encode()))), 30000)
+            self.assertLess(len(raw), 30000); self.assertGreater(len(cp.base64.b64encode(cp.bz2.compress(json.dumps(payload).encode()))), 30000)
             self.assertEqual(cp.unpack_remote(self.root, raw), payload)
             cp.validate_remote(self.root, cp.unpack_remote(self.root, raw), self.facts, digest)
             # A list that does not follow from the modules is never sent.
@@ -1752,7 +1752,12 @@ class RemoteTests(unittest.TestCase):
             for change in ({"selected_ids": []}, {"selected_modules": ["tests.other"]}, {"selected_modules": None}):
                 body = {k: v for k, v in payload.items() if k != "selected_ids"}; body.update(change)
                 with self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_SELECTION"):
-                    cp.unpack_remote(self.root, cp.base64.b64encode(cp.zlib.compress(json.dumps(body).encode())).decode())
+                    cp.unpack_remote(self.root, cp.base64.b64encode(cp.bz2.compress(json.dumps(body).encode())).decode())
+            # A cut, damaged, lengthened or oversized text is refused too, never read in part.
+            sent = cp.base64.b64decode(raw)
+            for broken in (b"", sent[:-20], b"no plan", sent[:-9] + bytes([sent[-9] ^ 1]) + sent[-8:], sent + sent, cp.bz2.compress(b" " * (cp.LIMIT + 2))):
+                with self.assertRaises((cp.PlanError, OSError)):
+                    cp.unpack_remote(self.root, cp.base64.b64encode(broken).decode())
         # A checkout with one test less rebuilds another list: refused.
         less = deepcopy(inv); less["modules"]["tests.test_m49"].pop()
         with self.context(), patch.object(cp, "inventory", return_value=less), self.assertRaisesRegex(cp.PlanError, "REMOTE_PLAN_DIGEST"):

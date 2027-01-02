@@ -77,7 +77,7 @@ class GroupTests(test_ladder.LadderTests):
 
     def show(self): return group.describe(self.store, "G")
 
-    def say(self, choice, token=None): return group.answer(self.store, "G", choice, token or self.show()["token"], "kim")
+    def say(self, choice, token=None): return group.answer(self.store, "G", choice, token or self.show()["token"], "김하나")
 
     def started(self, *tasks, **changes): self.create(*tasks, **changes); return self.say("accept_plan")
 
@@ -93,7 +93,7 @@ class GroupTests(test_ladder.LadderTests):
 
     def roles(self): return [(name, role) for name, role, _ in self.log]
 
-    def tell(self, task, choice): return inbox.answer(self.store, task, choice, self.pending(task)["token"], "kim")
+    def tell(self, task, choice): return inbox.answer(self.store, task, choice, self.pending(task)["token"], "김하나")
 
     def pending(self, task): return next(entry for entry in inbox.pending(self.store) if entry["task"] == task)
 
@@ -181,7 +181,7 @@ class GroupTests(test_ladder.LadderTests):
             return code, json.loads(out.getvalue())
         self.assertEqual(run("group", "create", "--request", str(path))[1]["reason"], "group_plan_ready")
         code, shown = run("inbox"); self.assertEqual((code, len(shown["groups"]), shown["pending"]), (0, 1, []))
-        code, done = run("inbox", "--group", "G", "--answer", "accept_plan", "--token", shown["groups"][0]["token"], "--by", "kim")
+        code, done = run("inbox", "--group", "G", "--answer", "accept_plan", "--token", shown["groups"][0]["token"], "--by", "김하나")
         self.assertEqual((code, done["branch"]), (0, "codex/group-G"))
         self.assertEqual(len(run("group", "show", "--group", "G")[1]["tasks"]), 2)
         self.assertEqual(run("group", "pause", "--group", "G")[1]["paused"], True); self.assertEqual(run("group", "resume", "--group", "G")[1]["paused"], False)
@@ -206,7 +206,7 @@ class GroupTests(test_ladder.LadderTests):
         # Nothing of the person moved, and no Task is complete by itself.
         self.assertEqual((git(self.root, "rev-parse", "HEAD").strip(), git(self.root, "diff", "--cached", "--name-only").strip(), (self.root / "src/base.py").read_text()), (self.head, "notes.txt", "value = 9\n"))
         self.assertEqual([self.store.get(task)["state"] for task in ("G-a", "G-b", "G-c")], ["REVIEW_REQUIRED"] * 3)
-        with self.assertRaisesRegex(HarnessError, "group_task_approved_with_group"): self.store.approve("G-a", "kim")
+        with self.assertRaisesRegex(HarnessError, "group_task_approved_with_group"): self.store.approve("G-a", "김하나")
         for action in (lambda: self.store.control("G-a", "cancel"), lambda: self.runner.verify("G-a")):
             with self.assertRaisesRegex(HarnessError, "group_task_collected"): action()
         self.assertEqual(inbox.pending(self.store), [])
@@ -337,7 +337,7 @@ class GroupTests(test_ladder.LadderTests):
         self.create(item("a"), item("b"), assurance="strict"); self.assertEqual(self.show()["whole_reviewers"], ["antigravity"]); self.say("accept_plan")
         shown = self.work()
         self.assertEqual((shown["reason"], shown["unavailable"]["approve"]), ("group_review_not_passed", "auto_review_not_passed")); self.assertNotIn("approve", shown["answers"])
-        self.create(item("d"), item("e"), assurance="strict", group_id="H"); group.answer(self.store, "H", "accept_plan", group.describe(self.store, "H")["token"], "kim"); self.work()
+        self.create(item("d"), item("e"), assurance="strict", group_id="H"); group.answer(self.store, "H", "accept_plan", group.describe(self.store, "H")["token"], "김하나"); self.work()
         shown = group.describe(self.store, "H"); self.assertEqual((shown["reason"], shown["final"]["review"]["reviewer_provider"]), ("group_review_required", "antigravity"))
 
     def test_standard_without_another_ai_says_that_nobody_reviewed_the_whole(self):
@@ -366,7 +366,7 @@ class GroupTests(test_ladder.LadderTests):
         import http.client
         import threading
         from baton import dashboard
-        self.create(item("a"), item("b")); server = dashboard.create_server(self.store, "kim")
+        self.create(item("a"), item("b")); server = dashboard.create_server(self.store, "김하나")
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start(); self.addCleanup(thread.join, 5); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
         def call(path, body=None):
             c = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20); self.addCleanup(c.close)
@@ -423,7 +423,7 @@ class GroupTests(test_ladder.LadderTests):
         self.ais["codex"].before = lambda role, request: group.control(self.store, "G", "pause") if request.objective == "write a" else None
         self.work(); self.ais["codex"].before = None; group.control(self.store, "G", "resume"); self.work()
         self.assertEqual((self.states(), self.pending("G-a")["reason"]), ({"a": "PAUSED", "b": "READY", "c": "COLLECTED"}, "author_question"))
-        inbox.answer(self.store, "G-a", "answer", self.pending("G-a")["token"], "kim", "This one."); self.assertEqual(self.work(2)["reason"], "group_review_required")
+        inbox.answer(self.store, "G-a", "answer", self.pending("G-a")["token"], "김하나", "This one."); self.assertEqual(self.work(2)["reason"], "group_review_required")
 
     def test_a_move_that_nobody_noted_comes_before_a_new_plan_or_a_cancel(self):
         self.started(item("a"), item("b"), assurance="standard"); self.crash_after_the_move()

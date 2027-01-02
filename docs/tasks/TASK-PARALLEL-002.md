@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-PARALLEL-002"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/PARALLEL-001.md"]
@@ -11,6 +11,21 @@ plan = "docs/plans/parallel-group.md"
 adr = "docs/adr/ADR-PARALLEL-001.md"
 scope = ["README.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/tasks/TASK-PARALLEL-002.md", "docs/tasks/current.md", "docs/validation/parallel-group.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/autocommit.py", "src/baton/cli.py", "src/baton/dashboard.py", "src/baton/group.py", "src/baton/group_run.py", "src/baton/group_split.py", "src/baton/inbox.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/notify.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/quota_wait.py", "src/baton/static/dashboard.css", "src/baton/static/dashboard.html", "src/baton/static/dashboard.js", "tests/test_cli_help.py", "tests/test_error_help.py", "tests/test_group.py"]
 acs = ["PARALLEL-001-AC-01", "PARALLEL-001-AC-02", "PARALLEL-001-AC-03", "PARALLEL-001-AC-04", "PARALLEL-001-AC-05", "PARALLEL-001-AC-06", "PARALLEL-001-AC-07", "PARALLEL-001-AC-08", "PARALLEL-001-AC-09", "PARALLEL-001-AC-10", "PARALLEL-001-AC-11", "PARALLEL-001-AC-12", "PARALLEL-001-AC-13"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 52817134275 (pull_request, headSha b662a71): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1262
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/validation/parallel-group.md"
+acs = ["PARALLEL-001-AC-01", "PARALLEL-001-AC-02", "PARALLEL-001-AC-03", "PARALLEL-001-AC-04", "PARALLEL-001-AC-05", "PARALLEL-001-AC-06", "PARALLEL-001-AC-07", "PARALLEL-001-AC-08", "PARALLEL-001-AC-09", "PARALLEL-001-AC-10", "PARALLEL-001-AC-11", "PARALLEL-001-AC-12", "PARALLEL-001-AC-13"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/validation/parallel-group.md"
 ```
 
 2026-12-31 (KST) 사용자가 "밤동안 작업 돌려둘껀데", "내일 아침 10시까지 진행할 수 있는거 전부 진행해서 보고하도록 해 / 어지간한건 스스로 판단해서 넘어가고"라고 했다. 승인된 PARALLEL-001의 P2부터 P5까지를 한 브랜치에 쌓아 구현하라는 뜻으로 읽었다. main 병합과 실제 AI 실행은 포함하지 않는다.
@@ -58,7 +73,7 @@ Route A. 승인된 계약, 계획, ADR이 설계를 덮는다.
 
 ## 남은 일
 
-- 사용자 PC에서 첫 실제 묶음 실행.
+- 첫 실제 묶음(2027-01-02)은 끝까지 통과했다. 그때 나온 불편과 아직 확인하지 못한 것은 검증 기록에 있다.
 - 총괄 AI와 전체 검토의 토큰 수는 관제 화면의 합계에 아직 들어가지 않는다. 실행 횟수에는 들어간다.
 
 ## 검증

@@ -11,6 +11,7 @@ import tomllib
 
 from .contracts import HarnessError, safe
 from .providers import PROVIDERS
+from .structure import SHAPES
 
 REFERENCE = Path("skills/baton-flow/references/model-routing.md")
 SUPPORT = Path(".local_runtime/routing-support.md")
@@ -84,7 +85,7 @@ def _option(provider, value):
 def _profile(root):
     path = profile_path(root)
     text, config, fingerprint = _read(path)
-    if set(config) - {"schema", "active", "groups", "roles", "ladders"}:
+    if set(config) - {"schema", "active", "groups", "roles", "ladders", "structure"}:
         raise HarnessError("invalid_routing_profile")
     active = config.get("active", {"provider": "codex", "preset": "standard"})
     if (not isinstance(active, dict) or set(active) != {"provider", "preset"}
@@ -124,6 +125,9 @@ def _profile(root):
             provider, *option = _words(value, (4, 5))
             overrides[name][key] = _option(provider, " ".join(option))
     overrides["ladders"] = _ladders(config.get("ladders", {}), roles)
+    overrides["structure"] = config.get("structure")
+    if "structure" in config and overrides["structure"] not in tuple(SHAPES):
+        raise HarnessError("invalid_routing_structure")
     return path, fingerprint, roles, overrides, active
 
 
@@ -197,8 +201,8 @@ def _set_of(values, options):
 
 def _support(root):
     _, data, fingerprint = _read(root / SUPPORT, support=True)
-    hosts, models = data.get("hosts"), data.get("models")
-    if (set(data) != {"schema", "hosts", "models"} or not isinstance(hosts, dict)
+    hosts, models = data.get("hosts"), data.get("models", [])  # no model yet: `baton setup` writes the hosts first
+    if (not {"schema", "hosts"} <= set(data) <= {"schema", "hosts", "models"} or not isinstance(hosts, dict)
             or not isinstance(models, list) or len(models) > 256):
         raise HarnessError("invalid_routing_support")
     flags = {"subscription_only", "overages_disabled", "normal_speed", "quota_available", "single_model", "plus_astra_ack"}

@@ -65,6 +65,7 @@ _HELP = {
     "create": "Register one Task from a request file; the same as new-task.",
     "plan": "Check the Tasks in a request file and print their order; registers nothing.",
     "routing show": "Show the model proposed for each role; changes nothing.",
+    "routing structure": "Show how work is split for your subscriptions (solo, combo or power); changes nothing.",
     "routing preview": "Show which models a Task request would use; registers and starts nothing.",
     "run": "Start the AI on one ready Task.",
     "report": "Print one Task with its measurements and save it as a JSON report.",
@@ -105,15 +106,19 @@ _HELP = {
 }
 
 
+def _line(value):
+    """A result as one line of JSON that this output can hold: a pipe may lack the letters of a person's name."""
+    text = encode(value)
+    try: text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except (UnicodeEncodeError, LookupError): return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return text
+
+
 def _print_error(result):
-    """Print an error with its explanation, if it has one; as \\u escapes where the output cannot show Korean."""
+    """Print an error with its explanation, if it has one."""
     message = error_help(result["error"])
     if message: result = {**result, "message": message}
-    text = encode(result)
-    try: text.encode(getattr(sys.stdout, "encoding", None) or "utf-8")
-    except UnicodeEncodeError:
-        text = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    print(text)
+    print(_line(result))
 
 
 _STOPPED = {"FAILED", "BLOCKED", "INTERRUPTED", "WAITING_FOR_PROVIDER"}
@@ -153,6 +158,8 @@ def main(argv=None, *, workspace=None):
     memory_parser(sub)
     from .skills_cli import parser as skills_parser
     skills_parser(sub)
+    from .setup import parser as setup_parser
+    setup_parser(sub)
     from .knowledge import SOURCES
     s = sub.add_parser("knowledge", help="Search shared memory, the wiki, the R&D history and the repository's documents together, read-only")
     s = s.add_subparsers(dest="knowledge_command", required=True).add_parser("search", help=_HELP["knowledge search"])
@@ -173,6 +180,7 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--provider", choices=tuple(PLANS))
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
+    routes.add_parser("structure", help=_HELP["routing structure"])
     s = routes.add_parser("preview", help=_HELP["routing preview"]); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     s = routes.add_parser("notes", help="Show the model cards made from public reviews, and check or take over a draft.")
@@ -212,6 +220,7 @@ def main(argv=None, *, workspace=None):
         if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
     groups = sub.add_parser("group", help=_HELP["group"]).add_subparsers(dest="group_command", required=True)
     s = groups.add_parser("create", help=_HELP["group create"]); s.add_argument("--request", required=True)
+    s.add_argument("--use-lead", action="store_true", help="You agree that a lead AI splits this goal although the chosen structure is solo or combo.")
     groups.add_parser("list", help=_HELP["group list"])
     for name in ("show", "plan", "pause", "resume", "cancel"):
         s = groups.add_parser(name, help=_HELP["group " + name]); s.add_argument("--group", required=True)
@@ -223,14 +232,14 @@ def main(argv=None, *, workspace=None):
     s = sub.add_parser("write-limit", help="Show whether the tests of this project can write only in their own folder, or change it")
     s.add_argument("--set", choices=("on", "off"))
     s = sub.add_parser("dashboard", help="Open the local page with progress, scores, token counts and the inbox")
-    s.add_argument("--by", required=True, help="Your name for the record of answers: letters, digits, - and _.")
+    s.add_argument("--by", required=True, help="Your name for the record of answers: letters of any language, digits, - and _, without spaces.")
     s.add_argument("--port", type=int, default=0); s.add_argument("--no-browser", action="store_true")
     s = sub.add_parser("inbox", help="Show the Tasks and experiments that need your decision, or answer one of them")
     target = s.add_mutually_exclusive_group(); target.add_argument("--task"); target.add_argument("--experiment"); target.add_argument("--group")
     s.add_argument("--answer", choices=("approve", "retry", "recover", "answer", "cancel", "continue", "discard", "promote", "stop",
                                               "accept_plan", "replan", "restart", "collect", "raise_limit"))
     s.add_argument("--token", help="The token shown with the Task; a state that changed since is refused.")
-    s.add_argument("--by", help="Your name for the record: letters, digits, - and _.")
+    s.add_argument("--by", help="Your name for the record: letters of any language, digits, - and _, without spaces.")
     s.add_argument("--text", help="With --answer answer: your reply to the author's question, at most 2,000 characters.")
     s = sub.add_parser("notify", help="Windows notifications for new inbox decisions (off by default); without an option, show the setting")
     options = s.add_mutually_exclusive_group()
@@ -272,7 +281,7 @@ def main(argv=None, *, workspace=None):
         if args.command == "credentials-list":
             from .credential_registry import registered
             result = registered()
-            print(encode(result))
+            print(_line(result))
             return 0 if result["status"] == "ok" else 3
         if args.command == "chats":
             from .chat_dashboard import serve as serve_chats
@@ -287,19 +296,23 @@ def main(argv=None, *, workspace=None):
             return quota_run(args)
         if args.command == "skills":
             from .skills_cli import run as skills_run
-            print(encode(skills_run(args, root)))
+            print(_line(skills_run(args, root)))
             return 0
         if args.command == "routing" and args.routing_command in {"notes", "rate"}:
             from . import model_notes
             if args.routing_command == "rate": result = model_notes.rate(root, args.role, args.model, args.verdict, args.note)
             elif args.accept: result = model_notes.accept(root, args.accept, args.draft)
             else: result = model_notes.overview(root, args.draft)
-            print(encode(result))
+            print(_line(result))
             return 0
         if args.command == "routing" and args.routing_command not in {"report", "suggest"}:
             from .routing import is_local, resolve, resolve_local, routing_intent, show
             if args.routing_command == "show":
-                print(encode(show(root, args.provider, args.preset, args.plan)))
+                print(_line(show(root, args.provider, args.preset, args.plan)))
+                return 0
+            if args.routing_command == "structure":
+                from .structure import overview
+                print(encode(overview(root)))
                 return 0
             from .managed import validate
             task = validate(read_json(args.request), root)
@@ -307,39 +320,45 @@ def main(argv=None, *, workspace=None):
                 if "routing" not in task["execution"]: raise HarnessError("routing_request_required")
                 result = resolve_local(root, task["execution"])
             else: result = resolve(root, routing_intent(task))
-            print(encode(result))
+            print(_line(result))
             return 3 if any(result[role]["blocker"] for role in ("author", "reviewer") if role in result) else 0
         if args.command == "runtime" and args.runtime_command == "doctor":
             from .runtime import OrcaCLI
             result = OrcaCLI().doctor()
-            print(encode(result))
+            print(_line(result))
             return 0 if result["available"] else 3
         if args.command == "wiki" and args.wiki_command not in {"draft", "promote"}:
             from .wiki_cli import run as wiki_run
             result = wiki_run(args, root)
-            print(encode(result))
+            print(_line(result))
             return 3 if isinstance(result, dict) and result.get("blocking") else 0
         if args.command == "input-check":
             from .input_check_cli import run as input_check_run
             result = input_check_run(args, root)
-            print(encode(result))
+            print(_line(result))
             return 0 if result["status"] == "PASS" else 3
         if args.command == "handoff":
             from .handoff_cli import run as handoff_run
             result = handoff_run(args, root)
-            print(encode(result))
+            print(_line(result))
             return 3 if result["status"] in {"blocked", "restore_incomplete"} else 0
         directory = (root / args.state_dir).resolve()
         if not directory.is_relative_to(root / ".local_runtime"):
             raise HarnessError("state_directory_must_be_local_runtime")
+        if args.command == "setup":
+            from . import setup
+            if not args.check: return setup.guide(root, directory)
+            result = setup.check(root, directory)
+            print(_line(result))
+            return 0 if result["ready"] else 3
         if args.command == "metrics":
             from .metrics_cli import run as metrics_run
-            print(encode(metrics_run(args, directory, root=root)))
+            print(_line(metrics_run(args, directory, root=root)))
             return 0
         if args.command == "knowledge":
             from .knowledge import search
             result = search(root, args.query, limit=args.limit, sources=args.source or None, directory=directory)
-            print(encode(result))
+            print(_line(result))
             return 3 if result["failed"] else 0
         store = ManagedStore(directory, root)
         from .providers import create_providers
@@ -352,7 +371,7 @@ def main(argv=None, *, workspace=None):
         if args.command == "wiki":
             from .wiki_cli import run_shared
             result = run_shared(args, store)
-            print(encode(result))
+            print(_line(result))
             return 3 if result["blocking"] else 0
         if args.command == "runtime":
             from .runtime import ingest, dispatch, reconcile
@@ -428,7 +447,7 @@ def main(argv=None, *, workspace=None):
             else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
         elif args.command == "group":
             from . import group
-            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request))["id"])
+            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request), use_lead=args.use_lead)["id"])
             elif args.group_command == "list": result = [group.describe(store, name) for name in group.names(store)]
             else:
                 if args.group_command == "plan":
@@ -446,7 +465,7 @@ def main(argv=None, *, workspace=None):
             else: result = store.auto_commit_setting(True if args.enable else False if args.disable else None)
         elif args.command == "notify":
             if args.test:
-                result = notify.test(); print(encode(result))
+                result = notify.test(); print(_line(result))
                 return 0 if result["sent"] else 3
             result = notify.setting(store, True if args.enable else False if args.disable else None)
         elif args.command == "run":
@@ -459,7 +478,7 @@ def main(argv=None, *, workspace=None):
                     from .parallel import work
                     options = ["--state-dir", args.state_dir, *(["--codex-bin", args.codex_bin] if args.codex_bin else [])]
                     result = work(runner, args.parallel, once=args.once, options=options)
-            print(encode(result))
+            print(_line(result))
             return 3 if _stopped(before, result) else 0
         elif args.command == "report": result = store.export(args.task)
         elif args.command in {"pause", "cancel"}:
@@ -502,7 +521,7 @@ def main(argv=None, *, workspace=None):
         if getattr(args, "table", False):
             from .observability import task_table
             print(task_table([result] if args.task else result))
-        else: print(encode(result))
+        else: print(_line(result))
         if isinstance(result, dict) and result.get("state") in _STOPPED: return 3
         return 0
     except HarnessError as exc:

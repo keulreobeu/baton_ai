@@ -120,6 +120,9 @@
     return box;
   }
 
+  // LOST-TESTS-001: a warning only; the answers stay as they are.
+  const lostTests = (item) => item.lost_tests ? [make("p", `주의: ${item.lost_tests.message}`, "error-text"), list(item.lost_tests.lines)] : [];
+
   function pendingTask(item) {
     const box = make("article", null, "item");
     box.append(make("h3", item.task), make("p", say("reason", item.reason)), make("p", item.objective));
@@ -129,11 +132,12 @@
     if (item.write_limit_off) facts.push("쓰기 제한: 꺼진 채로 테스트함");
     if (item.left_to_ci) facts.push(`GitHub에서 돌릴 테스트 ${item.left_to_ci}개 (이 PC에서는 돌리지 않음)`);
     if (item.assurance) facts.push(`강도: ${say("level", item.assurance)}`);
+    if (item.choice_reason) facts.push(`고른 이유: ${item.choice_reason}`);
     if (item.auto_review) facts.push(`교차 검토: ${say("check", item.auto_review.status)}${item.auto_review.reason ? ` (${item.auto_review.reason})` : ""}`);
     if (item.clean_check) facts.push(`새 폴더 확인: ${say("check", item.clean_check.status)}${item.clean_check.reason ? ` (${item.clean_check.reason})` : ""}`);
     if (item.reason === "skills_not_approved" && item.provider_check) facts.push(`승인이 필요한 스킬: ${item.provider_check}`);
     facts.push(item.changed_files === null ? "바뀐 파일: 확인할 수 없음" : `바뀐 파일 ${item.changed_file_count}개${item.changed_files.length ? `: ${item.changed_files.join(", ")}` : ""}`);
-    box.append(list(facts));
+    box.append(list(facts), ...lostTests(item));
     if (item.auto_review && item.auto_review.findings && item.auto_review.findings.length) {
       box.append(make("p", "검토 지적"), list(item.auto_review.findings.map((f) => `${f.file}${f.line ? `:${f.line}` : ""} ${f.problem}`)));
     }
@@ -183,7 +187,7 @@
     if (item.run_limit_after) facts.push(`승인하면 AI 실행 상한: ${item.run_limit_after}회`);
     if (item.changed_file_count) facts.push(`전체 변경 보기: git diff ${item.base.slice(0, 10)}..${item.branch}`);
     if (item.whole_review_impossible) facts.push("전체 변경이 80KB를 넘어 전체 검토를 할 수 없습니다");
-    box.append(list(facts));
+    box.append(list(facts), ...lostTests(item));
     if (item.plan.length) {
       const wrap = make("div", null, "table-wrap");
       wrap.append(table(["Task", "먼저 끝나야 할 Task", "허용 경로", "검사", "AI와 검토자"], item.plan.map((task) => {

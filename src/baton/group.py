@@ -11,9 +11,11 @@ import time
 
 from .assurance import LEVELS, gap, standing, touched
 from .auto_review import manifest_hash
-from .contracts import HarnessError, digest, encode, identifier, overlaps, safe
+from .contracts import HarnessError, digest, encode, identifier, overlaps, person, safe
 from .isolation import check_context, git, process_alive
 from .ladder import attempt_limit, open_question
+from .structure import check_lead
+from .lost_tests import lost
 
 MAX_TASKS, MIN_TASKS, MAX_REPLANS, RUNS_PER_TASK, MAX_RUNS = 8, 2, 2, 5, 400
 LEAD_RUNS = 10  # before there is a plan, and so a number of Tasks
@@ -245,8 +247,8 @@ def edit(store, name):
 def _event(store, c, name, kind, body=None): store.event(c, "GROUP:" + name, kind, body)
 
 
-def create(store, request):
-    """Store a group. With `tasks` a person wrote the list, and no lead AI is asked."""
+def create(store, request, *, use_lead=False):
+    """Store a group. With `tasks` the list is already written, and no lead AI is asked."""
     if not isinstance(request, dict): raise HarnessError("invalid_group")
     body = settle({key: value for key, value in request.items() if key != "tasks"}, store.root)
     items = request.get("tasks")
@@ -254,6 +256,7 @@ def create(store, request):
     if old:
         if old["hash"] != digest([body, items]): raise HarnessError("group_id_conflict")
         return get(store, body["group_id"])
+    if items is None: check_lead(store.root, body["limits"]["max_runs"] or RUNS_PER_TASK * MAX_TASKS, use_lead)
     result = {"base": None, "members": [], "replaced": [], "collected": [], "moving": None, "plan": None, "runs": 0, "cap": body["limits"]["max_runs"] or LEAD_RUNS,
               "replans": 0, "accepted": {}, "stops": {}, "fixes": {}, "recheck": [], "too_large": None, "trouble": None, "final": None, "reason": None, "paused": []}
     if items is not None: result["plan"] = _planned(store, body, items, by="person")
@@ -531,6 +534,7 @@ def describe(store, name):
             "stopped_tasks": _needs_person(store, row, rows) if row["status"] == RUNNING and not row["control"] else [],
             "runs": result["runs"], "run_limit": result["cap"], "run_limit_after": _next_cap(row, len(result["collected"]) + len(shown)) if shown else None, "replans": result["replans"], "branch": branch(name) if result["base"] else None, "base": result["base"], "commit": tip,
             "changed_files": files[:SHOWN_FILES], "changed_file_count": len(files), "changed_tests": [file for file in files if "tests" in touched(file)],
+            "lost_tests": lost(store.root, result["base"], None, tip) if files and tip and row["status"] not in ENDED else None,
             "final": final, "whole_review_impossible": result["too_large"] if level != "fast" else None,
             "answers": {answer: said[answer] for answer in answers}, "unavailable": refused,
             "token": _token(store, row, rows, old)}
@@ -556,7 +560,7 @@ def answer(store, name, choice, token, by):
     from .runtime import execution_lock
     from .untouched import check_repository
     if choice == "approve": check_repository(store)
-    identifier(by)
+    by = person(by)
     if choice not in ANSWERS: raise HarnessError("unknown_answer")
     lock = execution_lock(store.root, "group", name) if choice in {"approve", "accept_plan"} else None
     if lock is None: return _answer(store, name, choice, token, by)

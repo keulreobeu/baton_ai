@@ -34,7 +34,16 @@ python -c "from pathlib import Path; import sysconfig; print(Path(sysconfig.get_
 
 ## 실행
 
-Python 3.11 이상이 필요하다. 개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
+Python 3.11 이상이 필요하다. Windows에서 배포본을 쓸 때는 [설치 스크립트](scripts/install-baton.ps1)를 내려받아 실행하고, BATON을 쓸 프로젝트 폴더에서 첫 설정을 한 번 한다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-baton.ps1   # 파일 확인, 설치, 업데이트
+baton setup                                                     # 로그인 확인, 스킬 승인, 구독 정보 입력
+```
+
+`baton setup`은 이미 된 것은 건너뛰고 남은 것만 묻는다. 멈췄다 다시 실행해도 된다. 상태만 보려면 `baton setup --check`를 쓴다. 0.2.0에는 아직 없고 다음 배포본부터 들어간다. [자세한 안내](SETUP.md#windows-설치-스크립트와-첫-설정-안내), [계약](docs/specs/FIRST-SETUP-001.md)
+
+개발용으로는 BATON 저장소 루트에서 가상환경을 만들어 설치한다. GitHub의 공식 검증 대상은 Windows Python 3.11·3.12다.
 
 ```powershell
 python -m venv .venv
@@ -247,6 +256,36 @@ baton skills approve 보여준-id --host claude --host codex --by my-name
 
 [스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
 
+### 구독 구성에 맞춰 일하기 (STRUCTURE-001)
+
+구독이 적으면 총괄 AI로 나누는 것보다 쓰던 대화에서 계획하고 필요한 일만 워커에게 맡기는 편이 한도를 덜 쓴다. BATON은 구독 구성을 세 단계로 나눠 추천한다.
+
+| 구성 | 구독 | 일하는 방식 |
+| --- | --- | --- |
+| 솔로 `solo` | 기본 요금제 1개 | 대화가 직접 하고 필요할 때만 워커 1개. 확인은 테스트와 사람 |
+| 콤보 `combo` | 기본 요금제 2개 이상 | 대화가 계획하고 다른 회사의 AI 워커 1~2개가 작성. 중요한 변경만 또 다른 AI가 검토 |
+| 파워 `power` | 상위 요금제 1개 이상 | 총괄 AI가 나누고 여러 워커가 동시에 작성, 작업마다 검토 |
+
+기본 요금제는 Codex Plus, Claude Pro, Antigravity Pro이고 상위 요금제는 Codex Pro, Claude Max와 Ultra, Antigravity Ultra다.
+
+```powershell
+baton routing structure
+```
+
+이 명령은 모델 지원 목록(`.local_runtime/routing-support.md`)에 적힌 요금제로 구성을 추천한다. AI를 부르거나 남은 한도를 조회하지 않고 파일도 바꾸지 않는다. 고른 구성은 작업 루트의 `baton-routing.md`에서 `schema = 1` 아래에 `structure = "combo"`처럼 적는다. 그 파일이 없으면 명령이 알려 주는 `copy_from` 파일을 복사해 만든다. 적지 않으면 지금까지와 똑같이 동작한다.
+
+- 솔로나 콤보를 적으면 `baton group create`가 총괄 AI를 쓰기 전에 한 번 멈추고 AI를 최대 몇 번 부를 수 있는지 알려 준다. 그래도 쓰려면 `--use-lead`를 붙인다. 작업 목록(`tasks`)을 직접 적으면 총괄 AI를 부르지 않으므로 묻지 않는다.
+- 작업 요청의 `routing.reason`에 적은 이유가 승인함에 함께 나온다.
+
+**대화에서 쓰기**: 스킬을 설치하면 AI가 직접 할지 맡길지 정하고, 맡길 때는 먼저 제안한다.
+
+```powershell
+baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-work
+baton skills approve 보여준-id --host claude --host codex --by my-name
+```
+
+[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 실제 AI로는 아직 확인하지 않았고, 한도를 얼마나 아끼는지도 재지 않았다.
+
 ### 대화 나누기 추천 (SPLIT-001)
 
 채팅하다 주제가 바뀌면 AI가 대화를 나누자고 먼저 추천한다. Orca에서는 PC 알림이 뜨고, 오른쪽 패널에서 넘길 내용을 고치거나 보충한 뒤 버튼을 누르면 시작한다. 누르기 전에는 아무것도 시작하지 않는다.
@@ -294,6 +333,8 @@ baton skills approve 보여준-id --host claude --by my-name       # 확인하�
 - 처음에는 이미 설치된 스킬도 승인하지 않은 상태다. `baton skills register`로 한 번 확인해야 AI가 시작된다.
 - 받은 스킬은 AI가 읽지 않는 폴더에 두고 정해진 규칙으로 검사한다. 실행 파일, 딸려 온 `node_modules`, 테스트 파일, 스킬을 읽는 순간 도는 명령, 보이지 않는 문자 같은 것은 막고, 필요하면 하나씩 예외로 승인한다.
 - 승인은 파일 내용의 해시에 묶인다. 스킬이나 플러그인이 업데이트되면(자동 업데이트도) 다시 승인해야 한다.
+- BATON을 업데이트한 뒤 `baton-flow`가 승인하지 않은 스킬로 나오면 `baton skills update`로 새 버전의 스킬로 바꾼다. 직접 고친 스킬은 그대로 둔다.
+- 스킬을 Git에 올린다면 함께 만들어진 `.claude/.gitattributes`나 `.agents/.gitattributes`도 올린다. Windows의 Git이 줄바꿈을 바꿔 승인한 내용과 달라지는 것을 막는다.
 - 검사에서 나온 것이 없어도 안전하다는 뜻은 아니다. 평범한 글로 쓴 나쁜 지시는 사람이 읽고 걸러야 하고, BATON을 거치지 않고 직접 연 AI는 막지 못한다.
 
 [계약과 못 막는 것](docs/specs/SKILL-GUARD-001.md)
@@ -309,6 +350,9 @@ baton inbox --task TASK-1 --answer answer --text "질문에 대한 답" --token 
 `baton inbox`는 멈춘 이유, 바뀐 파일, 검사와 검토 결과, 고를 수 있는 답을 보여 준다. 보여 준 뒤 상태나 파일이 바뀌었으면 답을
 거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
 [계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
+
+변경이 테스트나 그 안의 검사를 지우거나 줄였으면 승인함에 `주의:`와 파일, 이름이 나온다(`lost_tests`). 승인을 막지는 않으니 지운 것이 맞는지 보고 답한다.
+기대값을 바꾼 것처럼 알아채지 못하는 것도 있다. [계약과 한계](docs/specs/LOST-TESTS-001.md).
 
 새로 결정할 일을 Windows 알림으로 받으려면 프로젝트마다 한 번 켠다.
 
@@ -410,7 +454,7 @@ baton wiki promote --task CLEAN-LOGIN                                    # 초�
 baton wiki promote --task CLEAN-LOGIN --token <token> --by <이름>         # 읽고 승인하면 위키에 올린다
 ```
 
-`--by`는 영문, 숫자, `-`, `_`로 적는다. BATON 저장소 자체의 정리 작업은 다른 AI의 검토와 관련 테스트(V2)를 통과하면 승인 한 번으로 완료한다(POLICY-001 AC-11). 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
+`--by`는 한글 같은 글자와 숫자, `-`, `_`로 띄어쓰기 없이 적는다. BATON 저장소 자체의 정리 작업은 다른 AI의 검토와 관련 테스트(V2)를 통과하면 승인 한 번으로 완료한다(POLICY-001 AC-11). 직접 쓴 초안은 `--task` 대신 `--draft docs/wiki-drafts/<파일>.md`로 올린다. Task의 `execution`에 `"knowledge": true`를 적으면 승인된 위키 문서 중
 관련 있는 것을 작성 AI에게 최대 6KB까지 참고 자료로 준다. 메모는 `"knowledge": {"memory": [{"id": "mem_...", "revision": 1}]}`처럼 직접 고른 것만 들어간다.
 `"author_report": true`이면 작성 AI가 남긴 메모가 공유 메모리의 `task/<Task 이름>` 주제에 미확정 메모로 저장된다.
 

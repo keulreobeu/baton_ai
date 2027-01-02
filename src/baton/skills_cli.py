@@ -21,6 +21,7 @@ def parser(sub):
     s.add_argument("id"); s.add_argument("--host", action="append", choices=("claude", "codex", "antigravity"), required=True); s.add_argument("--by", required=True)
     s = commands.add_parser("register", help="Approve skills that are already installed, after a question for each kind of finding.")
     s.add_argument("--by", required=True); s.add_argument("--name", action="append", help="Only this skill; repeat for several."); s.add_argument("--folder", action="append", default=[])
+    commands.add_parser("update", help="After an update of BATON, replace its own untouched baton-flow skill here with the new one.")
     s = commands.add_parser("discard", help="Throw a waiting skill away."); s.add_argument("id")
     s = commands.add_parser("revoke", help="Take an approval back; the files stay, but no AI starts with them."); s.add_argument("id")
 
@@ -54,6 +55,7 @@ def run(args, root, ask=_ask):
         rows = skills.listing(root, *map(Path, getattr(args, "folder", [])))
         return {"skills": rows, "waiting": skills.waiting(root), "not_approved": sum(row["state"] not in {"approved", "baton"} for row in rows)}
     if command == "fetch": return skills.fetch(root, args.source, folder=args.folder, path=args.path, commit=args.commit)
+    if command == "update": return skills.update_own(root)
     if command == "discard": return skills.discard(args.id)
     if command == "revoke": return skills.revoke(args.id)
     if command == "approve":

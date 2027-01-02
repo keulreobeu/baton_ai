@@ -89,12 +89,13 @@ def install(source: Path, destination: Path, host: str) -> dict:
         raise SkillInstallError("source_destination_overlap")
     parent.mkdir(parents=True, exist_ok=True)
     _reject_links(parent)
+    _keep_line_endings(destination, host)
     lock_path = parent / ".baton-flow.install.lock"
     try:
         lock_handle = lock_path.open("x", encoding="utf-8")
     except FileExistsError as exc:
         raise SkillInstallError("installation_busy") from exc
-    stage = None
+    stage = replaced = None
     try:
         with lock_handle:
             lock_handle.write("baton-flow installer\n")
@@ -108,10 +109,11 @@ def install(source: Path, destination: Path, host: str) -> dict:
             except (OSError, ValueError) as exc:
                 raise SkillInstallError("skill_conflict") from exc
             existing.pop(MARKER, None)
-            if (marker != {"schema_version": 1, "owner": "baton-flow", "files": files}
-                    or existing != files):
-                raise SkillInstallError("skill_conflict")
-            return {"status": "unchanged", "host": host, "target": str(target)}
+            if marker != {"schema_version": 1, "owner": "baton-flow", "files": existing}:
+                raise SkillInstallError("skill_conflict")  # not ours, or changed since we installed it
+            if existing == files:
+                return {"status": "unchanged", "host": host, "target": str(target)}
+            replaced = existing
         stage = Path(tempfile.mkdtemp(prefix=".baton-flow-", dir=parent))
         for name, expected in files.items():
             _reject_links(source / name)
@@ -124,11 +126,33 @@ def install(source: Path, destination: Path, host: str) -> dict:
         (stage / MARKER).write_text(json.dumps({"schema_version": 1, "owner": "baton-flow", "files": files},
                                               sort_keys=True) + "\n", encoding="utf-8")
         _reject_links(target)
-        if target.exists():
-            raise SkillInstallError("skill_conflict")
-        _publish_stage(stage, target)
+        if replaced is None:
+            if target.exists():
+                raise SkillInstallError("skill_conflict")
+            _publish_stage(stage, target)
+            stage = None
+            return {"status": "installed", "host": host, "target": str(target)}
+        # An untouched skill of an earlier BATON: the new one takes its place, or the old one stays.
+        # It waits outside the skills folder: a copy that stays there would stop every AI start (SKILL-GUARD-001).
+        old = Path(tempfile.mkdtemp(prefix=".baton-flow-old-", dir=parent.parent)) / "baton-flow"
+        try:
+            _publish_stage(target, old)
+            now = _inventory(old)
+            now.pop(MARKER, None)
+            if now != replaced:
+                raise SkillInstallError("skill_conflict")
+            _publish_stage(stage, target)
+        except BaseException:
+            if old.exists():
+                try:
+                    _publish_stage(old, target)
+                except OSError as exc:  # something else took the place: both stay
+                    raise SkillInstallError(f"earlier_skill_kept_at:{old}") from exc
+            old.parent.rmdir()
+            raise
         stage = None
-        return {"status": "installed", "host": host, "target": str(target)}
+        _remove_replaced(old.parent)
+        return {"status": "updated", "host": host, "target": str(target)}
     finally:
         if stage is not None:
             # Delete only the exact temporary stage created beneath this skills directory.
@@ -136,6 +160,22 @@ def install(source: Path, destination: Path, host: str) -> dict:
                 raise SkillInstallError("unsafe_stage_cleanup")
             shutil.rmtree(stage)
         lock_path.unlink(missing_ok=True)
+
+
+def _remove_replaced(folder: Path) -> None:
+    """The new skill is in place. A virus scanner or editor may hold the old one for a moment; what stays harms nothing."""
+    for wait in (0.1, 0.3, 0):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(wait)
+
+
+def _keep_line_endings(destination: Path, host: str) -> None:
+    """Git for Windows rewrites line endings by default, and a skill whose bytes changed is no longer the approved one."""
+    attributes = destination / HOST_PATHS[host][0] / ".gitattributes"
+    if (destination / ".git").exists() and not os.path.lexists(attributes):
+        attributes.write_bytes(b"skills/** -text\n")
 
 
 def _publish_stage(stage: Path, target: Path) -> None:

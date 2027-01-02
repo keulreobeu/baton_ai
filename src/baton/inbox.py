@@ -9,9 +9,10 @@ import json
 from pathlib import Path
 
 from . import assurance, group as groups
-from .contracts import HarnessError, digest, identifier
+from .contracts import HarnessError, digest, person
 from .isolation import process_alive, snapshot
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question
+from .lost_tests import UNKNOWN, lost
 from .managed import TERMINAL
 from .quota_wait import expired
 
@@ -133,6 +134,7 @@ def _describe(store, row):
             "attempt": row["attempt"], "max_attempts": attempt_limit(row["task"]["execution"], result),
             "changed_files": None if files is None else sorted(files)[:SHOWN_FILES],
             "changed_file_count": None if files is None else len(files),
+            "lost_tests": lost(row["worktree"], result.get("base_commit") or "HEAD", tuple(sorted(files.items()))) if files else {"message": UNKNOWN, "lines": []} if files is None else None,
             "validation_passed": result.get("validation_passed") is True,
             # A stopped or changed run keeps older checks; the flag above says whether they count.
             "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")}
@@ -144,6 +146,7 @@ def _describe(store, row):
             "question": open_question(result) and open_question(result)["text"],
             "answered_questions": [{key: item[key] for key in ("question", "answer")} for item in result.get("answered_questions", [])],
             "assurance": row["task"]["execution"].get("assurance"),
+            "choice_reason": (row["task"]["execution"].get("routing") or {}).get("reason") or None,
             "clean_check": {"status": assurance.standing(clean, result), "reason": clean.get("reason")} if isinstance(clean, dict) else None,
             "advice": assurance.advice(row, store.root, files),
             "blocked_provider": result.get("blocked_provider"), "provider_check": result.get("provider_check"),
@@ -168,7 +171,7 @@ def waiting(store):
 
 def answer(store, task, choice, token, by, text=None):
     """Apply one answer to the state shown with `token`; a changed state is refused."""
-    identifier(by)
+    by = person(by)
     if choice not in ANSWERS:
         raise HarnessError("unknown_answer")
     if (choice == "answer") != (text is not None): raise HarnessError("answer_text_required" if text is None else "answer_text_not_expected")

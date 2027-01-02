@@ -15,7 +15,7 @@ import stat
 import subprocess
 import sys
 
-from .contracts import HarnessError, canonical_path, digest, encode, identifier, replace_file, safe
+from .contracts import HarnessError, canonical_path, digest, encode, identifier, person, replace_file, safe
 from .isolation import check_scope, git, snapshot
 
 
@@ -966,7 +966,7 @@ def _confirm_not_started(store, task_id, key, row, operator):
     if binding.get("phase") not in {"unknown", "submitting"} or binding.get("dispatch_id"):
         raise HarnessError("runtime_not_settleable")
     settled = {**binding, "phase": "settled", "settled": True, "state": "not_started",
-               "reason": "operator_confirmed_not_started", "confirmed_by": identifier(operator)}
+               "reason": "operator_confirmed_not_started", "confirmed_by": person(operator)}
     if key == "runtime":
         _settle_author(store, task_id, row["lease"], "BLOCKED",
                        {"runtime": settled, "validation_passed": False, "reason": settled["reason"]})

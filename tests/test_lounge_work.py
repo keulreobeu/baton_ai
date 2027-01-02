@@ -206,6 +206,14 @@ release(); await flush();
 assert.ok(all(nodes["report-items"]).includes(field));
 """)
 
+    def test_lost_tests_are_shown_with_the_decision(self):
+        self.page(r"""
+report.pending[0].lost_tests = {message: "테스트가 줄었습니다", lines: ["tests/test_a.py: 없어진 테스트 1개"]};
+await nodes["menu-report"].fire("click"); await flush();
+const shown = all(nodes["report-items"]).map(e => e.textContent);
+assert.ok(shown.includes("주의: 테스트가 줄었습니다") && shown.includes("tests/test_a.py: 없어진 테스트 1개"));
+""")
+
     def test_a_session_offers_a_survey_only_without_a_task(self):
         self.page(r"""
 vm.runInContext(read("lounge-session.js"), context);
@@ -305,11 +313,11 @@ class ReportTests(WorkCase):
         body = {"task": "T1", "answer": "retry", "token": item["token"]}
         self.refused("answer_name_required", self.work.answer, project, body)
         self.refused("answer_name_invalid", self.work.set_name, {"name": "이름 with space"})
-        self.work.set_name({"name": "operator"})
+        self.work.set_name({"name": "김하나"})
         with patch("baton.inbox.respond", side_effect=inbox.respond) as respond:
             self.assertEqual(self.work.answer(project, body)["state"], "READY")
-        self.assertEqual(respond.call_args.kwargs["by"], "operator")
-        self.assertEqual([e["body"]["by"] for e in store.events("T1") if e["kind"] == "decision"], ["operator"])
+        self.assertEqual(respond.call_args.kwargs["by"], "김하나")
+        self.assertEqual([e["body"]["by"] for e in store.events("T1") if e["kind"] == "decision"], ["김하나"])
 
     def test_a_state_that_changed_after_it_was_shown_is_refused(self):
         root, project = self.project("p")

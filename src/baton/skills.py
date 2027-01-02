@@ -20,7 +20,7 @@ import tempfile
 import time
 
 from . import skill_rules
-from .contracts import HarnessError, digest, identifier
+from .contracts import HarnessError, digest, person
 from .untouched import scan
 
 NOT_APPROVED = "skills_not_approved"
@@ -79,12 +79,19 @@ def _host(folder, kind) -> list[Path]:
     return found
 
 
+def _between_versions(path) -> bool:
+    """Whether this is the folder where Claude Code puts new and old versions while it copies skills from the account.
+    It loads a SKILL.md lying directly in there, but nothing from the folders inside, so only folders may be left out."""
+    try: return path.name == ".staging" and path.parents[1].name == "synced" and path.parents[2].name == "skills" and not _link(path) and path.is_dir() and all(inside.is_dir() and not _link(inside) for inside in _entries(path))
+    except (OSError, HarnessError): return False
+
+
 def _synced(folder) -> list[Path]:
     """The skills that Claude Code copies from the account: one folder for each account, with the skills in it."""
     found = []
     for path in _entries(folder):
         inside = _entries(path) if path.is_dir() and not (path / "SKILL.md").exists() else None
-        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( \w{1,40})?\s?"))]
+        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( \w{1,40})?\s?")) and not _between_versions(item)]
     return found
 
 
@@ -214,17 +221,17 @@ def fingerprint(found) -> str:
     return digest(sorted((name, *entry) for name, entry in found.items()))
 
 
-_shipped_now = None
+_shipped_now = _shipped_from = None
 
 
 def _shipped() -> dict:
     """The files of the skill that comes with this BATON."""
-    global _shipped_now
+    global _shipped_now, _shipped_from
     if _shipped_now is None:
         # A checkout, `pip install --target`, and a normal install.
         source = next((path for path in (Path(__file__).parents[2] / "skills/baton-flow", Path(__file__).parents[1] / "share/baton/skills/baton-flow",
                                          Path(sysconfig.get_path("data")) / "share/baton/skills/baton-flow") if (path / "SKILL.md").is_file()), None)
-        _shipped_now = contents(source) if source else {}
+        _shipped_now, _shipped_from = contents(source) if source else {}, source
     return _shipped_now
 
 
@@ -234,6 +241,33 @@ def _own(path, found) -> bool:
     except (OSError, ValueError): return False
     files = {name: entry for name, entry in found.items() if name != MARKER}
     return files == _shipped() and marker == {"schema_version": 1, "owner": "baton-flow", "files": {name: entry[1] for name, entry in files.items()}}
+
+
+def keep_line_endings(root):
+    """Git for Windows rewrites line endings by default, and a skill whose bytes changed is no longer the approved one."""
+    for kind in dict.fromkeys(place.split("/")[0] for place in HOSTS.values()):
+        attributes = Path(root) / kind / ".gitattributes"
+        if (Path(root) / ".git").exists() and (Path(root) / kind / "skills").is_dir() and not _link(attributes.parent) and not os.path.lexists(attributes):
+            attributes.write_bytes(b"skills/** -text\n")
+
+
+def update_own(root) -> dict:
+    """Put the baton-flow of this BATON where an untouched one of an earlier version is. Changed ones stay as they are."""
+    import runpy
+    _shipped()
+    source = _shipped_from
+    if source is None: raise HarnessError("skill_not_found")
+    install = runpy.run_path(str(source.parents[1] / "scripts/install_flow_skill.py"))["install"]
+    rows = []
+    for path in dict.fromkeys(project_places(root) + user_places()):
+        host = {".claude": "claude", ".agents": "codex"}.get(path.parent.parent.name)
+        if path.name != "baton-flow" or path.parent.name != "skills" or host is None: continue
+        try: status = install(source, path.parents[2], host)["status"]
+        except ValueError as error: status = str(error)  # the installer's own codes
+        except OSError: status = "skill_update_failed"  # the earlier one is still there
+        rows.append({"place": str(path), "status": status})
+    keep_line_endings(root)
+    return {"skills": rows}
 
 
 # --- the record of this user ------------------------------------------------------------------
@@ -360,7 +394,7 @@ def _approve(key, name, source, version, by, exceptions):
 
 def register(folders, choices, by) -> dict:
     """Approve skills that are already there: [{id, token, exceptions}] as `listing` showed them. All or none."""
-    identifier(by)
+    by = person(by)
     rows, steps = {row["id"]: row for row in listing(*folders) if row["id"]}, []
     if not choices: raise HarnessError("skill_choice_required")
     for choice in choices:
@@ -515,7 +549,7 @@ def discard(key) -> dict:
 
 def approve(key, token, hosts, by, exceptions=()) -> dict:
     """Approve exactly what was shown and put it where the chosen AIs look."""
-    identifier(by)
+    by = person(by)
     shown = _shown(_waiting(key))
     if shown["token"] is None or shown["token"] != token: raise HarnessError("skill_changed_since_shown")
     if not hosts or set(hosts) - set(HOSTS): raise HarnessError("skill_host_invalid")
@@ -556,6 +590,7 @@ def _install(root, target, data, key):
             (new / name).parent.mkdir(parents=True, exist_ok=True); (new / name).write_bytes(raw)
         if fingerprint(contents(new)) != key: raise HarnessError("skill_changed_since_shown")
         target.parent.mkdir(parents=True, exist_ok=True)
+        keep_line_endings(root)
         _free(root, target, key)
         if target.exists(): _rename(target, old)
         try: _rename(new, target)

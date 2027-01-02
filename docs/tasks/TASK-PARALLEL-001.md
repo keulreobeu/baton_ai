@@ -3,7 +3,7 @@
 ```toml
 kind = "task"
 id = "TASK-PARALLEL-001"
-status = "in_progress"
+status = "verified"
 owner = "Claude Code"
 level = 3
 specs = ["docs/specs/SDD-001.md", "docs/specs/PARALLEL-001.md"]
@@ -11,6 +11,21 @@ plan = "docs/plans/parallel-group.md"
 adr = "docs/adr/ADR-PARALLEL-001.md"
 scope = ["README.md", "docs/adr/ADR-PARALLEL-001.md", "docs/plans/parallel-group.md", "docs/sdd/traceability.json", "docs/specs/PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-001.md", "docs/tasks/TASK-PARALLEL-DESIGN-001.md", "docs/tasks/current.md", "docs/validation/parallel-worker.md", "src/baton/auto_review.py", "src/baton/isolation.py", "src/baton/managed.py", "src/baton/managed_cli.py", "src/baton/orchestrator.py", "src/baton/parallel.py", "src/baton/rd.py", "src/baton/runtime.py", "tests/test_notify.py", "tests/test_parallel.py", "tests/test_rd.py"]
 acs = ["SDD-001-AC-01"]
+
+[[verification]]
+command = "GitHub Actions verify.yml run 52817134275 (pull_request, headSha b662a71): plan, offline windows-latest 3.11/3.12, gate"
+result = "passed"
+tests_run = 1262
+failures = 0
+errors = 0
+skipped = 0
+expected_failures = 0
+evidence = "docs/validation/parallel-group.md"
+acs = ["SDD-001-AC-01"]
+
+[independent_review]
+result = "passed"
+evidence = "docs/validation/parallel-worker.md"
 ```
 
 2026-12-30 (KST) 사용자가 "다른작업들도 같이진행해"라고 했다. 승인된 PARALLEL-001의 구현을 실제 작업 10건과 함께 시작하라는 뜻으로 읽었다.

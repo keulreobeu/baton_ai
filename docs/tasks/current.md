@@ -1,5 +1,25 @@
 # BATON 현재 개발
 
+## Windows 설치와 업데이트 확인
+
+[TASK-UPGRADE-001](TASK-UPGRADE-001.md) in_progress. 게시된 0.1.0과 0.2.0에서 새 버전으로 올려도 기록이 남고 작업이 이어지는지 확인하고, 막히던 곳을 고쳤다. Windows CI와 병합 결정이 남았다.
+
+## CI 계획의 크기 줄이기
+
+[TASK-CI-PLAN-SIZE-001](TASK-CI-PLAN-SIZE-001.md) in_progress. 압축 방식을 바꿔 계획을 약 17% 줄였다. Windows CI와 병합 결정이 남았다.
+
+## 구독 구성에 맞춘 작업 구조
+
+[TASK-STRUCTURE-001](TASK-STRUCTURE-001.md) in_progress. 구독 구성(솔로, 콤보, 파워)을 추천하고, 대화가 직접 할지 워커에게 맡길지 정하는 스킬(`baton-work`)을 더한다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
+
+## 지워진 테스트 경고
+
+[TASK-LOST-TESTS-001](TASK-LOST-TESTS-001.md) in_progress. 변경이 테스트나 그 안의 검사를 지우거나 줄이면 승인함에서 경고한다. 승인을 막지는 않는다. Windows CI와 병합 결정이 남았다.
+
+## 첫 설정 한 번에 끝내기
+
+[TASK-FIRST-SETUP-001](TASK-FIRST-SETUP-001.md) in_progress. 설치 스크립트 하나와 `baton setup`으로 파일 확인, 설치, 로그인 확인, 스킬 승인, 구독 정보 입력을 이어서 끝낸다. Windows CI와 병합 결정, 실제 PC 확인이 남았다.
+
 ## 대화 나누기 추천
 
 [TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.
@@ -15,6 +35,8 @@
 [TASK-SKILL-GUARD-002](TASK-SKILL-GUARD-002.md) verified. 스킬 화면을 빨리 열고 플러그인을 이름으로 보인다. PR 62로 병합했다.
 
 [TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
+
+[TASK-SKILL-GUARD-004](TASK-SKILL-GUARD-004.md) in_progress. Claude 앱이 스킬을 맞추는 동안 쓰는 폴더 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
 
 ## 라운지 없이 쓰는 리서치 스킬
 
@@ -54,9 +76,9 @@
 
 ## 동시 실행
 
-[TASK-PARALLEL-001](TASK-PARALLEL-001.md) in_progress. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
+[TASK-PARALLEL-001](TASK-PARALLEL-001.md) verified. `baton worker --parallel N`으로 서로 상관없는 Task를 최대 4건까지 함께 실행한다(P1). Windows CI를 통과해 병합했고 사용자 PC에서 실제 AI 두 건을 함께 돌려 확인했다.
 
-[TASK-PARALLEL-002](TASK-PARALLEL-002.md) in_progress. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 독립 검토와 Windows CI를 통과했다. 가짜 AI로만 시험했고 첫 실제 실행이 남았다.
+[TASK-PARALLEL-002](TASK-PARALLEL-002.md) verified. 목표를 여러 Task로 나눠 계획을 한 번 승인하고, 통과한 변경을 묶음 브랜치에 모아 한 번 승인한다(P2~P5). 독립 검토와 Windows CI를 통과했다. 2027-01-02 사용자 PC에서 실제 AI로 첫 묶음(작업 3개)을 끝까지 돌려 확인했다.
 
 ## BATON으로 해 보는 작은 작업 10건
 

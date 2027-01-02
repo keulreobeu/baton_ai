@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .contracts import HarnessError, canonical_path, digest, identifier, overlaps, spelled_path
+from .contracts import HarnessError, canonical_path, digest, identifier, overlaps, person, spelled_path
 from .isolation import git
 from .memory import MemoryStore
 from .wiki import Wiki
@@ -145,6 +145,7 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
         if not row["task"]["execution"].get("knowledge", {}).get("topic"): raise HarnessError("wiki_cleanup_task_required")
         if row["state"] != "COMPLETED": raise HarnessError("wiki_cleanup_task_not_completed")
     if (token is None) != (by is None): raise HarnessError("wiki_promotion_requires_token_and_by")
+    if by is not None: by = person(by)
     wiki = Wiki(root)  # refuses any folder but the original one
     name, path = _draft_file(root, row, draft)
     knowledge, sources, conflicts, questions = read_draft(path)
@@ -174,7 +175,6 @@ def promote(store, *, task=None, draft=None, token=None, by=None, independent=Fa
         return {"status": "BLOCKED" if problems else "READY", "draft": name, "read_from": path.as_posix(), **{key: knowledge[key] for key in FIELDS}, "sections": knowledge["sections"], "sources": sources, "conflicts": conflicts, "open_questions": questions,
                 "problems": sorted(set(problems)), "replaces": [{"id": page["id"], "revision": page["revision"], "owner": page["owner"]} for page in same],
                 "notes": _notes(row), "token": None if problems else expected, "blocking": bool(problems)}
-    identifier(by)
     approval = "promotion:" + token
     page = None if problems else _approved_before(wiki, same, knowledge, approval)
     if page is None: page = _publish(wiki, task, knowledge, content, catalog, same, problems, expected, token, by, independent)

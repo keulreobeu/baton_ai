@@ -172,7 +172,17 @@
     "docs/specs/RELEASE-001.md",
     "docs/tasks/TASK-RELEASE-001.md",
     "docs/specs/SPLIT-001.md",
-    "docs/tasks/TASK-SPLIT-001.md"
+    "docs/tasks/TASK-SPLIT-001.md",
+    "docs/specs/UPGRADE-001.md",
+    "docs/tasks/TASK-UPGRADE-001.md",
+    "docs/tasks/TASK-CI-PLAN-SIZE-001.md",
+    "docs/tasks/TASK-SKILL-GUARD-004.md",
+    "docs/specs/STRUCTURE-001.md",
+    "docs/tasks/TASK-STRUCTURE-001.md",
+    "docs/specs/LOST-TESTS-001.md",
+    "docs/tasks/TASK-LOST-TESTS-001.md",
+    "docs/specs/FIRST-SETUP-001.md",
+    "docs/tasks/TASK-FIRST-SETUP-001.md"
   ],
   "features": [
     {
@@ -5357,6 +5367,239 @@
             {
               "file": "tests/test_split_skill.py",
               "symbol": "SplitTests.test_fork_press"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "UPGRADE-001",
+      "spec": "docs/specs/UPGRADE-001.md",
+      "requirements": [
+        {
+          "id": "UPGRADE-001-REQ-01",
+          "acs": [
+            "UPGRADE-001-AC-01",
+            "UPGRADE-001-AC-02",
+            "UPGRADE-001-AC-03",
+            "UPGRADE-001-AC-04"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "UPGRADE-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_upgrade.py",
+              "symbol": "UpgradeTests.test_old_tasks"
+            }
+          ]
+        },
+        {
+          "id": "UPGRADE-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_upgrade.py",
+              "symbol": "UpgradeTests.test_old_skill"
+            }
+          ]
+        },
+        {
+          "id": "UPGRADE-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_upgrade.py",
+              "symbol": "UpgradeTests.test_output"
+            }
+          ]
+        },
+        {
+          "id": "UPGRADE-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_upgrade.py",
+              "symbol": "UpgradeTests.test_git_copy"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "STRUCTURE-001",
+      "spec": "docs/specs/STRUCTURE-001.md",
+      "requirements": [
+        {
+          "id": "STRUCTURE-001-REQ-01",
+          "acs": [
+            "STRUCTURE-001-AC-01",
+            "STRUCTURE-001-AC-02",
+            "STRUCTURE-001-AC-03"
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-REQ-02",
+          "acs": [
+            "STRUCTURE-001-AC-04",
+            "STRUCTURE-001-AC-05"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "STRUCTURE-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_plans"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_plans_left_out"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "StructureTests.test_choice"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "LeadTests.test_lead_asks"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "LeadTests.test_lead_free"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "SkillTests.test_text"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "SkillTests.test_install"
+            },
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "ReasonTests.test_request"
+            }
+          ]
+        },
+        {
+          "id": "STRUCTURE-001-AC-05",
+          "tests": [
+            {
+              "file": "tests/test_structure.py",
+              "symbol": "ReasonTests.test_reason"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "LOST-TESTS-001",
+      "spec": "docs/specs/LOST-TESTS-001.md",
+      "requirements": [
+        {
+          "id": "LOST-TESTS-001-REQ-01",
+          "acs": [
+            "LOST-TESTS-001-AC-01",
+            "LOST-TESTS-001-AC-02",
+            "LOST-TESTS-001-AC-03"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "LOST-TESTS-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "CompareTests.test_removed_and_switched_off_tests_and_fewer_checks_in_python"
+            }
+          ]
+        },
+        {
+          "id": "LOST-TESTS-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "InboxTests.test_the_item_warns_and_can_still_be_approved"
+            }
+          ]
+        },
+        {
+          "id": "LOST-TESTS-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_lost_tests.py",
+              "symbol": "FolderTests.test_what_cannot_be_read_is_said"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FIRST-SETUP-001",
+      "spec": "docs/specs/FIRST-SETUP-001.md",
+      "requirements": [
+        {
+          "id": "FIRST-SETUP-001-REQ-01",
+          "acs": [
+            "FIRST-SETUP-001-AC-01",
+            "FIRST-SETUP-001-AC-02",
+            "FIRST-SETUP-001-AC-03",
+            "FIRST-SETUP-001-AC-04"
+          ]
+        }
+      ],
+      "acs": [
+        {
+          "id": "FIRST-SETUP-001-AC-01",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "InstallScriptTests.test_install_and_update"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-02",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "CheckTests.test_check_only"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-03",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "GuideTests.test_skill_answers"
+            }
+          ]
+        },
+        {
+          "id": "FIRST-SETUP-001-AC-04",
+          "tests": [
+            {
+              "file": "tests/test_setup.py",
+              "symbol": "PlanFileTests.test_one_table"
             }
           ]
         }

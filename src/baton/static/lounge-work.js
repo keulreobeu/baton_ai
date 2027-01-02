@@ -15,7 +15,7 @@
 
   Object.assign(lounge.MESSAGES, {
     answer_name_required: "먼저 답을 기록할 이름을 저장하세요.",
-    answer_name_invalid: "이름은 영문, 숫자, -, _만 100자까지 쓸 수 있습니다.",
+    answer_name_invalid: "이름은 글자(한글 포함), 숫자, -, _만 100자까지 쓸 수 있습니다. 띄어쓰기는 쓸 수 없습니다.",
     console_unsupported: "새 창 열기는 Windows에서만 됩니다.",
     console_failed: "새 창을 열지 못했습니다.",
     keys_unavailable: "키 관리를 열지 못했습니다. 콘솔에서 baton credentials를 실행하면 이유가 보입니다.",
@@ -28,6 +28,9 @@
   const reason = (code) => lounge.MESSAGES[code] || words.reason[code] || "요청을 처리하지 못했습니다. (" + code + ")";
   const when = (seconds) => (seconds ? ", " + new Date(seconds * 1000).toLocaleString("ko-KR") + " 재개 예정" : "");
   const base = (project) => "/api/projects/" + encodeURIComponent(project.project_id);
+
+  // LOST-TESTS-001: tests that the change took away. A warning only.
+  const lostTests = (entry) => (entry.lost_tests ? ["주의: " + entry.lost_tests.message, ...entry.lost_tests.lines] : []);
 
   function facts(values) {
     const list = item("ul", "facts");
@@ -103,6 +106,7 @@
       entry.reason === "skills_not_approved" && entry.provider_check && "승인이 필요한 스킬: " + entry.provider_check,
       task && "작성한 AI: " + (task.authors.length ? task.authors : task.providers).join(", ") + (task.step ? ", 단계 " + task.step.join("/") : ""),
       "테스트: " + (entry.validation_passed ? "통과" : "통과하지 않음"),
+      ...lostTests(entry),
       ...failedChecks(entry),
       review && "교차 검토: " + word("check", review.status) + (review.reviewer_provider ? " (" + review.reviewer_provider + ")" : "")
         + (review.reason ? ", " + reason(review.reason) : ""),
@@ -147,6 +151,7 @@
         ...entry.tasks.flatMap((task) => (task.review === "passed" ? [] : task.findings.map((f) => task.task + " 검토 지적: " + f.file + " " + f.problem))),
         entry.changed_file_count && "바뀐 파일 " + entry.changed_file_count + "개: " + entry.changed_files.join(", "),
         entry.changed_tests.length && "고친 테스트: " + entry.changed_tests.join(", "),
+        ...lostTests(entry),
         entry.branch && "브랜치: " + entry.branch,
         entry.whole_review_impossible && "전체 변경이 너무 커서 전체 검토를 할 수 없습니다",
         ...(entry.final ? entry.final.checks.map((check) => "마지막 검사 " + run(check)) : []),
