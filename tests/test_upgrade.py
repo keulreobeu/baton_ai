@@ -78,6 +78,25 @@ class UpgradeTests(SkillCase):
         with patch.object(installer, "_publish_stage", side_effect=refuse), self.assertRaises(OSError):
             installer.install(SOURCE, self.root, "claude")
         self.assertEqual(installer._inventory(self.root), before)
+        with patch.object(installer, "_publish_stage", side_effect=OSError("fixture")), patch("runpy.run_path", return_value={"install": installer.install}):
+            self.assertEqual([row["status"] for row in skills.update_own(self.root)["skills"]], ["skill_update_failed"])
+        self.assertEqual(installer._inventory(self.root), before)
+
+        def taken(stage, place):  # another program puts a folder there in between
+            if place == target:
+                target.mkdir(exist_ok=True); (target / "other.md").write_text("another program", encoding="utf-8"); raise OSError("fixture")
+            publish(stage, place)
+        with patch.object(installer, "_publish_stage", side_effect=taken), self.assertRaisesRegex(ValueError, "earlier_skill_kept_at:") as caught:
+            installer.install(SOURCE, self.root, "claude")
+        kept = Path(str(caught.exception).split(":", 1)[1])
+        self.assertEqual((kept / "SKILL.md").read_text(encoding="utf-8"), "the text of an earlier version")
+        self.assertEqual([path.name for path in target.iterdir()], ["other.md"])
+
+    def test_an_old_copy_that_stays_stops_nothing(self):
+        self.earlier(); remove = shutil.rmtree
+        with patch.object(installer.shutil, "rmtree", side_effect=lambda path, *a, **k: None if "-old-" in str(path) else remove(path, *a, **k)):
+            self.assertEqual(installer.install(SOURCE, self.root, "claude")["status"], "updated")
+        self.assertEqual(skills.unapproved(self.root), [])
 
     def test_git_copy(self):
         (self.root / "base.txt").write_text("a\n", encoding="utf-8")

@@ -257,6 +257,7 @@ def update_own(root) -> dict:
         if path.name != "baton-flow" or path.parent.name != "skills" or host is None: continue
         try: status = install(source, path.parents[2], host)["status"]
         except ValueError as error: status = str(error)  # the installer's own codes
+        except OSError: status = "skill_update_failed"  # the earlier one is still there
         rows.append({"place": str(path), "status": status})
     keep_line_endings(root)
     return {"skills": rows}

@@ -133,23 +133,25 @@ def install(source: Path, destination: Path, host: str) -> dict:
             stage = None
             return {"status": "installed", "host": host, "target": str(target)}
         # An untouched skill of an earlier BATON: the new one takes its place, or the old one stays.
-        old = Path(tempfile.mkdtemp(prefix=".baton-flow-old-", dir=parent)) / "baton-flow"
+        # It waits outside the skills folder: a copy that stays there would stop every AI start (SKILL-GUARD-001).
+        old = Path(tempfile.mkdtemp(prefix=".baton-flow-old-", dir=parent.parent)) / "baton-flow"
         try:
             _publish_stage(target, old)
-            try:
-                now = _inventory(old)
-                now.pop(MARKER, None)
-                if now != replaced:
-                    raise SkillInstallError("skill_conflict")
-                _publish_stage(stage, target)
-            except BaseException:
-                _publish_stage(old, target)
-                raise
-            stage = None
-        finally:
-            # Only what was replaced is removed; after a failure the folder is empty.
-            if target.exists():
-                shutil.rmtree(old.parent)
+            now = _inventory(old)
+            now.pop(MARKER, None)
+            if now != replaced:
+                raise SkillInstallError("skill_conflict")
+            _publish_stage(stage, target)
+        except BaseException:
+            if old.exists():
+                try:
+                    _publish_stage(old, target)
+                except OSError as exc:  # something else took the place: both stay
+                    raise SkillInstallError(f"earlier_skill_kept_at:{old}") from exc
+            old.parent.rmdir()
+            raise
+        stage = None
+        _remove_replaced(old.parent)
         return {"status": "updated", "host": host, "target": str(target)}
     finally:
         if stage is not None:
@@ -158,6 +160,15 @@ def install(source: Path, destination: Path, host: str) -> dict:
                 raise SkillInstallError("unsafe_stage_cleanup")
             shutil.rmtree(stage)
         lock_path.unlink(missing_ok=True)
+
+
+def _remove_replaced(folder: Path) -> None:
+    """The new skill is in place. A virus scanner or editor may hold the old one for a moment; what stays harms nothing."""
+    for wait in (0.1, 0.3, 0):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(wait)
 
 
 def _keep_line_endings(destination: Path, host: str) -> None:

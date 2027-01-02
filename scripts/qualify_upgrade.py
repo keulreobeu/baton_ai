@@ -29,7 +29,7 @@ if sys.argv[1] == "save":
     print(saved["id"])
 else:
     assert vault.get_secret(sys.argv[2]) == "not-a-real-key-123"
-    vault._key_store.delete()
+    vault.key_store.delete()
 """
 
 
