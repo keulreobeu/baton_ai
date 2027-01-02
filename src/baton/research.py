@@ -9,7 +9,7 @@ from pathlib import Path
 
 NAME = "baton-research"
 SOURCE = Path(__file__).with_name("bundled") / NAME
-ABOUT = "궁금한 주제를 웹에서 조사해 출처가 달린 보고서를 씁니다. 여러 갈래로 나눠 찾으므로 구독 한도를 많이 쓸 수 있습니다. 아래 메모에 주제를 적으세요."
+ABOUT = "궁금한 주제를 웹에서 조사해 출처가 달린 보고서를 씁니다. 원문 문장을 근거 표에 남기고, 보고서를 마치기 전에 원문과 다시 맞춰 봅니다. 아래 메모에 주제와 크기(빠르게, 보통, 깊게)를 적으세요. 클수록 구독 한도를 많이 씁니다."
 SKILLS = {  # name: (what it does, when the AI reads it)
     "deep-research": ("주제를 3~5개 질문으로 나눠 찾고, 원문으로 확인해 출처가 달린 보고서를 씁니다", "시작할 때 항상"),
     "research-visuals": ("확인한 자료를 차트, 도표, 그림으로 만듭니다", "그림이 이해를 도울 때"),

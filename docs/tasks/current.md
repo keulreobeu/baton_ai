@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 리서치의 근거 기록과 재확인
+
+[TASK-RESEARCH-003](TASK-RESEARCH-003.md) in_progress. 리서치 스킬이 주장마다 원문 문장을 남기고, 새로 연 AI가 원문과 다시 맞추고, 조사 크기를 구독 구성에 맞추게 한다. 실제 조사로 재기, Windows CI, 병합 결정이 남았다.
+
 ## 0.3.0 배포 준비
 
 [TASK-RELEASE-002](TASK-RELEASE-002.md) in_progress. 라운지를 뺀 0.3.0의 버전과 안내를 맞추고 설치와 업데이트를 시험한다. Windows CI, 병합과 게시 결정이 남았다.
