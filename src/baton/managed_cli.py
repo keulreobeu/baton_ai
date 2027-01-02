@@ -65,6 +65,7 @@ _HELP = {
     "create": "Register one Task from a request file; the same as new-task.",
     "plan": "Check the Tasks in a request file and print their order; registers nothing.",
     "routing show": "Show the model proposed for each role; changes nothing.",
+    "routing structure": "Show how work is split for your subscriptions (solo, combo or power); changes nothing.",
     "routing preview": "Show which models a Task request would use; registers and starts nothing.",
     "run": "Start the AI on one ready Task.",
     "report": "Print one Task with its measurements and save it as a JSON report.",
@@ -173,6 +174,7 @@ def main(argv=None, *, workspace=None):
     s.add_argument("--provider", choices=tuple(PLANS))
     s.add_argument("--preset", choices=PRESETS)
     s.add_argument("--plan", help="Plan for the proposal display, for example Claude max.")
+    routes.add_parser("structure", help=_HELP["routing structure"])
     s = routes.add_parser("preview", help=_HELP["routing preview"]); s.add_argument("--request", required=True)
     routes.add_parser("report", help="Show how each role's steps did and what they suggest; the table is not changed.")
     s = routes.add_parser("notes", help="Show the model cards made from public reviews, and check or take over a draft.")
@@ -212,6 +214,7 @@ def main(argv=None, *, workspace=None):
         if name == "run": s.add_argument("--worker-child", help=argparse.SUPPRESS)
     groups = sub.add_parser("group", help=_HELP["group"]).add_subparsers(dest="group_command", required=True)
     s = groups.add_parser("create", help=_HELP["group create"]); s.add_argument("--request", required=True)
+    s.add_argument("--use-lead", action="store_true", help="You agree that a lead AI splits this goal although the chosen structure is solo or combo.")
     groups.add_parser("list", help=_HELP["group list"])
     for name in ("show", "plan", "pause", "resume", "cancel"):
         s = groups.add_parser(name, help=_HELP["group " + name]); s.add_argument("--group", required=True)
@@ -300,6 +303,10 @@ def main(argv=None, *, workspace=None):
             from .routing import is_local, resolve, resolve_local, routing_intent, show
             if args.routing_command == "show":
                 print(encode(show(root, args.provider, args.preset, args.plan)))
+                return 0
+            if args.routing_command == "structure":
+                from .structure import overview
+                print(encode(overview(root)))
                 return 0
             from .managed import validate
             task = validate(read_json(args.request), root)
@@ -428,7 +435,7 @@ def main(argv=None, *, workspace=None):
             else: result = rd.describe(experiments.control(args.experiment, args.rd_command))
         elif args.command == "group":
             from . import group
-            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request))["id"])
+            if args.group_command == "create": result = group.describe(store, group.create(store, read_json(args.request), use_lead=args.use_lead)["id"])
             elif args.group_command == "list": result = [group.describe(store, name) for name in group.names(store)]
             else:
                 if args.group_command == "plan":

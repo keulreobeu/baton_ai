@@ -247,6 +247,36 @@ baton skills approve 보여준-id --host claude --host codex --by my-name
 
 [스킬](src/baton/bundled/baton-research/SKILL.md), [출처와 버전](src/baton/bundled/baton-research/SOURCE.md), [계약](docs/specs/RESEARCH-001.md). 실제 AI로는 아직 확인하지 않았다.
 
+### 구독 구성에 맞춰 일하기 (STRUCTURE-001)
+
+구독이 적으면 총괄 AI로 나누는 것보다 쓰던 대화에서 계획하고 필요한 일만 워커에게 맡기는 편이 한도를 덜 쓴다. BATON은 구독 구성을 세 단계로 나눠 추천한다.
+
+| 구성 | 구독 | 일하는 방식 |
+| --- | --- | --- |
+| 솔로 `solo` | 기본 요금제 1개 | 대화가 직접 하고 필요할 때만 워커 1개. 확인은 테스트와 사람 |
+| 콤보 `combo` | 기본 요금제 2개 이상 | 대화가 계획하고 다른 회사의 AI 워커 1~2개가 작성. 중요한 변경만 또 다른 AI가 검토 |
+| 파워 `power` | 상위 요금제 1개 이상 | 총괄 AI가 나누고 여러 워커가 동시에 작성, 작업마다 검토 |
+
+기본 요금제는 Codex Plus, Claude Pro, Antigravity Pro이고 상위 요금제는 Codex Pro, Claude Max와 Ultra, Antigravity Ultra다.
+
+```powershell
+baton routing structure
+```
+
+이 명령은 모델 지원 목록(`.local_runtime/routing-support.md`)에 적힌 요금제로 구성을 추천한다. AI를 부르거나 남은 한도를 조회하지 않고 파일도 바꾸지 않는다. 고른 구성은 작업 루트의 `baton-routing.md`에서 `schema = 1` 아래에 `structure = "combo"`처럼 적는다. 그 파일이 없으면 명령이 알려 주는 `copy_from` 파일을 복사해 만든다. 적지 않으면 지금까지와 똑같이 동작한다.
+
+- 솔로나 콤보를 적으면 `baton group create`가 총괄 AI를 쓰기 전에 한 번 멈추고 AI를 최대 몇 번 부를 수 있는지 알려 준다. 그래도 쓰려면 `--use-lead`를 붙인다. 작업 목록(`tasks`)을 직접 적으면 총괄 AI를 부르지 않으므로 묻지 않는다.
+- 작업 요청의 `routing.reason`에 적은 이유가 승인함에 함께 나온다.
+
+**대화에서 쓰기**: 스킬을 설치하면 AI가 직접 할지 맡길지 정하고, 맡길 때는 먼저 제안한다.
+
+```powershell
+baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-work
+baton skills approve 보여준-id --host claude --host codex --by my-name
+```
+
+[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 실제 AI로는 아직 확인하지 않았고, 한도를 얼마나 아끼는지도 재지 않았다.
+
 ### 대화 나누기 추천 (SPLIT-001)
 
 채팅하다 주제가 바뀌면 AI가 대화를 나누자고 먼저 추천한다. Orca에서는 PC 알림이 뜨고, 오른쪽 패널에서 넘길 내용을 고치거나 보충한 뒤 버튼을 누르면 시작한다. 누르기 전에는 아무것도 시작하지 않는다.
