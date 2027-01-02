@@ -131,7 +131,8 @@ def use(pc, old):
     pc.baton("autocommit", "--enable")
     if old != "0.1.0": pc.baton("write-limit", "--set", "off")  # a test computer has no Codex to limit the checks with
     reviewed(pc, "APPROVED"); pc.baton("approve", "--task", "APPROVED", "--reviewer", "user")
-    assert pc.baton("status", "--task", "APPROVED")["state"] == "COMPLETED"
+    row = pc.baton("status", "--task", "APPROVED")
+    assert row["state"] == "COMPLETED" and row["result"].get("commit_sha"), row["result"]
     reviewed(pc, "WAITING")
     pc.ask("create", **task("READY", max_attempts=3)); pc.ask("create", **task("PAUSED")); pc.baton("pause", "--task", "PAUSED")
     pc.ask("create", **task("FAILED", mock_outcomes=["auth"])); pc.baton("run", "--task", "FAILED", expected=(0, 3))

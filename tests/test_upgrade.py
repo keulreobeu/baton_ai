@@ -31,7 +31,7 @@ class UpgradeTests(SkillCase):
         (target / installer.MARKER).write_text(json.dumps({"schema_version": 1, "owner": "baton-flow", "files": files}), encoding="utf-8")
         return target
 
-    def test_the_tasks_of_0_1_0_go_on(self):
+    def test_old_tasks(self):
         directory = self.root / ".local_runtime/harness-managed"; directory.mkdir(parents=True)
         body = {"task_id": "OLD", "objective": "old", "acceptance_criteria": ["AC1"], "context_files": [], "depends_on": [], "priority": "normal",
                 "scope": {"allowed_paths": ["src/old.py"], "forbidden_paths": []}, "validation": [{"acs": ["AC1"], "argv": ["python", "-m", "unittest"]}],
@@ -52,7 +52,7 @@ class UpgradeTests(SkillCase):
         self.assertEqual(store.ready("OLD")["state"], "READY")
         self.assertEqual(store.get("DONE")["task"], {**body, "task_id": "DONE"})
 
-    def test_an_untouched_earlier_skill_is_replaced(self):
+    def test_old_skill(self):
         targets = [self.earlier(), self.earlier(".agents")]
         self.assertEqual(skills.unapproved(self.root), ["baton-flow"])
         self.assertEqual({row["status"] for row in skills.update_own(self.root)["skills"]}, {"updated"})
@@ -79,7 +79,7 @@ class UpgradeTests(SkillCase):
             installer.install(SOURCE, self.root, "claude")
         self.assertEqual(installer._inventory(self.root), before)
 
-    def test_git_keeps_the_bytes_of_an_installed_skill(self):
+    def test_git_copy(self):
         (self.root / "base.txt").write_text("a\n", encoding="utf-8")
         commit_fixture(self.root, ("user.name", "Offline test"), ("user.email", "offline@example.invalid"), ("core.autocrlf", "true"))
         installer.install(SOURCE, self.root, "claude")
@@ -89,7 +89,7 @@ class UpgradeTests(SkillCase):
         for place in (".claude/skills", ".agents/skills"): self.assertEqual(installer._inventory(copy / place), installer._inventory(self.root / place))
         self.assertEqual(skills.unapproved(copy), ["other"])
 
-    def test_an_answer_the_output_cannot_show_is_still_an_answer(self):
+    def test_output(self):
         value = {"objective": "한글 – é ✅ 🎉"}
         for page in ("cp949", "cp1252", "utf-8"):
             out = io.TextIOWrapper(io.BytesIO(), encoding=page)
