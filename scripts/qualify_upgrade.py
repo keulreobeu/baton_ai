@@ -92,7 +92,7 @@ class Installed:
 
 
 def task(name, **execution):
-    return {"task_id": name, "objective": f"{name} 작업", "scope": {"allowed_paths": [f"src/{name}.py"]}, "acceptance_criteria": ["AC1"],
+    return {"task_id": name, "objective": f"{name} 작업", "scope": {"allowed_paths": [f"src/{name.lower()}.py"]}, "acceptance_criteria": ["AC1"],
             "validation": [{"argv": CHECK, "acs": ["AC1"]}], "execution": {"preferred_provider": "mock", **execution}}
 
 
@@ -101,12 +101,12 @@ def reviewed(pc, name):
     pc.ask("create", **task(name))
     row = pc.baton("run", "--task", name, expected=(0, 3))
     tree = Path(row["worktree"]); (tree / "src").mkdir(exist_ok=True)
-    (tree / f"src/{name}.py").write_text("value = 1\n", encoding="utf-8")
+    (tree / f"src/{name.lower()}.py").write_text("value = 1\n", encoding="utf-8", newline="\n")
     row = pc.baton("validate", "--task", name)
     assert row["state"] == "REVIEW_REQUIRED" and row["result"]["validation_passed"], row
     candidate = pc.place / f"candidate-{name}"; base = row["result"]["base_commit"]
     pc.git("worktree", "add", "--detach", str(candidate), base)
-    shutil.copy2(tree / f"src/{name}.py", candidate / f"src/{name}.py")
+    shutil.copy2(tree / f"src/{name.lower()}.py", candidate / f"src/{name.lower()}.py")
     pc.git("add", ".", cwd=candidate); pc.git("commit", "-q", "-m", name, cwd=candidate)
     sha = pc.git("rev-parse", "HEAD", cwd=candidate)
     pc.ask("evidence", "record", "--task", name, kind="candidate", candidate_root=str(candidate), candidate_sha=sha)
