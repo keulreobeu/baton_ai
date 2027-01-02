@@ -91,7 +91,7 @@ def _synced(folder) -> list[Path]:
     found = []
     for path in _entries(folder):
         inside = _entries(path) if path.is_dir() and not (path / "SKILL.md").exists() else None
-        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( \w{1,40})?\s?")) and not _between_versions(item)]
+        found += [path] if inside is None else [item for item in inside if not (item.name == ".last-complete-round" and _matches(item, rb"[0-9a-f-]{36}( [\w-]{1,40})?\s?")) and not _between_versions(item)]
     return found
 
 
@@ -152,8 +152,10 @@ def contents(path, _above=()) -> dict:
     folder = path.is_dir()
     above = (*_above, Path(os.path.realpath(path))) if folder else _above
     found = scan(path) if folder else scan_one(path)
-    if path.name == "manifest.json" and path.parent.parent.name == "synced" and found[path.name][0] == "file":
+    if path.name == "manifest.json" and not folder and path.parent.parent.name == "synced" and found[path.name][0] == "file":
         found[path.name] = ["file", False, _without_time(path, found[path.name][2]), None]
+    if path.name == ".marketplaces.json" and not folder and path.parent.parent.name == "synced" and path.parents[2].name == "plugins" and found[path.name][0] == "file":
+        found[path.name] = ["file", False, _without_stamps(path, found[path.name][2]), None]
     if folder:
         for name in map(os.path.basename, _listed(path)):
             if name.casefold() == ".git": found[name] = ["repository", False, _repository(path / name), None]  # `scan` leaves it out
@@ -171,15 +173,36 @@ def _matches(path, pattern) -> bool:
     except OSError: return False
 
 
-def _without_time(path, own):
-    """The list of synced skills, whose descriptions an AI reads, without the time that changes at every sync."""
+def _object(path):
+    """The JSON of a file, or None when it cannot be read or names something twice."""
     def once(pairs):
         if len({name for name, _ in pairs}) != len(pairs): raise ValueError
         return dict(pairs)
-    try: body = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=once)
-    except (OSError, ValueError): return own
+    try: return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=once)
+    except (OSError, ValueError, RecursionError): return None
+
+
+def _without_time(path, own):
+    """The list of synced skills, whose descriptions an AI reads, without the time that changes at every sync."""
+    body = _object(path)
     if not isinstance(body, dict) or not isinstance(body.pop("lastUpdated", None), int): return own
-    return digest(body)
+    return _digest_or(body, own)
+
+
+def _without_stamps(path, own):
+    """The list of synced plugin markets without the mark of the server's answer and the times. Names and sources still count."""
+    body = _object(path)
+    if not isinstance(body, dict) or not isinstance(body.get("rows"), list) or not all(isinstance(row, dict) for row in body["rows"]): return own
+    def stamp(pattern, value): return isinstance(value, str) and re.fullmatch(pattern, value)
+    if not stamp(r'(?:W/)?"?[A-Za-z0-9+/=_-]{1,100}"?', body.pop("etag", None)): return own
+    if not all(stamp(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,20}(?:Z|[+-][0-9]{2}:[0-9]{2})?", row.pop("updated_at", None)) for row in body["rows"]): return own
+    return _digest_or(body, own)
+
+
+def _digest_or(body, own):
+    """JSON can hold what a hash cannot take, as NaN or half a character. Then the whole file counts."""
+    try: return digest(body)
+    except (ValueError, RecursionError): return own
 
 
 def _repository(path):

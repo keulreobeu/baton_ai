@@ -28,7 +28,7 @@ BATON이 AI를 시작하는 모든 자리(작성, 검토, 묶음 나누기, R&D,
 - AI가 일할 폴더와 그 아래, 그 위 폴더의 `.claude`(skills, commands), `.agents`와 `.agent`(skills, workflows), `.codex`(skills, prompts), 이 폴더들의 `skills.json`. 폴더 이름의 대소문자는 가리지 않고, 이 폴더들이 링크여도 확인한다
 - 사용자 폴더의 Claude Code, Codex, Antigravity 스킬, 명령, 플러그인
 
-스킬 폴더 바로 아래의 파일도 하나씩 스킬로 센다. 운영체제가 만드는 `desktop.ini`, `.DS_Store`, `Thumbs.db`와 빈 파일만 뺀다. Claude Code가 계정에서 맞춰 오는 스킬(`synced`)은 스킬마다 세고, 맞출 때마다 바뀌는 시각과 번호만 뺀다.
+스킬 폴더 바로 아래의 파일도 하나씩 스킬로 센다. 운영체제가 만드는 `desktop.ini`, `.DS_Store`, `Thumbs.db`와 빈 파일만 뺀다. Claude Code가 계정에서 맞춰 오는 스킬(`synced`)은 스킬마다 세고, 맞출 때마다 바뀌는 시각과 번호만 뺀다. 플러그인 쪽의 마켓 목록(`plugins/synced/<계정>/.marketplaces.json`)은 한 번 승인하고, 그 뒤에는 서버가 붙인 표시(`etag`)와 각 줄의 갱신 시각(`updated_at`)만 바뀐 것을 바뀐 것으로 보지 않는다. 값이 정해진 모양이 아니면 통째로 센다.
 맞추는 동안 새 버전과 옛 버전을 두는 `skills/synced/<계정>/.staging`은 그 바로 아래에 폴더만 있을 때 뺀다. Claude Code는 그 안쪽 폴더의 스킬을 읽지 않지만 바로 아래의 `SKILL.md`는 읽기 때문이다. 파일이나 링크가 바로 아래에 하나라도 있거나 `.staging`이 링크면 다른 스킬처럼 통째로 센다. 시스템 파일(`desktop.ini` 같은 것)은 세지 않는다. 안의 버전이 제자리로 옮겨지면 그다음 AI를 시작할 때 확인한다.
 
 아래로 찾을 때 `.git`, `node_modules`, `.venv`, `.local_runtime`, `.claude/worktrees`와 링크로 연결된 일반 폴더는 들어가지 않는다. Codex가 직접 관리하는 `~/.codex/skills/.system`은 뺀다.

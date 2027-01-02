@@ -36,6 +36,8 @@
 
 [TASK-SKILL-GUARD-003](TASK-SKILL-GUARD-003.md) in_progress. 외부 서버 연결 설정을 파일 이름과 관계없이 막는 항목으로 보인다. Windows CI와 병합 결정이 남았다.
 
+[TASK-SKILL-GUARD-005](TASK-SKILL-GUARD-005.md) in_progress. Claude Code의 플러그인 동기화 기록 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
+
 [TASK-SKILL-GUARD-004](TASK-SKILL-GUARD-004.md) in_progress. Claude 앱이 스킬을 맞추는 동안 쓰는 폴더 때문에 작업이 멈추지 않게 한다. Windows CI와 병합 결정이 남았다.
 
 ## 라운지 없이 쓰는 리서치 스킬
