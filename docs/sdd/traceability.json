@@ -173,6 +173,7 @@
     "docs/tasks/TASK-RELEASE-001.md",
     "docs/tasks/TASK-RELEASE-002.md",
     "docs/tasks/TASK-PROVIDER-002.md",
+    "docs/tasks/TASK-ADVICE-001.md",
     "docs/specs/SPLIT-001.md",
     "docs/tasks/TASK-SPLIT-001.md",
     "docs/specs/UPGRADE-001.md",
@@ -2746,6 +2747,10 @@
         {
           "id": "POLICY-001-AC-04",
           "tests": [
+            {
+              "file": "tests/test_ladder.py",
+              "symbol": "LadderTests.test_review_is_advised_before_the_start"
+            },
             {
               "file": "tests/test_assurance.py",
               "symbol": "AssuranceTests.test_the_level_only_goes_up_and_only_by_a_person"

@@ -215,3 +215,28 @@ def advice(row, root, files):
     except HarnessError: possible = False
     return {"level": higher, "reasons": reasons, "files": len(files), "lines": lines, "possible": possible,
             "validate": possible and not row["lease"] and row["state"] in {"WAITING_FOR_APPROVAL", "REVIEW_REQUIRED", "FAILED", "BLOCKED"}}
+
+
+def advice_before(task, root, *, registered=False):
+    """{level, reasons, possible} when a `fast` request names files that call for a review, else None.
+
+    Judged from the allowed paths alone, before anything runs; the change itself is measured afterwards by
+    `advice`. `possible` is whether this request names an AI of another provider that could review. Once
+    registered, `next_step` says whether the level can still be raised or only a new Task can have it.
+    """
+    execution = task["execution"]
+    if execution.get("assurance") != "fast": return None
+    paths = task["scope"]["allowed_paths"]
+    reasons = [*(["many_files"] if len(paths) >= MANY_FILES else []), *sorted({area for path in paths for area in touched(path)})]
+    if not reasons: return None
+    higher, routed = raised(execution, "standard"), "routing" in execution
+    try:
+        if routed:
+            from .routing import resolve_local
+            possible = not any(part.get("blocker") for name, part in resolve_local(root, higher).items() if name in {"author", "reviewer"})
+        else:
+            from .managed import validate
+            possible = bool(validate({**task, "execution": higher}, root)["execution"].get("review_providers"))
+    except HarnessError: possible = False
+    return {"level": "standard", "reasons": reasons, "possible": possible,
+            **({"next_step": "new_task" if routed or not possible else "assurance"} if registered else {})}

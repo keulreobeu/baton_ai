@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 시작 전에 검토 권하기
+
+[TASK-ADVICE-001](TASK-ADVICE-001.md) in_progress. 검토가 필요한 작업을 `fast`로 등록하려 하면 시작하기 전에 알린다. Windows CI와 병합 결정이 남았다.
+
 ## Claude 앱의 대화에서 Claude 쓰기
 
 [TASK-PROVIDER-002](TASK-PROVIDER-002.md) in_progress. Claude 앱이 넘기는 기본 주소 때문에 BATON이 Claude를 막지 않게 한다. Windows CI와 병합 결정이 남았다.

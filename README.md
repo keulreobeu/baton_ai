@@ -284,7 +284,7 @@ baton skills fetch keulreobeu/baton_ai --path src/baton/bundled/baton-work
 baton skills approve 보여준-id --host claude --host codex --by my-name
 ```
 
-[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 실제 AI로는 아직 확인하지 않았고, 한도를 얼마나 아끼는지도 재지 않았다.
+[스킬](src/baton/bundled/baton-work/SKILL.md), [계약](docs/specs/STRUCTURE-001.md). 콤보로 작은 작업 한 건을 실제 AI로 끝까지 해 봤다. 한도를 얼마나 아끼는지도 재지 않았다.
 
 ### 대화 나누기 추천 (SPLIT-001)
 
@@ -409,6 +409,7 @@ baton validate --task TASK-1
 ```
 
 `dashboard`는 이 PC에서만 열리는 화면에 Task와 실험의 진행 상황, 점수, 토큰 수, 승인함을 보여 준다. 화면은 모델 실행을 시작하지 않는다.
+`fast`로 적은 작업이 테스트, 인증, DB, CI 파일이나 파일 3개 이상을 고칠 수 있으면 `baton routing preview`와 `baton new-task`가 시작 전에 `assurance_advice`로 `standard`를 권한다.
 `assurance`는 강도를 올리기만 하며, 그다음 `validate`가 빠진 검토와 확인을 한다. 이때 `validate`가 검토 공급자의 모델을 부를 수 있다.
 강도의 조건을 통과한 Task는 승인함에서 승인 한 번으로 완료되고 변경은 `codex/harness-` 브랜치에 커밋된다. 병합은 직접 한다.
 BATON 저장소 자체에서는 정해진 파일만 고치고 교차 검토와 `validate --stage checkpoint`의 관련 테스트를 통과한 변경에만 적용된다.

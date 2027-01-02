@@ -5,10 +5,10 @@ kind = "spec"
 id = "STRUCTURE-001"
 status = "approved"
 owner = "Claude Code"
-revision = 1
+revision = 2
 approved_by = "사용자"
 approved_at = "2027-01-02"
-approval_ref = "2027-01-02 13:30 KST 결정 '솔로, 콤보, 파워 세 단계로 나누는 이 설계를 구현할까요?'에서 사용자가 '이대로 구현' 선택. 설계안: https://claude.ai/artifact/Kt59jdHZBpKvWw4GeSbA3B"
+approval_ref = "2027-01-02 13:30 KST 결정 '솔로, 콤보, 파워 세 단계로 나누는 이 설계를 구현할까요?'에서 사용자가 '이대로 구현' 선택. 설계안: https://claude.ai/artifact/Kt59jdHZBpKvWw4GeSbA3B . revision 2(AC-04의 시작 전 검토 안내)는 2027-01-02 21:09 KST에 사용자가 '너가 해서 진행해'라고 답함"
 ```
 
 사용자는 쓸 수 있는 구독이 적을 때 총괄 AI의 분할 실행보다 대화 세션과 워커를 알맞게 쓰기를 원한다. 단계는 구독 구성으로 나누고 이름에 금액을 넣지 않는다.
@@ -43,6 +43,7 @@ approval_ref = "2027-01-02 13:30 KST 결정 '솔로, 콤보, 파워 세 단계�
 ### STRUCTURE-001-AC-04
 
 스킬 `baton-work`는 구성에 따라 대화가 직접 할지, 워커에게 맡길지, 총괄 AI로 나눌지 정한다. 맡기기 전에는 한 번 제안하고 답을 기다린다.
+등록하기 전 확인에서 BATON이 검토를 권하면(POLICY-001 AC-04) 강도를 `standard`로 바꾸고, 검토할 수 없으면 그 사실을 말한다.
 요청에는 목표, 파일, 완료 조건, 테스트와 필요한 결정만 적고 대화와 비밀값을 넣지 않는다. 기다리는 동안 상태를 되풀이해 조회하지 않고 결과만 요약한다. 승인은 사람이 한다.
 스킬에 있는 요청 예시는 모델 이름만 채우면 등록된다. `src/baton/bundled/baton-work`는 폴더 하나로 완결되고 `baton skills`로 받아 승인하고 설치하며 막는 항목이 없어야 한다.
 
