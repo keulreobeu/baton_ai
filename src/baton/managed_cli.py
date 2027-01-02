@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+import tempfile
 
 from . import notify
 from .cli import error_help, read_json
@@ -13,6 +14,13 @@ from .contracts import HarnessError, encode, safe
 from .managed import ManagedStore
 from .orchestrator import Orchestrator
 from .providers import PROVIDERS
+
+
+def _only_looks(args) -> bool:
+    """Whether this command only shows what is registered here."""
+    part = {"rd": "rd_command", "group": "group_command", "routing": "routing_command"}.get(args.command)
+    if part: return getattr(args, part) in {"list", "show", "report", "suggest"}
+    return args.command in {"tasks", "status", "providers", "plan", "report"} or args.command == "inbox" and not args.answer
 
 
 def _credentials(args):
@@ -267,6 +275,7 @@ def main(argv=None, *, workspace=None):
     s = sub.add_parser("worker", help=_HELP["worker"]); s.add_argument("--once", action="store_true")
     s.add_argument("--parallel", type=int, choices=range(1, 5), default=1, help="How many independent Tasks may run at the same time (default 1). Their tests still run one after another.")
     args = p.parse_args(argv)
+    scratch = None
     submitted = None  # the request of create/new-task, to name the refused field
     if args.command in task_commands:
         # Every --task is compared with TASK; without TASK the last --task counts, as it always did.
@@ -360,6 +369,10 @@ def main(argv=None, *, workspace=None):
             result = search(root, args.query, limit=args.limit, sources=args.source or None, directory=directory)
             print(_line(result))
             return 3 if result["failed"] else 0
+        if _only_looks(args) and not (directory / "state.sqlite3").exists():
+            # An AI at work may look too, and a new file in its folder would count as a change outside its scope.
+            scratch = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+            directory = Path(scratch.name)
         store = ManagedStore(directory, root)
         from .providers import create_providers
         providers = create_providers(codex_bin=args.codex_bin)
@@ -537,6 +550,8 @@ def main(argv=None, *, workspace=None):
         _print_error(result); return 2
     except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
         _print_error({"status": "error", "error": "invalid_input_or_storage"}); return 2
+    finally:
+        if scratch: scratch.cleanup()
 
 
 if __name__ == "__main__":
