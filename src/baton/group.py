@@ -14,6 +14,7 @@ from .auto_review import manifest_hash
 from .contracts import HarnessError, digest, encode, identifier, overlaps, safe
 from .isolation import check_context, git, process_alive
 from .ladder import attempt_limit, open_question
+from .lost_tests import lost
 
 MAX_TASKS, MIN_TASKS, MAX_REPLANS, RUNS_PER_TASK, MAX_RUNS = 8, 2, 2, 5, 400
 LEAD_RUNS = 10  # before there is a plan, and so a number of Tasks
@@ -531,6 +532,7 @@ def describe(store, name):
             "stopped_tasks": _needs_person(store, row, rows) if row["status"] == RUNNING and not row["control"] else [],
             "runs": result["runs"], "run_limit": result["cap"], "run_limit_after": _next_cap(row, len(result["collected"]) + len(shown)) if shown else None, "replans": result["replans"], "branch": branch(name) if result["base"] else None, "base": result["base"], "commit": tip,
             "changed_files": files[:SHOWN_FILES], "changed_file_count": len(files), "changed_tests": [file for file in files if "tests" in touched(file)],
+            "lost_tests": lost(store.root, result["base"], None, tip) if files and tip and row["status"] not in ENDED else None,
             "final": final, "whole_review_impossible": result["too_large"] if level != "fast" else None,
             "answers": {answer: said[answer] for answer in answers}, "unavailable": refused,
             "token": _token(store, row, rows, old)}

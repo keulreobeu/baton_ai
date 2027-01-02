@@ -12,6 +12,7 @@ from . import assurance, group as groups
 from .contracts import HarnessError, digest, identifier
 from .isolation import process_alive, snapshot
 from .ladder import MAX_QUESTIONS, attempt_limit, open_question
+from .lost_tests import lost
 from .managed import TERMINAL
 from .quota_wait import expired
 
@@ -133,6 +134,7 @@ def _describe(store, row):
             "attempt": row["attempt"], "max_attempts": attempt_limit(row["task"]["execution"], result),
             "changed_files": None if files is None else sorted(files)[:SHOWN_FILES],
             "changed_file_count": None if files is None else len(files),
+            "lost_tests": lost(row["worktree"], result.get("base_commit") or "HEAD", tuple(sorted(files.items()))) if files else None,
             "validation_passed": result.get("validation_passed") is True,
             # A stopped or changed run keeps older checks; the flag above says whether they count.
             "checks": [{key: check.get(key) for key in ("argv", "exit_code", "test_count")}

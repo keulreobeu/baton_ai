@@ -29,6 +29,9 @@
   const when = (seconds) => (seconds ? ", " + new Date(seconds * 1000).toLocaleString("ko-KR") + " 재개 예정" : "");
   const base = (project) => "/api/projects/" + encodeURIComponent(project.project_id);
 
+  // LOST-TESTS-001: tests that the change took away. A warning only.
+  const lostTests = (entry) => (entry.lost_tests ? ["주의: " + entry.lost_tests.message, ...entry.lost_tests.lines] : []);
+
   function facts(values) {
     const list = item("ul", "facts");
     for (const value of values.filter(Boolean)) list.append(item("li", "", value));
@@ -103,6 +106,7 @@
       entry.reason === "skills_not_approved" && entry.provider_check && "승인이 필요한 스킬: " + entry.provider_check,
       task && "작성한 AI: " + (task.authors.length ? task.authors : task.providers).join(", ") + (task.step ? ", 단계 " + task.step.join("/") : ""),
       "테스트: " + (entry.validation_passed ? "통과" : "통과하지 않음"),
+      ...lostTests(entry),
       ...failedChecks(entry),
       review && "교차 검토: " + word("check", review.status) + (review.reviewer_provider ? " (" + review.reviewer_provider + ")" : "")
         + (review.reason ? ", " + reason(review.reason) : ""),
@@ -147,6 +151,7 @@
         ...entry.tasks.flatMap((task) => (task.review === "passed" ? [] : task.findings.map((f) => task.task + " 검토 지적: " + f.file + " " + f.problem))),
         entry.changed_file_count && "바뀐 파일 " + entry.changed_file_count + "개: " + entry.changed_files.join(", "),
         entry.changed_tests.length && "고친 테스트: " + entry.changed_tests.join(", "),
+        ...lostTests(entry),
         entry.branch && "브랜치: " + entry.branch,
         entry.whole_review_impossible && "전체 변경이 너무 커서 전체 검토를 할 수 없습니다",
         ...(entry.final ? entry.final.checks.map((check) => "마지막 검사 " + run(check)) : []),

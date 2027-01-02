@@ -1,5 +1,9 @@
 # BATON 현재 개발
 
+## 지워진 테스트 경고
+
+[TASK-LOST-TESTS-001](TASK-LOST-TESTS-001.md) in_progress. 변경이 테스트나 그 안의 검사를 지우거나 줄이면 승인함에서 경고한다. 승인을 막지는 않는다. Windows CI와 병합 결정이 남았다.
+
 ## 대화 나누기 추천
 
 [TASK-SPLIT-001](TASK-SPLIT-001.md) in_progress. 주제가 바뀌면 AI가 새 대화로 인계하거나 포크하기를 추천하는 스킬(`baton-split`)과, 추천을 알림과 버튼으로 보여 주는 Orca 플러그인이다. Windows CI와 병합 결정, 실제 AI 확인이 남았다.

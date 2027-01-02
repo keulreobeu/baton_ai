@@ -310,6 +310,9 @@ baton inbox --task TASK-1 --answer answer --text "질문에 대한 답" --token 
 거부한다. `approve`는 기존 승인 증거가 모두 있을 때만 나오며 병합이나 push는 하지 않는다.
 [계약](docs/specs/LIMIT-001.md), [검증](docs/validation/quota-wait.md).
 
+변경이 테스트나 그 안의 검사를 지우거나 줄였으면 승인함에 `주의:`와 파일, 이름이 나온다(`lost_tests`). 승인을 막지는 않으니 지운 것이 맞는지 보고 답한다.
+기대값을 바꾼 것처럼 알아채지 못하는 것도 있다. [계약과 한계](docs/specs/LOST-TESTS-001.md).
+
 새로 결정할 일을 Windows 알림으로 받으려면 프로젝트마다 한 번 켠다.
 
 ```powershell
